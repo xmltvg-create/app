@@ -207,12 +207,9 @@ export default function RouteScreen() {
       {/* Map View */}
       <View style={styles.mapContainer}>
         {mapboxToken ? (
-          <WebView
-            ref={webViewRef}
-            source={{ html: getMapHtml() }}
+          <MapViewComponent
+            html={getMapHtml()}
             style={styles.map}
-            scrollEnabled={false}
-            javaScriptEnabled={true}
           />
         ) : (
           <View style={styles.mapPlaceholder}>
