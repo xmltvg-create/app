@@ -193,8 +193,9 @@ async def exchange_session(request: Request, response: Response):
             "created_at": datetime.now(timezone.utc)
         })
     
-    # Create session
-    expires_at = datetime.now(timezone.utc).replace(day=datetime.now(timezone.utc).day + 7)
+    # Create session (7 days from now)
+    from datetime import timedelta
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
     await db.user_sessions.insert_one({
         "user_id": user_id,
         "session_token": session_data.session_token,
