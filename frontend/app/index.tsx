@@ -1,30 +1,236 @@
-import { Text, View, StyleSheet, Image } from "react-native";
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useAuth } from '../src/context/AuthContext';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
-export default function Index() {
-  console.log(EXPO_PUBLIC_BACKEND_URL, "EXPO_PUBLIC_BACKEND_URL");
+export default function LoginScreen() {
+  const { user, loading, login } = useAuth();
+  const router = useRouter();
+  const [authLoading, setAuthLoading] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace('/(tabs)');
+    }
+  }, [user, loading]);
+
+  useEffect(() => {
+    // Handle deep link / redirect with session_id
+    const handleUrl = async (url: string) => {
+      if (url) {
+        const sessionIdMatch = url.match(/[#?]session_id=([^&]+)/);
+        if (sessionIdMatch) {
+          setAuthLoading(true);
+          const sessionId = sessionIdMatch[1];
+          await login(sessionId);
+          setAuthLoading(false);
+        }
+      }
+    };
+
+    // Check initial URL (cold start)
+    Linking.getInitialURL().then((url) => {
+      if (url) handleUrl(url);
+    });
+
+    // Listen for URL changes
+    const subscription = Linking.addEventListener('url', (event) => {
+      handleUrl(event.url);
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  const handleGoogleLogin = async () => {
+    try {
+      setAuthLoading(true);
+      
+      const redirectUrl = Platform.OS === 'web'
+        ? `${BACKEND_URL}/`
+        : Linking.createURL('/');
+      
+      const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+      
+      if (Platform.OS === 'web') {
+        window.location.href = authUrl;
+      } else {
+        const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+        
+        if (result.type === 'success' && result.url) {
+          const sessionIdMatch = result.url.match(/[#?]session_id=([^&]+)/);
+          if (sessionIdMatch) {
+            const sessionId = sessionIdMatch[1];
+            await login(sessionId);
+          }
+        }
+        setAuthLoading(false);
+      }
+    } catch (error) {
+      console.error('Login error:', error);
+      setAuthLoading(false);
+    }
+  };
+
+  // Handle web redirect with session_id in hash
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const hash = window.location.hash;
+      const search = window.location.search;
+      
+      let sessionId = null;
+      if (hash.includes('session_id=')) {
+        sessionId = hash.split('session_id=')[1]?.split('&')[0];
+      } else if (search.includes('session_id=')) {
+        sessionId = search.split('session_id=')[1]?.split('&')[0];
+      }
+      
+      if (sessionId) {
+        setAuthLoading(true);
+        login(sessionId).finally(() => {
+          // Clean URL
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setAuthLoading(false);
+        });
+      }
+    }
+  }, []);
+
+  if (loading || authLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#3b82f6" />
+        <Text style={styles.loadingText}>Loading...</Text>
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.container}>
-      <Image
-        source={require("../assets/images/app-image.png")}
-        style={styles.image}
-      />
-    </View>
+    <LinearGradient
+      colors={['#0f172a', '#1e293b', '#0f172a']}
+      style={styles.container}
+    >
+      <View style={styles.content}>
+        <View style={styles.iconContainer}>
+          <Ionicons name="navigate" size={80} color="#3b82f6" />
+        </View>
+        
+        <Text style={styles.title}>Circuit Route</Text>
+        <Text style={styles.subtitle}>Optimizer</Text>
+        
+        <Text style={styles.description}>
+          Optimize your delivery routes with AI-powered intelligence.
+          Save time, fuel, and money.
+        </Text>
+
+        <View style={styles.features}>
+          <View style={styles.featureItem}>
+            <Ionicons name="location" size={24} color="#10b981" />
+            <Text style={styles.featureText}>Smart Route Planning</Text>
+          </View>
+          <View style={styles.featureItem}>
+            <Ionicons name="time" size={24} color="#f59e0b" />
+            <Text style={styles.featureText}>Time Window Support</Text>
+          </View>
+          <View style={styles.featureItem}>
+            <Ionicons name="analytics" size={24} color="#8b5cf6" />
+            <Text style={styles.featureText}>AI Optimization</Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.loginButton}
+          onPress={handleGoogleLogin}
+          disabled={authLoading}
+        >
+          <Ionicons name="logo-google" size={24} color="#fff" />
+          <Text style={styles.loginButtonText}>Continue with Google</Text>
+        </TouchableOpacity>
+      </View>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#0c0c0c",
-    alignItems: "center",
-    justifyContent: "center",
   },
-  image: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+  },
+  loadingText: {
+    color: '#94a3b8',
+    marginTop: 16,
+    fontSize: 16,
+  },
+  content: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  iconContainer: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  title: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#f8fafc',
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#3b82f6',
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  description: {
+    fontSize: 16,
+    color: '#94a3b8',
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 32,
+  },
+  features: {
+    marginBottom: 40,
+  },
+  featureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  featureText: {
+    color: '#e2e8f0',
+    fontSize: 16,
+    marginLeft: 12,
+  },
+  loginButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 32,
+    paddingVertical: 16,
+    borderRadius: 12,
+    gap: 12,
+  },
+  loginButtonText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
   },
 });

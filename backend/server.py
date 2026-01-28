@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +7,11 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 import uuid
-from datetime import datetime
-
+from datetime import datetime, timezone
+import httpx
+from haversine import haversine, Unit
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,40 +21,507 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# Mapbox token
+MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
+EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
-# Create a router with the /api prefix
+app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
+# ===================== Models =====================
+
+class User(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class UserSession(BaseModel):
+    user_id: str
+    session_token: str
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class TimeWindow(BaseModel):
+    start: Optional[str] = None  # "09:00"
+    end: Optional[str] = None    # "17:00"
+
+class Stop(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    user_id: str
+    address: str
+    name: Optional[str] = None
+    latitude: float
+    longitude: float
+    priority: str = "medium"  # high, medium, low
+    time_window: Optional[TimeWindow] = None
+    notes: Optional[str] = None
+    order: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class StopCreate(BaseModel):
+    address: str
+    name: Optional[str] = None
+    latitude: float
+    longitude: float
+    priority: str = "medium"
+    time_window: Optional[TimeWindow] = None
+    notes: Optional[str] = None
 
-# Add your routes to the router instead of directly to app
+class StopUpdate(BaseModel):
+    address: Optional[str] = None
+    name: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    priority: Optional[str] = None
+    time_window: Optional[TimeWindow] = None
+    notes: Optional[str] = None
+    order: Optional[int] = None
+
+class Route(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    stops: List[str]  # List of stop IDs in order
+    total_distance: Optional[float] = None
+    total_duration: Optional[float] = None
+    optimized: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ReorderRequest(BaseModel):
+    stop_ids: List[str]  # Ordered list of stop IDs
+
+# ===================== Auth Helpers =====================
+
+async def get_session_from_request(request: Request) -> Optional[UserSession]:
+    # Check cookie first
+    session_token = request.cookies.get("session_token")
+    
+    # Fallback to Authorization header
+    if not session_token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            session_token = auth_header.split(" ")[1]
+    
+    if not session_token:
+        return None
+    
+    session = await db.user_sessions.find_one({"session_token": session_token}, {"_id": 0})
+    if not session:
+        return None
+    
+    # Check expiry with timezone awareness
+    expires_at = session["expires_at"]
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    
+    if expires_at < datetime.now(timezone.utc):
+        return None
+    
+    return UserSession(**session)
+
+async def get_current_user(request: Request) -> User:
+    session = await get_session_from_request(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    user = await db.users.find_one({"user_id": session.user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    
+    return User(**user)
+
+async def get_optional_user(request: Request) -> Optional[User]:
+    try:
+        return await get_current_user(request)
+    except HTTPException:
+        return None
+
+# ===================== Auth Endpoints =====================
+
+class SessionDataResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+    session_token: str
+
+@api_router.post("/auth/session")
+async def exchange_session(request: Request, response: Response):
+    """Exchange session_id for session data and create user session"""
+    session_id = request.headers.get("X-Session-ID")
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Missing X-Session-ID header")
+    
+    # Exchange session_id with Emergent Auth
+    async with httpx.AsyncClient() as client:
+        try:
+            auth_response = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": session_id}
+            )
+            if auth_response.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid session")
+            
+            user_data = auth_response.json()
+        except Exception as e:
+            logger.error(f"Auth exchange error: {e}")
+            raise HTTPException(status_code=401, detail="Authentication failed")
+    
+    session_data = SessionDataResponse(**user_data)
+    
+    # Create or update user
+    user_id = f"user_{uuid.uuid4().hex[:12]}"
+    existing_user = await db.users.find_one({"email": session_data.email}, {"_id": 0})
+    
+    if existing_user:
+        user_id = existing_user["user_id"]
+    else:
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": session_data.email,
+            "name": session_data.name,
+            "picture": session_data.picture,
+            "created_at": datetime.now(timezone.utc)
+        })
+    
+    # Create session
+    expires_at = datetime.now(timezone.utc).replace(day=datetime.now(timezone.utc).day + 7)
+    await db.user_sessions.insert_one({
+        "user_id": user_id,
+        "session_token": session_data.session_token,
+        "expires_at": expires_at,
+        "created_at": datetime.now(timezone.utc)
+    })
+    
+    # Set cookie
+    response.set_cookie(
+        key="session_token",
+        value=session_data.session_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=7 * 24 * 60 * 60
+    )
+    
+    return {
+        "user_id": user_id,
+        "email": session_data.email,
+        "name": session_data.name,
+        "picture": session_data.picture
+    }
+
+@api_router.get("/auth/me")
+async def get_me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    session = await get_session_from_request(request)
+    if session:
+        await db.user_sessions.delete_one({"session_token": session.session_token})
+    
+    response.delete_cookie(key="session_token", path="/")
+    return {"message": "Logged out successfully"}
+
+# ===================== Stops Endpoints =====================
+
+@api_router.get("/stops", response_model=List[Stop])
+async def get_stops(current_user: User = Depends(get_current_user)):
+    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    return [Stop(**stop) for stop in stops]
+
+@api_router.post("/stops", response_model=Stop)
+async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_current_user)):
+    # Get current max order
+    existing_stops = await db.stops.find({"user_id": current_user.user_id}).to_list(1000)
+    max_order = max([s.get("order", 0) for s in existing_stops], default=-1)
+    
+    stop = Stop(
+        user_id=current_user.user_id,
+        address=stop_data.address,
+        name=stop_data.name,
+        latitude=stop_data.latitude,
+        longitude=stop_data.longitude,
+        priority=stop_data.priority,
+        time_window=stop_data.time_window,
+        notes=stop_data.notes,
+        order=max_order + 1
+    )
+    
+    await db.stops.insert_one(stop.dict())
+    return stop
+
+@api_router.put("/stops/{stop_id}", response_model=Stop)
+async def update_stop(stop_id: str, stop_data: StopUpdate, current_user: User = Depends(get_current_user)):
+    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stop not found")
+    
+    update_dict = {k: v for k, v in stop_data.dict().items() if v is not None}
+    if "time_window" in update_dict and update_dict["time_window"]:
+        update_dict["time_window"] = update_dict["time_window"].dict() if hasattr(update_dict["time_window"], 'dict') else update_dict["time_window"]
+    
+    if update_dict:
+        await db.stops.update_one({"id": stop_id}, {"$set": update_dict})
+    
+    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
+    return Stop(**updated)
+
+@api_router.delete("/stops/{stop_id}")
+async def delete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
+    result = await db.stops.delete_one({"id": stop_id, "user_id": current_user.user_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Stop not found")
+    return {"message": "Stop deleted"}
+
+@api_router.post("/stops/reorder")
+async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(get_current_user)):
+    """Reorder stops based on provided order"""
+    for index, stop_id in enumerate(reorder.stop_ids):
+        await db.stops.update_one(
+            {"id": stop_id, "user_id": current_user.user_id},
+            {"$set": {"order": index}}
+        )
+    return {"message": "Stops reordered"}
+
+# ===================== Route Optimization =====================
+
+def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
+    """Calculate distance matrix between all stops using haversine"""
+    n = len(stops)
+    matrix = [[0.0] * n for _ in range(n)]
+    
+    for i in range(n):
+        for j in range(n):
+            if i != j:
+                coord1 = (stops[i]["latitude"], stops[i]["longitude"])
+                coord2 = (stops[j]["latitude"], stops[j]["longitude"])
+                matrix[i][j] = haversine(coord1, coord2, unit=Unit.KILOMETERS)
+    
+    return matrix
+
+def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[float]]) -> List[dict]:
+    """Basic nearest neighbor optimization"""
+    if len(stops) <= 1:
+        return stops
+    
+    n = len(stops)
+    visited = [False] * n
+    route = [0]  # Start from first stop
+    visited[0] = True
+    
+    for _ in range(n - 1):
+        current = route[-1]
+        nearest = -1
+        nearest_dist = float('inf')
+        
+        for j in range(n):
+            if not visited[j] and distance_matrix[current][j] < nearest_dist:
+                nearest = j
+                nearest_dist = distance_matrix[current][j]
+        
+        if nearest != -1:
+            route.append(nearest)
+            visited[nearest] = True
+    
+    return [stops[i] for i in route]
+
+@api_router.post("/optimize")
+async def optimize_route(current_user: User = Depends(get_current_user)):
+    """Optimize route order using LLM intelligence combined with distance calculations"""
+    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    
+    if len(stops) < 2:
+        return {"message": "Need at least 2 stops to optimize", "stops": stops}
+    
+    # Calculate distance matrix
+    distance_matrix = calculate_distance_matrix(stops)
+    
+    # Prepare stops info for LLM
+    stops_info = []
+    for i, stop in enumerate(stops):
+        info = f"{i+1}. {stop.get('name') or stop['address']}"
+        info += f" (Priority: {stop['priority']})"
+        if stop.get('time_window'):
+            tw = stop['time_window']
+            if tw.get('start') or tw.get('end'):
+                info += f" [Time: {tw.get('start', 'any')}-{tw.get('end', 'any')}]"
+        stops_info.append(info)
+    
+    # Use LLM for intelligent optimization
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"route_opt_{uuid.uuid4().hex[:8]}",
+            system_message="""You are a route optimization expert. Analyze the given stops and provide the optimal visiting order considering:
+1. Geographic proximity (minimize total travel distance)
+2. Time windows (stops with earlier time windows should be visited earlier)
+3. Priority levels (high priority stops should generally be visited before lower priority ones, but balance with efficiency)
+
+Respond ONLY with a JSON object in this exact format:
+{"order": [1, 3, 2, 4], "reasoning": "brief explanation"}
+Where the numbers are the stop numbers in optimal visiting order."""
+        ).with_model("openai", "gpt-4.1-mini")
+        
+        # Include distance info
+        distance_info = "\nApproximate distances between stops (km):\n"
+        for i in range(len(stops)):
+            for j in range(i+1, len(stops)):
+                distance_info += f"Stop {i+1} to Stop {j+1}: {distance_matrix[i][j]:.1f}km\n"
+        
+        prompt = f"""Optimize the following delivery route:
+
+Stops:
+{chr(10).join(stops_info)}
+{distance_info}
+
+Provide the optimal order to visit these stops."""
+        
+        response = await chat.send_message(UserMessage(text=prompt))
+        
+        # Parse LLM response
+        import json
+        import re
+        
+        # Extract JSON from response
+        json_match = re.search(r'\{[^}]+\}', response)
+        if json_match:
+            result = json.loads(json_match.group())
+            order = result.get("order", [])
+            reasoning = result.get("reasoning", "Optimized based on distance and constraints")
+            
+            # Reorder stops based on LLM suggestion
+            if order and len(order) == len(stops):
+                optimized_stops = [stops[i-1] for i in order]  # Convert 1-indexed to 0-indexed
+            else:
+                # Fallback to nearest neighbor
+                optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
+                reasoning = "Optimized using nearest neighbor algorithm"
+        else:
+            # Fallback to nearest neighbor
+            optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
+            reasoning = "Optimized using nearest neighbor algorithm"
+            
+    except Exception as e:
+        logger.error(f"LLM optimization error: {e}")
+        # Fallback to nearest neighbor algorithm
+        optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
+        reasoning = "Optimized using nearest neighbor algorithm (LLM unavailable)"
+    
+    # Update stop orders in database
+    for index, stop in enumerate(optimized_stops):
+        await db.stops.update_one(
+            {"id": stop["id"], "user_id": current_user.user_id},
+            {"$set": {"order": index}}
+        )
+    
+    # Calculate total distance
+    total_distance = 0
+    for i in range(len(optimized_stops) - 1):
+        coord1 = (optimized_stops[i]["latitude"], optimized_stops[i]["longitude"])
+        coord2 = (optimized_stops[i+1]["latitude"], optimized_stops[i+1]["longitude"])
+        total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
+    
+    return {
+        "message": "Route optimized",
+        "reasoning": reasoning,
+        "total_distance_km": round(total_distance, 2),
+        "stops": optimized_stops
+    }
+
+# ===================== Mapbox Proxy Endpoints =====================
+
+@api_router.get("/geocode")
+async def geocode_address(query: str):
+    """Search for addresses using Mapbox Geocoding API"""
+    if not MAPBOX_TOKEN:
+        raise HTTPException(status_code=500, detail="Mapbox token not configured")
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"https://api.mapbox.com/geocoding/v5/mapbox.places/{query}.json",
+            params={
+                "access_token": MAPBOX_TOKEN,
+                "limit": 5,
+                "types": "address,poi,place"
+            }
+        )
+        
+        if response.status_code != 200:
+            raise HTTPException(status_code=response.status_code, detail="Geocoding failed")
+        
+        data = response.json()
+        results = []
+        for feature in data.get("features", []):
+            results.append({
+                "id": feature["id"],
+                "place_name": feature["place_name"],
+                "longitude": feature["center"][0],
+                "latitude": feature["center"][1]
+            })
+        
+        return results
+
+@api_router.get("/directions")
+async def get_directions(coordinates: str):
+    """Get route directions from Mapbox Directions API
+    coordinates format: lng1,lat1;lng2,lat2;lng3,lat3
+    """
+    if not MAPBOX_TOKEN:
+        raise HTTPException(status_code=500, detail="Mapbox token not configured")
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
+            params={
+                "access_token": MAPBOX_TOKEN,
+                "geometries": "geojson",
+                "overview": "full"
+            }
+        )
+        
+        if response.status_code != 200:
+            raise HTTPException(status_code=response.status_code, detail="Directions request failed")
+        
+        data = response.json()
+        if data.get("routes") and len(data["routes"]) > 0:
+            route = data["routes"][0]
+            return {
+                "distance": route["distance"],
+                "duration": route["duration"],
+                "geometry": route["geometry"]
+            }
+        
+        return {"error": "No route found"}
+
+@api_router.get("/mapbox-token")
+async def get_mapbox_token():
+    """Return Mapbox token for frontend use"""
+    return {"token": MAPBOX_TOKEN}
+
+# ===================== Health Check =====================
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Circuit Route Optimizer API", "status": "healthy"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
+@api_router.get("/health")
+async def health_check():
+    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
-
-# Include the router in the main app
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -62,13 +531,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
