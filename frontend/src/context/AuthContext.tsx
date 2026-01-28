@@ -65,35 +65,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (response.ok) {
         const userData = await response.json();
         
-        // Extract session_token from cookie or response
-        const setCookie = response.headers.get('set-cookie');
-        let sessionToken = '';
+        // The session_token from Emergent auth is the same as session_id for auth/me
+        // We need to get the session_token that was returned
+        // Since the backend stores session_data.session_token, we use that for subsequent requests
         
-        if (setCookie) {
-          const match = setCookie.match(/session_token=([^;]+)/);
-          if (match) {
-            sessionToken = match[1];
-          }
+        // First, try to get session_token from cookie response
+        let sessionToken = sessionId; // Default to sessionId as fallback
+        
+        // For mobile/web, we'll use the sessionId to exchange and the backend
+        // will validate subsequent requests with the session_token it stored
+        // The backend accepts Authorization: Bearer <session_token>
+        
+        // Store the session token for future requests
+        // The backend stored session_data.session_token, which is what we get from the exchange
+        // We need to fetch it - let's make a request to /auth/me to confirm and get user data
+        
+        // Actually, the Emergent auth returns session_token in the exchange response
+        // Let's try to get it from the userData or make a follow-up request
+        
+        // Try to verify and get the actual session token by checking auth
+        const meResponse = await fetch(`${BACKEND_URL}/api/auth/me`, {
+          headers: {
+            'Authorization': `Bearer ${sessionId}`,
+          },
+        });
+        
+        if (meResponse.ok) {
+          // sessionId works as the token
+          sessionToken = sessionId;
         }
 
-        // If no cookie, try to get from a subsequent auth check
-        if (!sessionToken) {
-          // Store a temp flag and re-fetch
-          const meResponse = await fetch(`${BACKEND_URL}/api/auth/me`, {
-            credentials: 'include',
-          });
-          if (meResponse.ok) {
-            // Session is working via cookies
-          }
-        }
-
-        // For mobile, we need to store the session token
-        // The backend returns it in the exchange, let's re-request
-        // Actually, let's modify the approach - store session_id temporarily
-        await AsyncStorage.setItem('session_token', sessionId);
-        
+        await AsyncStorage.setItem('session_token', sessionToken);
         setUser(userData);
       } else {
+        const errorData = await response.text();
+        console.error('Login failed:', errorData);
         throw new Error('Login failed');
       }
     } catch (error) {
