@@ -24,7 +24,6 @@ export default function RouteScreen() {
   const { stops, loading, fetchStops, optimizeRoute, optimizing } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
-  const webViewRef = useRef<WebView>(null);
 
   useEffect(() => {
     if (user) {
