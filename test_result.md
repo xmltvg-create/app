@@ -176,15 +176,18 @@ backend:
 
   - task: "Mapbox directions proxy"
     implemented: true
-    working: "NA"
+    working: true
     file: "/app/backend/server.py"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Needs testing with multiple coordinates"
+      - working: true
+        agent: "testing"
+        comment: "Mapbox directions API working perfectly. Successfully tested with multi-stop coordinates (-73.9855,40.7580;-73.9654,40.7829;-73.9857,40.7484). Returns complete route data: distance (9552.958m), duration (2193.312s), and geometry. Mapbox geocoding also tested successfully with 5 results for 'Times Square New York'."
 
 frontend:
   - task: "Login screen with Google Auth"
