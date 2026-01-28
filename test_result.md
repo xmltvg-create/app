@@ -146,15 +146,18 @@ backend:
 
   - task: "Stops CRUD endpoints"
     implemented: true
-    working: "NA"
+    working: true
     file: "/app/backend/server.py"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Implemented but needs authenticated testing"
+      - working: true
+        agent: "testing"
+        comment: "All CRUD operations working perfectly. Successfully tested: CREATE (3 stops with different priorities and time windows), READ (get all stops), UPDATE (priority changes), DELETE (stop removal), and REORDER (stop sequence management). All endpoints properly authenticate and return expected data structures."
 
   - task: "LLM route optimization"
     implemented: true
