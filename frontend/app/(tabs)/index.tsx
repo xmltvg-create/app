@@ -509,6 +509,12 @@ export default function RouteScreen() {
           <View style={styles.collapsedActions}>
             <TouchableOpacity
               style={styles.collapsedBtn}
+              onPress={() => router.push('/profile')}
+            >
+              <Ionicons name="person-circle-outline" size={22} color="#64748b" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.collapsedBtn}
               onPress={() => router.push('/add-stop')}
             >
               <Ionicons name="add" size={22} color="#3b82f6" />
