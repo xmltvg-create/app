@@ -653,6 +653,81 @@ export default function RouteScreen() {
     });
   };
 
+  // Handle drag and drop reorder
+  const handleDragEnd = async ({ data }: { data: Stop[] }) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    
+    // Update local state immediately for smooth UX
+    const newOrder = data.map(stop => stop.id);
+    
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${BACKEND_URL}/api/stops/reorder`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stop_ids: newOrder }),
+      });
+      
+      if (response.ok) {
+        await fetchStops();
+        fetchRouteDirections();
+      } else {
+        Alert.alert('Error', 'Failed to reorder stops');
+      }
+    } catch (error) {
+      console.error('Reorder error:', error);
+      Alert.alert('Error', 'Failed to save new order');
+    }
+  };
+
+  // Render draggable stop item
+  const renderDraggableStop = ({ item, drag, isActive, getIndex }: RenderItemParams<Stop>) => {
+    const index = getIndex() || 0;
+    return (
+      <ScaleDecorator>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onLongPress={drag}
+          disabled={isActive}
+          style={[
+            styles.stopItem,
+            item.completed && styles.stopItemCompleted,
+            isActive && styles.stopItemDragging,
+          ]}
+        >
+          <View style={styles.dragHandle}>
+            <Ionicons name="menu" size={18} color="#64748b" />
+          </View>
+          
+          <View style={[
+            styles.stopIndex,
+            item.completed && styles.stopIndexCompleted,
+          ]}>
+            {item.completed ? (
+              <Ionicons name="checkmark" size={14} color="#fff" />
+            ) : (
+              <Text style={styles.stopIndexText}>{index + 1}</Text>
+            )}
+          </View>
+          
+          <View style={styles.stopInfo}>
+            <Text 
+              style={[styles.stopName, item.completed && styles.stopNameCompleted]} 
+              numberOfLines={1}
+            >
+              {item.name || item.address.split(',')[0]}
+            </Text>
+            {item.suburb && (
+              <Text style={styles.stopSuburb} numberOfLines={1}>
+                {item.suburb}
+              </Text>
+            )}
+          </View>
+        </TouchableOpacity>
+      </ScaleDecorator>
+    );
+  };
+
   const formatDistance = (meters: number) => {
     if (meters >= 1000) {
       return `${(meters / 1000).toFixed(1)} km`;
