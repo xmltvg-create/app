@@ -21,7 +21,6 @@ export default function RootLayout() {
           <Stack.Screen name="add-stop" options={{ presentation: 'modal' }} />
           <Stack.Screen name="edit-stop" options={{ presentation: 'modal' }} />
           <Stack.Screen name="import" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="navigation" options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="stop-detail" options={{ presentation: 'card' }} />
         </Stack>
       </AuthProvider>
