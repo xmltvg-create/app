@@ -392,6 +392,13 @@ export default function RouteScreen() {
     const currentLeg = navigationData?.legs[currentLegIndex];
     if (!currentLeg?.to_stop) return;
     
+    // Save to undo history
+    setUndoHistory(prev => [...prev, { 
+      type: 'delivered', 
+      legIndex: currentLegIndex, 
+      stopId: currentLeg.to_stop!.id 
+    }]);
+    
     await completeStop(currentLeg.to_stop.id);
     speakInstruction('Delivered! Moving to next stop.');
     
@@ -399,14 +406,62 @@ export default function RouteScreen() {
   };
 
   const handleMarkFailed = () => {
+    const currentLeg = navigationData?.legs[currentLegIndex];
+    
+    // Save to undo history
+    setUndoHistory(prev => [...prev, { 
+      type: 'failed', 
+      legIndex: currentLegIndex,
+      stopId: currentLeg?.to_stop?.id
+    }]);
+    
     speakInstruction('Marked as failed. Moving to next stop.');
     moveToNextStop();
   };
 
   // NEW: Skip Stop function
   const handleSkipStop = () => {
+    // Save to undo history
+    setUndoHistory(prev => [...prev, { 
+      type: 'skipped', 
+      legIndex: currentLegIndex 
+    }]);
+    
     speakInstruction('Skipping this stop.');
     moveToNextStop();
+  };
+
+  // NEW: Undo function
+  const handleUndo = async () => {
+    if (undoHistory.length === 0) {
+      Alert.alert('Nothing to undo', 'No recent actions to undo.');
+      return;
+    }
+    
+    const lastAction = undoHistory[undoHistory.length - 1];
+    
+    // Remove from undo history
+    setUndoHistory(prev => prev.slice(0, -1));
+    
+    // Revert to previous stop
+    setCurrentLegIndex(lastAction.legIndex);
+    
+    // If it was a delivered action, uncomplete the stop
+    if (lastAction.type === 'delivered' && lastAction.stopId) {
+      try {
+        const headers = await getAuthHeaders();
+        await fetch(`${BACKEND_URL}/api/stops/${lastAction.stopId}/uncomplete`, {
+          method: 'POST',
+          headers,
+        });
+        await fetchStops();
+      } catch (error) {
+        console.error('Undo error:', error);
+      }
+    }
+    
+    speakInstruction('Undone. Returning to previous stop.');
+    await fetchNavigationData();
   };
 
   // NEW: Reroute function
