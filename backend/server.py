@@ -327,6 +327,36 @@ async def delete_stop(stop_id: str, current_user: User = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Stop not found")
     return {"message": "Stop deleted"}
 
+@api_router.post("/stops/{stop_id}/complete")
+async def complete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
+    """Mark a stop as completed"""
+    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stop not found")
+    
+    await db.stops.update_one(
+        {"id": stop_id},
+        {"$set": {"completed": True, "completed_at": datetime.now(timezone.utc)}}
+    )
+    
+    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
+    return Stop(**updated)
+
+@api_router.post("/stops/{stop_id}/uncomplete")
+async def uncomplete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
+    """Mark a stop as not completed"""
+    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stop not found")
+    
+    await db.stops.update_one(
+        {"id": stop_id},
+        {"$set": {"completed": False, "completed_at": None}}
+    )
+    
+    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
+    return Stop(**updated)
+
 @api_router.post("/stops/reorder")
 async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(get_current_user)):
     """Reorder stops based on provided order"""
