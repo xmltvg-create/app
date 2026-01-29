@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,9 +6,12 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
+  RefreshControl,
+  Animated,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Swipeable, GestureHandlerRootView } from 'react-native-gesture-handler';
 import DraggableFlatList, {
   ScaleDecorator,
   RenderItemParams,
@@ -19,13 +22,21 @@ import { useStopsStore, Stop } from '../../src/store/stopsStore';
 export default function StopsScreen() {
   const { user } = useAuth();
   const router = useRouter();
-  const { stops, loading, fetchStops, deleteStop, reorderStops } = useStopsStore();
+  const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop } = useStopsStore();
+  const [refreshing, setRefreshing] = React.useState(false);
+  const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
 
   useEffect(() => {
     if (user) {
       fetchStops();
     }
   }, [user]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchStops();
+    setRefreshing(false);
+  }, [fetchStops]);
 
   const handleDelete = (stop: Stop) => {
     Alert.alert(
@@ -40,6 +51,23 @@ export default function StopsScreen() {
         },
       ]
     );
+  };
+
+  const handleComplete = async (stop: Stop) => {
+    const ref = swipeableRefs.current.get(stop.id);
+    ref?.close();
+    
+    if (stop.completed) {
+      await uncompleteStop(stop.id);
+    } else {
+      await completeStop(stop.id);
+    }
+  };
+
+  const handleSwipeDelete = (stop: Stop) => {
+    const ref = swipeableRefs.current.get(stop.id);
+    ref?.close();
+    handleDelete(stop);
   };
 
   const handleDragEnd = useCallback(
@@ -61,75 +89,172 @@ export default function StopsScreen() {
     }
   };
 
+  const getPriorityBgColor = (priority: string) => {
+    switch (priority) {
+      case 'high':
+        return 'rgba(239, 68, 68, 0.15)';
+      case 'low':
+        return 'rgba(107, 114, 128, 0.15)';
+      default:
+        return 'rgba(59, 130, 246, 0.15)';
+    }
+  };
+
+  const renderLeftActions = (stop: Stop, progress: Animated.AnimatedInterpolation<number>) => {
+    const trans = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [-100, 0],
+    });
+    
+    return (
+      <Animated.View style={[styles.swipeAction, styles.swipeComplete, { transform: [{ translateX: trans }] }]}>
+        <TouchableOpacity 
+          style={styles.swipeButton}
+          onPress={() => handleComplete(stop)}
+        >
+          <Ionicons 
+            name={stop.completed ? "refresh" : "checkmark-circle"} 
+            size={28} 
+            color="#fff" 
+          />
+          <Text style={styles.swipeText}>
+            {stop.completed ? 'Undo' : 'Done'}
+          </Text>
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  };
+
+  const renderRightActions = (stop: Stop, progress: Animated.AnimatedInterpolation<number>) => {
+    const trans = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [100, 0],
+    });
+    
+    return (
+      <Animated.View style={[styles.swipeAction, styles.swipeDelete, { transform: [{ translateX: trans }] }]}>
+        <TouchableOpacity 
+          style={styles.swipeButton}
+          onPress={() => handleSwipeDelete(stop)}
+        >
+          <Ionicons name="trash" size={28} color="#fff" />
+          <Text style={styles.swipeText}>Delete</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  };
+
   const renderItem = useCallback(
     ({ item, drag, isActive, getIndex }: RenderItemParams<Stop>) => {
       const index = getIndex();
+      
       return (
         <ScaleDecorator>
-          <TouchableOpacity
-            style={[
-              styles.stopCard,
-              isActive && styles.stopCardActive,
-            ]}
-            onLongPress={drag}
-            delayLongPress={150}
-            onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
+          <Swipeable
+            ref={(ref) => {
+              if (ref) {
+                swipeableRefs.current.set(item.id, ref);
+              }
+            }}
+            renderLeftActions={(progress) => renderLeftActions(item, progress)}
+            renderRightActions={(progress) => renderRightActions(item, progress)}
+            leftThreshold={40}
+            rightThreshold={40}
+            friction={2}
           >
-            <View style={styles.dragHandle}>
-              <Ionicons name="menu" size={20} color="#64748b" />
-            </View>
-            
-            <View
+            <TouchableOpacity
               style={[
-                styles.stopNumber,
-                { backgroundColor: getPriorityColor(item.priority) },
+                styles.stopCard,
+                isActive && styles.stopCardActive,
+                item.completed && styles.stopCardCompleted,
               ]}
+              onLongPress={drag}
+              delayLongPress={150}
+              onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
+              activeOpacity={0.8}
             >
-              <Text style={styles.stopNumberText}>{(index ?? 0) + 1}</Text>
-            </View>
-
-            <View style={styles.stopInfo}>
-              <Text style={styles.stopName} numberOfLines={1}>
-                {item.name || 'Unnamed Stop'}
-              </Text>
-              <Text style={styles.stopAddress} numberOfLines={1}>
-                {item.address}
-              </Text>
-              <View style={styles.stopMeta}>
-                <View style={styles.priorityBadge}>
-                  <Ionicons
-                    name={item.priority === 'high' ? 'flag' : 'flag-outline'}
-                    size={12}
-                    color={getPriorityColor(item.priority)}
-                  />
-                  <Text
-                    style={[
-                      styles.priorityText,
-                      { color: getPriorityColor(item.priority) },
-                    ]}
-                  >
-                    {item.priority}
-                  </Text>
-                </View>
-                {item.time_window?.start && (
-                  <View style={styles.timeWindow}>
-                    <Ionicons name="time-outline" size={12} color="#94a3b8" />
-                    <Text style={styles.timeText}>
-                      {item.time_window.start}
-                      {item.time_window.end ? ` - ${item.time_window.end}` : ''}
-                    </Text>
-                  </View>
+              {/* Drag Handle */}
+              <View style={styles.dragHandle}>
+                <Ionicons name="menu" size={20} color="#64748b" />
+              </View>
+              
+              {/* Stop Number */}
+              <View
+                style={[
+                  styles.stopNumber,
+                  { backgroundColor: item.completed ? '#10b981' : getPriorityColor(item.priority) },
+                ]}
+              >
+                {item.completed ? (
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                ) : (
+                  <Text style={styles.stopNumberText}>{(index ?? 0) + 1}</Text>
                 )}
               </View>
-            </View>
 
-            <TouchableOpacity
-              style={styles.deleteButton}
-              onPress={() => handleDelete(item)}
-            >
-              <Ionicons name="trash-outline" size={20} color="#ef4444" />
+              {/* Stop Info */}
+              <View style={styles.stopInfo}>
+                <View style={styles.stopNameRow}>
+                  <Text style={[styles.stopName, item.completed && styles.textCompleted]} numberOfLines={1}>
+                    {item.name || 'Unnamed Stop'}
+                  </Text>
+                  {item.priority === 'high' && !item.completed && (
+                    <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(item.priority) }]}>
+                      <Ionicons name="flag" size={10} color={getPriorityColor(item.priority)} />
+                      <Text style={[styles.priorityTagText, { color: getPriorityColor(item.priority) }]}>
+                        HIGH
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                
+                <Text style={[styles.stopAddress, item.completed && styles.textCompleted]} numberOfLines={1}>
+                  {item.address}
+                </Text>
+                
+                {/* Meta Info Row */}
+                <View style={styles.metaRow}>
+                  {/* Time Window */}
+                  {item.time_window?.start && (
+                    <View style={styles.metaItem}>
+                      <Ionicons name="time-outline" size={12} color="#64748b" />
+                      <Text style={styles.metaText}>
+                        {item.time_window.start}{item.time_window.end ? `-${item.time_window.end}` : ''}
+                      </Text>
+                    </View>
+                  )}
+                  
+                  {/* Weight */}
+                  {item.weight && (
+                    <View style={styles.metaItem}>
+                      <Ionicons name="scale-outline" size={12} color="#64748b" />
+                      <Text style={styles.metaText}>{item.weight}kg</Text>
+                    </View>
+                  )}
+                  
+                  {/* Quantity */}
+                  {item.quantity && (
+                    <View style={styles.metaItem}>
+                      <Ionicons name="cube-outline" size={12} color="#64748b" />
+                      <Text style={styles.metaText}>×{item.quantity}</Text>
+                    </View>
+                  )}
+                  
+                  {/* Notes indicator */}
+                  {item.notes && (
+                    <View style={styles.metaItem}>
+                      <Ionicons name="document-text-outline" size={12} color="#64748b" />
+                    </View>
+                  )}
+                </View>
+              </View>
+
+              {/* Chevron */}
+              <View style={styles.chevron}>
+                <Ionicons name="chevron-forward" size={20} color="#475569" />
+              </View>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </Swipeable>
         </ScaleDecorator>
       );
     },
@@ -144,11 +269,15 @@ export default function StopsScreen() {
     );
   }
 
+  const completedCount = stops.filter(s => s.completed).length;
+
   return (
-    <View style={styles.container}>
+    <GestureHandlerRootView style={styles.container}>
       {stops.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Ionicons name="location-outline" size={64} color="#475569" />
+          <View style={styles.emptyIcon}>
+            <Ionicons name="location-outline" size={48} color="#64748b" />
+          </View>
           <Text style={styles.emptyTitle}>No Stops Added</Text>
           <Text style={styles.emptyText}>
             Add stops to create your delivery route
@@ -170,34 +299,64 @@ export default function StopsScreen() {
         </View>
       ) : (
         <>
+          {/* Header with stats */}
           <View style={styles.header}>
-            <Text style={styles.headerText}>
-              Drag to reorder • Tap to edit
-            </Text>
+            <View style={styles.headerStats}>
+              <View style={styles.statBadge}>
+                <Text style={styles.statNumber}>{stops.length}</Text>
+                <Text style={styles.statLabel}>Total</Text>
+              </View>
+              <View style={[styles.statBadge, styles.statBadgeSuccess]}>
+                <Text style={[styles.statNumber, styles.statNumberSuccess]}>{completedCount}</Text>
+                <Text style={styles.statLabel}>Done</Text>
+              </View>
+              <View style={styles.statBadge}>
+                <Text style={styles.statNumber}>{stops.length - completedCount}</Text>
+                <Text style={styles.statLabel}>Left</Text>
+              </View>
+            </View>
             <TouchableOpacity
               style={styles.importHeaderButton}
               onPress={() => router.push('/import')}
             >
-              <Ionicons name="document" size={18} color="#3b82f6" />
-              <Text style={styles.importHeaderText}>Import</Text>
+              <Ionicons name="cloud-upload-outline" size={18} color="#3b82f6" />
             </TouchableOpacity>
           </View>
+
+          {/* Swipe hint */}
+          <View style={styles.swipeHint}>
+            <Ionicons name="swap-horizontal" size={14} color="#64748b" />
+            <Text style={styles.swipeHintText}>Swipe to complete or delete • Long press to drag</Text>
+          </View>
+
+          {/* Draggable List */}
           <DraggableFlatList
             data={stops}
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
             onDragEnd={handleDragEnd}
             contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor="#3b82f6"
+                colors={['#3b82f6']}
+              />
+            }
           />
+
+          {/* FAB */}
           <TouchableOpacity
             style={styles.fab}
             onPress={() => router.push('/add-stop')}
+            activeOpacity={0.8}
           >
             <Ionicons name="add" size={28} color="#fff" />
           </TouchableOpacity>
         </>
       )}
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -216,96 +375,178 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 8,
   },
-  headerText: {
+  headerStats: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  statBadge: {
+    backgroundColor: '#1e293b',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    alignItems: 'center',
+    minWidth: 60,
+  },
+  statBadgeSuccess: {
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+  },
+  statNumber: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  statNumberSuccess: {
+    color: '#10b981',
+  },
+  statLabel: {
     color: '#64748b',
-    fontSize: 14,
+    fontSize: 11,
+    marginTop: 2,
   },
   importHeaderButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  swipeHint: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
     gap: 6,
   },
-  importHeaderText: {
-    color: '#3b82f6',
-    fontSize: 14,
-    fontWeight: '600',
+  swipeHintText: {
+    color: '#64748b',
+    fontSize: 12,
   },
   listContent: {
     padding: 16,
+    paddingTop: 4,
     paddingBottom: 100,
   },
   stopCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1e293b',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   stopCardActive: {
     backgroundColor: '#334155',
     transform: [{ scale: 1.02 }],
+    borderColor: '#3b82f6',
+  },
+  stopCardCompleted: {
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderColor: 'rgba(16, 185, 129, 0.3)',
   },
   dragHandle: {
     padding: 4,
     marginRight: 8,
   },
   stopNumber: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
   stopNumberText: {
     color: '#fff',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: 16,
   },
   stopInfo: {
     flex: 1,
   },
+  stopNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
   stopName: {
     color: '#f8fafc',
     fontSize: 16,
     fontWeight: '600',
-    marginBottom: 2,
+    flex: 1,
+  },
+  textCompleted: {
+    color: '#64748b',
+    textDecorationLine: 'line-through',
+  },
+  priorityTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    gap: 4,
+  },
+  priorityTagText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   stopAddress: {
     color: '#94a3b8',
     fontSize: 13,
-    marginBottom: 6,
+    marginBottom: 8,
   },
-  stopMeta: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 12,
   },
-  priorityBadge: {
+  metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  priorityText: {
+  metaText: {
+    color: '#64748b',
     fontSize: 12,
-    fontWeight: '500',
-    textTransform: 'capitalize',
   },
-  timeWindow: {
-    flexDirection: 'row',
+  chevron: {
+    marginLeft: 8,
+  },
+  swipeAction: {
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 4,
+    width: 90,
+    marginBottom: 10,
+    borderRadius: 16,
   },
-  timeText: {
-    color: '#94a3b8',
+  swipeComplete: {
+    backgroundColor: '#10b981',
+    marginRight: 8,
+  },
+  swipeDelete: {
+    backgroundColor: '#ef4444',
+    marginLeft: 8,
+  },
+  swipeButton: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+  },
+  swipeText: {
+    color: '#fff',
     fontSize: 12,
-  },
-  deleteButton: {
-    padding: 8,
+    fontWeight: '600',
+    marginTop: 4,
   },
   emptyContainer: {
     flex: 1,
@@ -313,64 +554,72 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 32,
   },
+  emptyIcon: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
   emptyTitle: {
     color: '#f8fafc',
-    fontSize: 20,
-    fontWeight: '600',
-    marginTop: 16,
+    fontSize: 22,
+    fontWeight: '700',
   },
   emptyText: {
     color: '#94a3b8',
-    fontSize: 14,
+    fontSize: 15,
     textAlign: 'center',
     marginTop: 8,
-    marginBottom: 24,
+    marginBottom: 28,
   },
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#3b82f6',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 8,
+    paddingHorizontal: 28,
+    paddingVertical: 16,
+    borderRadius: 14,
+    gap: 10,
   },
   addButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '600',
   },
   importButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 8,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 28,
+    paddingVertical: 16,
+    borderRadius: 14,
+    gap: 10,
     marginTop: 12,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#3b82f6',
   },
   importButtonText: {
     color: '#3b82f6',
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '600',
   },
   fab: {
     position: 'absolute',
     bottom: 24,
     right: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: '#3b82f6',
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    elevation: 8,
+    shadowColor: '#3b82f6',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
   },
 });
