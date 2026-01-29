@@ -1256,7 +1256,7 @@ export default function RouteScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* Stops List */}
+              {/* Stops List - Grouped by Suburb */}
               <View style={styles.stopsSection}>
                 <View style={styles.stopsSectionHeader}>
                   <Text style={styles.stopsSectionTitle}>Stops</Text>
@@ -1281,36 +1281,53 @@ export default function RouteScreen() {
                       <Text style={styles.emptyStateText}>No stops yet</Text>
                     </View>
                   ) : (
-                    stops.map((stop, index) => (
-                      <Pressable
-                        key={stop.id}
-                        style={({ pressed }) => [
-                          styles.stopItem,
-                          stop.completed && styles.stopItemCompleted,
-                          pressed && styles.stopItemPressed,
-                        ]}
-                        onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
-                      >
-                        <View style={[
-                          styles.stopIndex,
-                          stop.completed && styles.stopIndexCompleted,
-                        ]}>
-                          {stop.completed ? (
-                            <Ionicons name="checkmark" size={14} color="#fff" />
-                          ) : (
-                            <Text style={styles.stopIndexText}>{index + 1}</Text>
-                          )}
+                    // Group stops by suburb
+                    Object.entries(
+                      stops.reduce((groups: { [key: string]: typeof stops }, stop, index) => {
+                        const suburb = stop.suburb || 'Other';
+                        if (!groups[suburb]) groups[suburb] = [];
+                        groups[suburb].push({ ...stop, _originalIndex: index });
+                        return groups;
+                      }, {})
+                    ).map(([suburb, suburbStops]) => (
+                      <View key={suburb} style={styles.suburbGroup}>
+                        <View style={styles.suburbHeader}>
+                          <Ionicons name="business" size={14} color="#8b5cf6" />
+                          <Text style={styles.suburbTitle}>{suburb}</Text>
+                          <Text style={styles.suburbCount}>{suburbStops.length}</Text>
                         </View>
-                        
-                        <View style={styles.stopInfo}>
-                          <Text 
-                            style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
-                            numberOfLines={1}
+                        {(suburbStops as any[]).map((stop: any) => (
+                          <Pressable
+                            key={stop.id}
+                            style={({ pressed }) => [
+                              styles.stopItem,
+                              stop.completed && styles.stopItemCompleted,
+                              pressed && styles.stopItemPressed,
+                            ]}
+                            onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
                           >
-                            {stop.name || stop.address.split(',')[0]}
-                          </Text>
-                        </View>
-                      </Pressable>
+                            <View style={[
+                              styles.stopIndex,
+                              stop.completed && styles.stopIndexCompleted,
+                            ]}>
+                              {stop.completed ? (
+                                <Ionicons name="checkmark" size={14} color="#fff" />
+                              ) : (
+                                <Text style={styles.stopIndexText}>{stop._originalIndex + 1}</Text>
+                              )}
+                            </View>
+                            
+                            <View style={styles.stopInfo}>
+                              <Text 
+                                style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
+                                numberOfLines={1}
+                              >
+                                {stop.name || stop.address.split(',')[0]}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        ))}
+                      </View>
                     ))
                   )}
                 </ScrollView>
