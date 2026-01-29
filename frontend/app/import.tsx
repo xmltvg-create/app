@@ -1,0 +1,716 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Platform,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useStopsStore } from '../src/store/stopsStore';
+
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+
+interface PreviewData {
+  columns: string[];
+  sample_rows: Record<string, any>[];
+  total_rows: number;
+}
+
+interface FieldMapping {
+  address: string;
+  name?: string;
+  priority?: string;
+  time_start?: string;
+  time_end?: string;
+  notes?: string;
+  weight?: string;
+  quantity?: string;
+}
+
+const FIELD_OPTIONS = [
+  { key: 'address', label: 'Address', required: true },
+  { key: 'name', label: 'Name', required: false },
+  { key: 'priority', label: 'Priority', required: false },
+  { key: 'time_start', label: 'Time Start', required: false },
+  { key: 'time_end', label: 'Time End', required: false },
+  { key: 'notes', label: 'Notes', required: false },
+  { key: 'weight', label: 'Weight', required: false },
+  { key: 'quantity', label: 'Quantity', required: false },
+];
+
+export default function ImportScreen() {
+  const router = useRouter();
+  const { fetchStops } = useStopsStore();
+  
+  const [step, setStep] = useState<'upload' | 'mapping' | 'processing' | 'done'>('upload');
+  const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [previewData, setPreviewData] = useState<PreviewData | null>(null);
+  const [mapping, setMapping] = useState<FieldMapping>({ address: '' });
+  const [loading, setLoading] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    success_count: number;
+    failed_count: number;
+    failed_addresses: string[];
+  } | null>(null);
+
+  const getAuthHeaders = async () => {
+    const token = await AsyncStorage.getItem('session_token');
+    return token ? { 'Authorization': `Bearer ${token}` } : {};
+  };
+
+  const pickFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/vnd.ms-excel',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'text/csv',
+        ],
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const file = result.assets[0];
+        setSelectedFile(file);
+        await uploadPreview(file);
+      }
+    } catch (error) {
+      console.error('File pick error:', error);
+      Alert.alert('Error', 'Failed to select file');
+    }
+  };
+
+  const uploadPreview = async (file: DocumentPicker.DocumentPickerAsset) => {
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const formData = new FormData();
+      
+      // Handle file for different platforms
+      if (Platform.OS === 'web') {
+        const response = await fetch(file.uri);
+        const blob = await response.blob();
+        formData.append('file', blob, file.name);
+      } else {
+        formData.append('file', {
+          uri: file.uri,
+          name: file.name,
+          type: file.mimeType || 'application/octet-stream',
+        } as any);
+      }
+
+      const response = await fetch(`${BACKEND_URL}/api/import/preview`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Upload failed');
+      }
+
+      const data = await response.json();
+      setPreviewData(data);
+      
+      // Auto-detect address column
+      const addressColumn = data.columns.find((col: string) => 
+        col.toLowerCase().includes('address') || 
+        col.toLowerCase().includes('location') ||
+        col.toLowerCase().includes('destination')
+      );
+      
+      if (addressColumn) {
+        setMapping(prev => ({ ...prev, address: addressColumn }));
+      }
+      
+      setStep('mapping');
+    } catch (error: any) {
+      console.error('Upload error:', error);
+      Alert.alert('Error', error.message || 'Failed to upload file');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const processImport = async () => {
+    if (!mapping.address) {
+      Alert.alert('Error', 'Please select an address column');
+      return;
+    }
+
+    if (!selectedFile) {
+      Alert.alert('Error', 'No file selected');
+      return;
+    }
+
+    setStep('processing');
+    setLoading(true);
+
+    try {
+      const headers = await getAuthHeaders();
+      const formData = new FormData();
+      
+      // Handle file for different platforms
+      if (Platform.OS === 'web') {
+        const response = await fetch(selectedFile.uri);
+        const blob = await response.blob();
+        formData.append('file', blob, selectedFile.name);
+      } else {
+        formData.append('file', {
+          uri: selectedFile.uri,
+          name: selectedFile.name,
+          type: selectedFile.mimeType || 'application/octet-stream',
+        } as any);
+      }
+      
+      // Clean mapping - remove empty values
+      const cleanMapping: Record<string, string> = {};
+      Object.entries(mapping).forEach(([key, value]) => {
+        if (value) cleanMapping[key] = value;
+      });
+      
+      formData.append('mapping', JSON.stringify(cleanMapping));
+
+      const response = await fetch(`${BACKEND_URL}/api/import/process`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Import failed');
+      }
+
+      const result = await response.json();
+      setImportResult(result);
+      setStep('done');
+      
+      // Refresh stops
+      await fetchStops();
+    } catch (error: any) {
+      console.error('Import error:', error);
+      Alert.alert('Error', error.message || 'Failed to import stops');
+      setStep('mapping');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateMapping = (field: string, column: string) => {
+    setMapping(prev => ({
+      ...prev,
+      [field]: column || undefined,
+    }));
+  };
+
+  const renderUploadStep = () => (
+    <View style={styles.stepContent}>
+      <View style={styles.iconContainer}>
+        <Ionicons name="document" size={64} color="#3b82f6" />
+      </View>
+      <Text style={styles.stepTitle}>Import Stops from File</Text>
+      <Text style={styles.stepDescription}>
+        Upload an Excel (.xls, .xlsx) or CSV file containing your delivery addresses.
+        The file will be geocoded to get coordinates.
+      </Text>
+      
+      <TouchableOpacity style={styles.uploadButton} onPress={pickFile}>
+        <Ionicons name="cloud-upload" size={24} color="#fff" />
+        <Text style={styles.uploadButtonText}>Select File</Text>
+      </TouchableOpacity>
+
+      <View style={styles.formatInfo}>
+        <Text style={styles.formatTitle}>Supported Formats</Text>
+        <View style={styles.formatList}>
+          <View style={styles.formatItem}>
+            <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+            <Text style={styles.formatText}>.xlsx (Excel)</Text>
+          </View>
+          <View style={styles.formatItem}>
+            <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+            <Text style={styles.formatText}>.xls (Excel 97-2003)</Text>
+          </View>
+          <View style={styles.formatItem}>
+            <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+            <Text style={styles.formatText}>.csv (Comma Separated)</Text>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+
+  const renderMappingStep = () => (
+    <ScrollView style={styles.stepContent}>
+      {selectedFile && (
+        <View style={styles.fileInfo}>
+          <Ionicons name="document-text" size={24} color="#3b82f6" />
+          <View style={styles.fileDetails}>
+            <Text style={styles.fileName}>{selectedFile.name}</Text>
+            <Text style={styles.fileRows}>{previewData?.total_rows} rows found</Text>
+          </View>
+        </View>
+      )}
+
+      <Text style={styles.sectionTitle}>Map Your Columns</Text>
+      <Text style={styles.sectionDescription}>
+        Match your file columns to the stop fields. Address is required.
+      </Text>
+
+      {FIELD_OPTIONS.map((field) => (
+        <View key={field.key} style={styles.mappingRow}>
+          <View style={styles.mappingLabel}>
+            <Text style={styles.mappingLabelText}>{field.label}</Text>
+            {field.required && <Text style={styles.requiredBadge}>Required</Text>}
+          </View>
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            style={styles.columnSelector}
+          >
+            <TouchableOpacity
+              style={[
+                styles.columnChip,
+                !mapping[field.key as keyof FieldMapping] && styles.columnChipSelected,
+              ]}
+              onPress={() => updateMapping(field.key, '')}
+            >
+              <Text style={styles.columnChipText}>None</Text>
+            </TouchableOpacity>
+            {previewData?.columns.map((col) => (
+              <TouchableOpacity
+                key={col}
+                style={[
+                  styles.columnChip,
+                  mapping[field.key as keyof FieldMapping] === col && styles.columnChipSelected,
+                ]}
+                onPress={() => updateMapping(field.key, col)}
+              >
+                <Text style={[
+                  styles.columnChipText,
+                  mapping[field.key as keyof FieldMapping] === col && styles.columnChipTextSelected,
+                ]}>
+                  {col}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      ))}
+
+      {previewData && previewData.sample_rows.length > 0 && (
+        <View style={styles.previewSection}>
+          <Text style={styles.sectionTitle}>Preview (First 5 Rows)</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={true}>
+            <View>
+              <View style={styles.previewHeader}>
+                {previewData.columns.map((col) => (
+                  <Text key={col} style={styles.previewHeaderCell}>{col}</Text>
+                ))}
+              </View>
+              {previewData.sample_rows.map((row, idx) => (
+                <View key={idx} style={styles.previewRow}>
+                  {previewData.columns.map((col) => (
+                    <Text key={col} style={styles.previewCell}>
+                      {String(row[col] || '-').substring(0, 30)}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={[styles.importButton, !mapping.address && styles.buttonDisabled]}
+        onPress={processImport}
+        disabled={!mapping.address}
+      >
+        <Ionicons name="cloud-download" size={24} color="#fff" />
+        <Text style={styles.importButtonText}>Import Stops</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+
+  const renderProcessingStep = () => (
+    <View style={styles.stepContent}>
+      <ActivityIndicator size="large" color="#3b82f6" />
+      <Text style={styles.processingText}>Importing and geocoding addresses...</Text>
+      <Text style={styles.processingSubtext}>This may take a few moments</Text>
+    </View>
+  );
+
+  const renderDoneStep = () => (
+    <View style={styles.stepContent}>
+      <View style={[styles.iconContainer, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
+        <Ionicons name="checkmark-circle" size={64} color="#10b981" />
+      </View>
+      <Text style={styles.stepTitle}>Import Complete!</Text>
+      
+      <View style={styles.resultStats}>
+        <View style={styles.resultItem}>
+          <Text style={styles.resultNumber}>{importResult?.success_count || 0}</Text>
+          <Text style={styles.resultLabel}>Imported</Text>
+        </View>
+        <View style={styles.resultDivider} />
+        <View style={styles.resultItem}>
+          <Text style={[styles.resultNumber, { color: '#ef4444' }]}>
+            {importResult?.failed_count || 0}
+          </Text>
+          <Text style={styles.resultLabel}>Failed</Text>
+        </View>
+      </View>
+
+      {importResult?.failed_addresses && importResult.failed_addresses.length > 0 && (
+        <View style={styles.failedList}>
+          <Text style={styles.failedTitle}>Failed Addresses:</Text>
+          {importResult.failed_addresses.slice(0, 5).map((addr, idx) => (
+            <Text key={idx} style={styles.failedAddress}>{addr}</Text>
+          ))}
+          {importResult.failed_addresses.length > 5 && (
+            <Text style={styles.failedMore}>
+              +{importResult.failed_addresses.length - 5} more
+            </Text>
+          )}
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={styles.doneButton}
+        onPress={() => router.back()}
+      >
+        <Text style={styles.doneButtonText}>View Stops</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Ionicons name="close" size={28} color="#f8fafc" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Import Stops</Text>
+        <View style={{ width: 28 }} />
+      </View>
+
+      {loading && step !== 'processing' && (
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="large" color="#3b82f6" />
+        </View>
+      )}
+
+      {step === 'upload' && renderUploadStep()}
+      {step === 'mapping' && renderMappingStep()}
+      {step === 'processing' && renderProcessingStep()}
+      {step === 'done' && renderDoneStep()}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f172a',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
+  },
+  headerTitle: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  stepContent: {
+    flex: 1,
+    padding: 20,
+  },
+  iconContainer: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    alignSelf: 'center',
+    marginTop: 40,
+    marginBottom: 24,
+  },
+  stepTitle: {
+    color: '#f8fafc',
+    fontSize: 24,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  stepDescription: {
+    color: '#94a3b8',
+    fontSize: 16,
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 32,
+  },
+  uploadButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#3b82f6',
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    borderRadius: 12,
+    gap: 12,
+    alignSelf: 'center',
+  },
+  uploadButtonText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  formatInfo: {
+    marginTop: 40,
+    padding: 20,
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+  },
+  formatTitle: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 16,
+  },
+  formatList: {
+    gap: 12,
+  },
+  formatItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  formatText: {
+    color: '#94a3b8',
+    fontSize: 14,
+  },
+  fileInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 24,
+    gap: 12,
+  },
+  fileDetails: {
+    flex: 1,
+  },
+  fileName: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  fileRows: {
+    color: '#64748b',
+    fontSize: 14,
+    marginTop: 2,
+  },
+  sectionTitle: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  sectionDescription: {
+    color: '#94a3b8',
+    fontSize: 14,
+    marginBottom: 20,
+  },
+  mappingRow: {
+    marginBottom: 20,
+  },
+  mappingLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+    gap: 8,
+  },
+  mappingLabelText: {
+    color: '#e2e8f0',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  requiredBadge: {
+    color: '#ef4444',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  columnSelector: {
+    flexDirection: 'row',
+  },
+  columnChip: {
+    backgroundColor: '#1e293b',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    marginRight: 8,
+  },
+  columnChipSelected: {
+    backgroundColor: '#3b82f6',
+  },
+  columnChipText: {
+    color: '#94a3b8',
+    fontSize: 14,
+  },
+  columnChipTextSelected: {
+    color: '#fff',
+  },
+  previewSection: {
+    marginTop: 24,
+    marginBottom: 24,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    backgroundColor: '#334155',
+    borderTopLeftRadius: 8,
+    borderTopRightRadius: 8,
+  },
+  previewHeaderCell: {
+    color: '#f8fafc',
+    fontSize: 12,
+    fontWeight: '600',
+    padding: 10,
+    minWidth: 120,
+    maxWidth: 150,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    backgroundColor: '#1e293b',
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  previewCell: {
+    color: '#94a3b8',
+    fontSize: 12,
+    padding: 10,
+    minWidth: 120,
+    maxWidth: 150,
+  },
+  importButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#3b82f6',
+    paddingVertical: 16,
+    borderRadius: 12,
+    gap: 12,
+    marginBottom: 40,
+  },
+  importButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  processingText: {
+    color: '#f8fafc',
+    fontSize: 18,
+    textAlign: 'center',
+    marginTop: 24,
+  },
+  processingSubtext: {
+    color: '#64748b',
+    fontSize: 14,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  resultStats: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 16,
+    padding: 24,
+    marginVertical: 24,
+  },
+  resultItem: {
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  resultDivider: {
+    width: 1,
+    height: 40,
+    backgroundColor: '#334155',
+  },
+  resultNumber: {
+    color: '#10b981',
+    fontSize: 36,
+    fontWeight: 'bold',
+  },
+  resultLabel: {
+    color: '#94a3b8',
+    fontSize: 14,
+    marginTop: 4,
+  },
+  failedList: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 24,
+  },
+  failedTitle: {
+    color: '#ef4444',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
+  failedAddress: {
+    color: '#94a3b8',
+    fontSize: 13,
+    marginBottom: 6,
+  },
+  failedMore: {
+    color: '#64748b',
+    fontSize: 12,
+    fontStyle: 'italic',
+    marginTop: 8,
+  },
+  doneButton: {
+    backgroundColor: '#3b82f6',
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  doneButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+});
