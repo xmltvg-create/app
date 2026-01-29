@@ -382,10 +382,28 @@ export default function RouteScreen() {
     return R * c;
   };
 
-  const handleArrivalAtStop = () => {
+  const handleArrivalAtStop = async () => {
     const currentLeg = navigationData?.legs[currentLegIndex];
     if (!currentLeg?.to_stop) return;
-    speakInstruction(`You have arrived at ${currentLeg.to_stop.name || 'your destination'}`);
+    
+    // Auto-complete the stop when user arrives within 50m
+    speakInstruction(`You have arrived at ${currentLeg.to_stop.name || 'your destination'}. Auto-completing stop.`);
+    
+    // Haptic feedback for arrival
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    
+    // Save to undo history before auto-completing
+    setUndoHistory(prev => [...prev, { 
+      type: 'delivered', 
+      legIndex: currentLegIndex, 
+      stopId: currentLeg.to_stop!.id 
+    }]);
+    
+    // Auto-complete the stop
+    await completeStop(currentLeg.to_stop.id);
+    
+    // Move to next stop
+    moveToNextStop();
   };
 
   const handleMarkDelivered = async () => {
