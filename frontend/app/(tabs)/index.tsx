@@ -607,6 +607,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  headerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  profileButton: {
+    padding: 4,
+  },
   statsCompact: {
     flexDirection: 'row',
     paddingHorizontal: 12,
