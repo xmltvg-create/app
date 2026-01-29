@@ -103,8 +103,7 @@ export default function AddStopScreen() {
   };
 
   const handlePriorityChange = (p: 'high' | 'medium' | 'low') => {
-    Haptics.selectionAsync();
-    setPriority(p);
+    // Priority removed
   };
 
   const handleSave = async () => {
