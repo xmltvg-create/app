@@ -334,6 +334,220 @@ async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(ge
         )
     return {"message": "Stops reordered"}
 
+# ===================== XLS Import Endpoints =====================
+
+async def geocode_address_async(address: str) -> Optional[Dict[str, float]]:
+    """Geocode a single address using Mapbox API"""
+    if not MAPBOX_TOKEN:
+        return None
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"https://api.mapbox.com/geocoding/v5/mapbox.places/{address}.json",
+                params={
+                    "access_token": MAPBOX_TOKEN,
+                    "limit": 1,
+                    "types": "address,poi,place"
+                },
+                timeout=10.0
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("features") and len(data["features"]) > 0:
+                    feature = data["features"][0]
+                    return {
+                        "latitude": feature["center"][1],
+                        "longitude": feature["center"][0],
+                        "place_name": feature["place_name"]
+                    }
+    except Exception as e:
+        logger.error(f"Geocoding error for '{address}': {e}")
+    
+    return None
+
+def parse_excel_file(file_content: bytes, filename: str) -> pd.DataFrame:
+    """Parse Excel file (xls or xlsx) and return DataFrame"""
+    try:
+        if filename.endswith('.xlsx'):
+            df = pd.read_excel(io.BytesIO(file_content), engine='openpyxl')
+        elif filename.endswith('.xls'):
+            df = pd.read_excel(io.BytesIO(file_content), engine='xlrd')
+        elif filename.endswith('.csv'):
+            df = pd.read_csv(io.BytesIO(file_content))
+        else:
+            raise ValueError(f"Unsupported file format: {filename}")
+        
+        # Clean column names
+        df.columns = df.columns.str.strip()
+        return df
+    except Exception as e:
+        logger.error(f"Error parsing file: {e}")
+        raise HTTPException(status_code=400, detail=f"Error parsing file: {str(e)}")
+
+@api_router.post("/import/preview", response_model=ImportPreviewResponse)
+async def preview_import(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user)
+):
+    """Upload and preview XLS/XLSX/CSV file - returns columns and sample data"""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided")
+    
+    # Check file extension
+    allowed_extensions = ['.xls', '.xlsx', '.csv']
+    file_ext = '.' + file.filename.split('.')[-1].lower() if '.' in file.filename else ''
+    if file_ext not in allowed_extensions:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Unsupported file format. Allowed: {', '.join(allowed_extensions)}"
+        )
+    
+    content = await file.read()
+    df = parse_excel_file(content, file.filename)
+    
+    # Get sample rows (first 5)
+    sample_rows = df.head(5).fillna('').to_dict(orient='records')
+    
+    return ImportPreviewResponse(
+        columns=list(df.columns),
+        sample_rows=sample_rows,
+        total_rows=len(df)
+    )
+
+@api_router.post("/import/process", response_model=ImportResult)
+async def process_import(
+    file: UploadFile = File(...),
+    mapping: str = Form(...),  # JSON string of FieldMapping
+    current_user: User = Depends(get_current_user)
+):
+    """Process XLS import with field mapping and geocoding"""
+    import json
+    
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No file provided")
+    
+    # Parse mapping
+    try:
+        mapping_dict = json.loads(mapping)
+        field_mapping = FieldMapping(**mapping_dict)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid mapping: {str(e)}")
+    
+    content = await file.read()
+    df = parse_excel_file(content, file.filename)
+    
+    # Validate required address column
+    if field_mapping.address not in df.columns:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Address column '{field_mapping.address}' not found in file"
+        )
+    
+    # Get current max order
+    existing_stops = await db.stops.find({"user_id": current_user.user_id}).to_list(1000)
+    max_order = max([s.get("order", 0) for s in existing_stops], default=-1)
+    
+    success_count = 0
+    failed_count = 0
+    failed_addresses = []
+    created_stops = []
+    
+    # Process each row
+    for idx, row in df.iterrows():
+        address = str(row.get(field_mapping.address, '')).strip()
+        if not address or address.lower() == 'nan':
+            continue
+        
+        # Geocode the address
+        geo_result = await geocode_address_async(address)
+        
+        if not geo_result:
+            failed_count += 1
+            failed_addresses.append(address)
+            continue
+        
+        # Extract mapped fields
+        name = None
+        if field_mapping.name and field_mapping.name in df.columns:
+            name_val = row.get(field_mapping.name)
+            if pd.notna(name_val):
+                name = str(name_val).strip()
+        
+        priority = "medium"
+        if field_mapping.priority and field_mapping.priority in df.columns:
+            priority_val = str(row.get(field_mapping.priority, '')).strip().lower()
+            if priority_val in ['high', 'medium', 'low']:
+                priority = priority_val
+        
+        notes = None
+        if field_mapping.notes and field_mapping.notes in df.columns:
+            notes_val = row.get(field_mapping.notes)
+            if pd.notna(notes_val):
+                notes = str(notes_val).strip()
+        
+        weight = None
+        if field_mapping.weight and field_mapping.weight in df.columns:
+            weight_val = row.get(field_mapping.weight)
+            if pd.notna(weight_val):
+                try:
+                    weight = float(weight_val)
+                except (ValueError, TypeError):
+                    pass
+        
+        quantity = None
+        if field_mapping.quantity and field_mapping.quantity in df.columns:
+            qty_val = row.get(field_mapping.quantity)
+            if pd.notna(qty_val):
+                try:
+                    quantity = int(float(qty_val))
+                except (ValueError, TypeError):
+                    pass
+        
+        time_window = None
+        if field_mapping.time_start and field_mapping.time_start in df.columns:
+            time_start_val = row.get(field_mapping.time_start)
+            time_end_val = None
+            if field_mapping.time_end and field_mapping.time_end in df.columns:
+                time_end_val = row.get(field_mapping.time_end)
+            
+            if pd.notna(time_start_val) or pd.notna(time_end_val):
+                time_window = TimeWindow(
+                    start=str(time_start_val).strip() if pd.notna(time_start_val) else None,
+                    end=str(time_end_val).strip() if pd.notna(time_end_val) else None
+                )
+        
+        # Create stop
+        max_order += 1
+        stop = Stop(
+            user_id=current_user.user_id,
+            address=geo_result.get("place_name", address),
+            name=name,
+            latitude=geo_result["latitude"],
+            longitude=geo_result["longitude"],
+            priority=priority,
+            time_window=time_window,
+            notes=notes,
+            weight=weight,
+            quantity=quantity,
+            order=max_order
+        )
+        
+        await db.stops.insert_one(stop.dict())
+        created_stops.append(stop)
+        success_count += 1
+        
+        # Add small delay to avoid rate limiting
+        await asyncio.sleep(0.1)
+    
+    return ImportResult(
+        success_count=success_count,
+        failed_count=failed_count,
+        failed_addresses=failed_addresses[:20],  # Limit to first 20 failed
+        stops=created_stops
+    )
+
 # ===================== Route Optimization =====================
 
 def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
