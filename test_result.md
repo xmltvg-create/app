@@ -373,6 +373,18 @@ frontend:
         agent: "testing"
         comment: "✅ 3D Navigation map implementation verified! Code shows navigation mode uses 'mapbox://styles/mapbox/navigation-night-v1' style with 75-degree pitch, terrain exaggeration, and multiple route layers: grey dashed traveled path, dimmed full route, and bright blue live route with glow effects. Map includes 3D navigation arrow marker and animated stop markers."
 
+  - task: "Navigation Contact Actions (Call Customer & Share ETA)"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Added Call Customer and Share ETA buttons during navigation. Call extracts phone number from stop notes using regex pattern matching. Share ETA uses native Share API to send customized ETA message. Both buttons appear in navigation bottom card below stop info."
+
 metadata:
   created_by: "main_agent"
   version: "1.0"
