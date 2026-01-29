@@ -16,8 +16,11 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import * as Speech from 'expo-speech';
 import { useAuth } from '../../src/context/AuthContext';
-import { useStopsStore } from '../../src/store/stopsStore';
+import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { MapViewComponent } from '../../src/components/MapView';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -25,16 +28,56 @@ const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
 const COLLAPSED_WIDTH = 56;
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
+type ViewMode = 'planning' | 'navigating';
+
+interface NavigationLeg {
+  from_stop: Stop | null;
+  to_stop: Stop | null;
+  distance: number;
+  duration: number;
+  summary: string;
+  steps: any[];
+}
+
+interface NavigationData {
+  total_distance: number;
+  total_duration: number;
+  geometry: any;
+  legs: NavigationLeg[];
+  stops: Stop[];
+}
+
+interface LiveRoute {
+  distance: number;
+  duration: number;
+  geometry: any;
+  steps: any[];
+}
+
 export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState<{ distance: number; duration: number } | null>(null);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  
+  // View mode
+  const [viewMode, setViewMode] = useState<ViewMode>('planning');
+  
+  // Navigation state
+  const [navigationData, setNavigationData] = useState<NavigationData | null>(null);
+  const [currentLegIndex, setCurrentLegIndex] = useState(0);
+  const [currentLocation, setCurrentLocation] = useState<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  const [liveRoute, setLiveRoute] = useState<LiveRoute | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [currentSpeed, setCurrentSpeed] = useState(0);
+  const locationSubscription = useRef<Location.LocationSubscription | null>(null);
+  const lastSpokenInstruction = useRef<string>('');
   
   // Animation values
   const sidebarAnim = useRef(new Animated.Value(1)).current;
@@ -44,7 +87,19 @@ export default function RouteScreen() {
     if (user) {
       fetchStops();
       fetchMapboxToken();
+      requestLocationPermission();
     }
+    
+    return () => {
+      if (locationSubscription.current) {
+        try {
+          locationSubscription.current.remove();
+        } catch (e) {
+          console.log('Location cleanup:', e);
+        }
+      }
+      Speech.stop();
+    };
   }, [user]);
 
   useEffect(() => {
@@ -54,6 +109,24 @@ export default function RouteScreen() {
       useNativeDriver: true,
     }).start();
   }, []);
+
+  const requestLocationPermission = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        setCurrentLocation({
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          heading: location.coords.heading || 0,
+        });
+      }
+    } catch (error) {
+      console.error('Location error:', error);
+    }
+  };
 
   const toggleSidebar = () => {
     const toValue = sidebarExpanded ? 0 : 1;
@@ -108,6 +181,27 @@ export default function RouteScreen() {
     }
   };
 
+  const getAuthHeaders = async () => {
+    const token = await AsyncStorage.getItem('session_token');
+    return token ? { 'Authorization': `Bearer ${token}` } : {};
+  };
+
+  const fetchNavigationData = async () => {
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${BACKEND_URL}/api/navigation`, { headers });
+      
+      if (response.ok) {
+        const data = await response.json();
+        if (!data.error) {
+          setNavigationData(data);
+        }
+      }
+    } catch (error) {
+      console.error('Navigation fetch error:', error);
+    }
+  };
+
   useEffect(() => {
     if (stops.length >= 2) {
       fetchRouteDirections();
@@ -134,6 +228,187 @@ export default function RouteScreen() {
     }
   };
 
+  // Navigation functions
+  const startNavigation = async () => {
+    if (stops.length < 2) {
+      Alert.alert('Not enough stops', 'Add at least 2 stops to start navigation.');
+      return;
+    }
+    
+    await fetchNavigationData();
+    setViewMode('navigating');
+    setSidebarExpanded(false);
+    
+    Animated.spring(sidebarAnim, {
+      toValue: 0,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: false,
+    }).start();
+    
+    startLiveTracking();
+  };
+
+  const stopNavigation = () => {
+    stopLiveTracking();
+    setViewMode('planning');
+    setIsNavigating(false);
+    setSidebarExpanded(true);
+    
+    Animated.spring(sidebarAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: false,
+    }).start();
+  };
+
+  const startLiveTracking = async () => {
+    try {
+      setIsNavigating(true);
+      
+      locationSubscription.current = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 1500,
+          distanceInterval: 5,
+        },
+        (location) => {
+          const newLocation = {
+            latitude: location.coords.latitude,
+            longitude: location.coords.longitude,
+            heading: location.coords.heading || 0,
+          };
+          setCurrentLocation(newLocation);
+          setCurrentSpeed(Math.round((location.coords.speed || 0) * 3.6));
+          updateLiveRoute(newLocation);
+        }
+      );
+      
+      speakInstruction('Navigation started. Follow the route to your first stop.');
+    } catch (error) {
+      console.error('Live tracking error:', error);
+      Alert.alert('Error', 'Failed to start live navigation');
+    }
+  };
+
+  const stopLiveTracking = () => {
+    setIsNavigating(false);
+    if (locationSubscription.current) {
+      try {
+        locationSubscription.current.remove();
+      } catch (e) {
+        console.log('Cleanup:', e);
+      }
+      locationSubscription.current = null;
+    }
+    Speech.stop();
+  };
+
+  const updateLiveRoute = async (location: { latitude: number; longitude: number }) => {
+    if (!navigationData || !mapboxToken) return;
+    
+    const currentLeg = navigationData.legs[currentLegIndex];
+    if (!currentLeg?.to_stop) return;
+    
+    try {
+      const coordinates = `${location.longitude},${location.latitude};${currentLeg.to_stop.longitude},${currentLeg.to_stop.latitude}`;
+      
+      const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
+      if (response.ok) {
+        const data = await response.json();
+        setLiveRoute(data);
+        
+        if (data.steps && data.steps.length > 0 && voiceEnabled) {
+          const nextStep = data.steps[0];
+          const instruction = nextStep.voice_instruction || nextStep.instruction;
+          
+          if (instruction && instruction !== lastSpokenInstruction.current) {
+            const distance = nextStep.distance;
+            
+            if (distance < 50) {
+              speakInstruction(instruction);
+              lastSpokenInstruction.current = instruction;
+            } else if (distance < 150 && distance > 100) {
+              speakInstruction(`In ${Math.round(distance)} meters, ${instruction}`);
+              lastSpokenInstruction.current = instruction;
+            }
+          }
+        }
+        
+        const distanceToStop = calculateDistance(
+          location.latitude,
+          location.longitude,
+          currentLeg.to_stop.latitude,
+          currentLeg.to_stop.longitude
+        );
+        
+        if (distanceToStop < 50) {
+          handleArrivalAtStop();
+        }
+      }
+    } catch (error) {
+      console.error('Live route error:', error);
+    }
+  };
+
+  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+    const R = 6371000;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon/2) * Math.sin(dLon/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+  };
+
+  const handleArrivalAtStop = () => {
+    const currentLeg = navigationData?.legs[currentLegIndex];
+    if (!currentLeg?.to_stop) return;
+    speakInstruction(`You have arrived at ${currentLeg.to_stop.name || 'your destination'}`);
+  };
+
+  const handleMarkDelivered = async () => {
+    const currentLeg = navigationData?.legs[currentLegIndex];
+    if (!currentLeg?.to_stop) return;
+    
+    await completeStop(currentLeg.to_stop.id);
+    speakInstruction('Stop marked as delivered');
+    
+    if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
+      setCurrentLegIndex(currentLegIndex + 1);
+      await fetchNavigationData();
+      
+      setTimeout(() => {
+        const nextLeg = navigationData?.legs[currentLegIndex + 1];
+        if (nextLeg?.to_stop) {
+          speakInstruction(`Next stop: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
+        }
+      }, 1500);
+    } else {
+      speakInstruction('All stops completed. Great job!');
+      stopNavigation();
+    }
+  };
+
+  const handleMarkFailed = () => {
+    speakInstruction('Delivery marked as failed. Moving to next stop.');
+    if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
+      setCurrentLegIndex(currentLegIndex + 1);
+    }
+  };
+
+  const speakInstruction = (text: string) => {
+    if (!voiceEnabled) return;
+    Speech.stop();
+    Speech.speak(text, {
+      language: 'en',
+      pitch: 1.0,
+      rate: 0.9,
+    });
+  };
+
   const formatDistance = (meters: number) => {
     if (meters >= 1000) {
       return `${(meters / 1000).toFixed(1)} km`;
@@ -150,7 +425,24 @@ export default function RouteScreen() {
     return `${minutes} min`;
   };
 
+  const getETA = () => {
+    if (!liveRoute) return '--:--';
+    const now = new Date();
+    const eta = new Date(now.getTime() + (liveRoute.duration * 1000));
+    return eta.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const getManeuverIcon = (type: string, modifier: string): string => {
+    if (modifier?.includes('left')) return 'arrow-back';
+    if (modifier?.includes('right')) return 'arrow-forward';
+    if (type === 'arrive') return 'flag';
+    if (type === 'depart') return 'navigate';
+    return 'arrow-up';
+  };
+
   const completedCount = stops.filter(s => s.completed).length;
+  const currentLeg = navigationData?.legs[currentLegIndex];
+  const currentStep = liveRoute?.steps?.[0];
 
   const sidebarWidth = sidebarAnim.interpolate({
     inputRange: [0, 1],
@@ -162,10 +454,13 @@ export default function RouteScreen() {
     outputRange: [0, 0, 1],
   });
 
-  const getMapHtml = () => {
+  // Planning map
+  const getPlanningMapHtml = () => {
     const center = stops.length > 0
       ? [stops[0].longitude, stops[0].latitude]
-      : [-74.006, 40.7128];
+      : currentLocation 
+        ? [currentLocation.longitude, currentLocation.latitude]
+        : [-74.006, 40.7128];
     
     const markersJson = JSON.stringify(stops.map((stop, index) => ({
       lng: stop.longitude,
@@ -177,6 +472,7 @@ export default function RouteScreen() {
     })));
     
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
+    const currentLocJson = currentLocation ? JSON.stringify(currentLocation) : 'null';
     
     return `
 <!DOCTYPE html>
@@ -202,13 +498,19 @@ export default function RouteScreen() {
       font-size: 14px;
       border: 3px solid white;
       box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      transition: transform 0.2s;
     }
-    .marker:hover { transform: scale(1.1); }
     .marker-high { background: #ef4444; }
     .marker-medium { background: #3b82f6; }
     .marker-low { background: #6b7280; }
     .marker-completed { background: #10b981 !important; opacity: 0.7; }
+    .current-loc {
+      width: 16px;
+      height: 16px;
+      background: #3b82f6;
+      border: 3px solid white;
+      border-radius: 50%;
+      box-shadow: 0 0 10px rgba(59,130,246,0.5);
+    }
   </style>
 </head>
 <body>
@@ -225,6 +527,16 @@ export default function RouteScreen() {
     
     const markers = ${markersJson};
     const routeGeometry = ${routeJson};
+    const currentLoc = ${currentLocJson};
+    
+    // Current location
+    if (currentLoc) {
+      const locEl = document.createElement('div');
+      locEl.className = 'current-loc';
+      new mapboxgl.Marker(locEl)
+        .setLngLat([currentLoc.longitude, currentLoc.latitude])
+        .addTo(map);
+    }
     
     markers.forEach((m, i) => {
       const el = document.createElement('div');
@@ -234,7 +546,7 @@ export default function RouteScreen() {
       new mapboxgl.Marker(el)
         .setLngLat([m.lng, m.lat])
         .setPopup(new mapboxgl.Popup({ offset: 25 }).setHTML(
-          '<div style="padding:8px"><strong>' + m.name + '</strong><br><span style="color:#666">Priority: ' + m.priority + '</span></div>'
+          '<div style="padding:8px"><strong>' + m.name + '</strong></div>'
         ))
         .addTo(map);
     });
@@ -266,7 +578,166 @@ export default function RouteScreen() {
       if (markers.length > 0) {
         const bounds = new mapboxgl.LngLatBounds();
         markers.forEach(m => bounds.extend([m.lng, m.lat]));
+        if (currentLoc) bounds.extend([currentLoc.longitude, currentLoc.latitude]);
         map.fitBounds(bounds, { padding: 60 });
+      }
+    });
+  </script>
+</body>
+</html>
+    `;
+  };
+
+  // Navigation map (3D driving view)
+  const getNavigationMapHtml = () => {
+    if (!mapboxToken || !currentLocation) return '';
+    
+    const destination = currentLeg?.to_stop;
+    const allStopsMarkers = navigationData?.stops.map((stop, index) => ({
+      lng: stop.longitude,
+      lat: stop.latitude,
+      label: (index + 1).toString(),
+      name: stop.name || stop.address,
+      priority: stop.priority,
+      completed: stop.completed,
+      isCurrent: index === currentLegIndex,
+    })) || stops.map((stop, index) => ({
+      lng: stop.longitude,
+      lat: stop.latitude,
+      label: (index + 1).toString(),
+      name: stop.name || stop.address,
+      priority: stop.priority,
+      completed: stop.completed,
+      isCurrent: index === currentLegIndex,
+    }));
+    
+    const markersJson = JSON.stringify(allStopsMarkers);
+    const currentLocJson = JSON.stringify(currentLocation);
+    const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
+    const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
+    const bearing = currentLocation.heading || 0;
+    
+    return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { width: 100%; height: 100vh; overflow: hidden; }
+    #map { width: 100%; height: 100%; }
+    .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
+    
+    .current-location {
+      width: 0;
+      height: 0;
+      border-left: 12px solid transparent;
+      border-right: 12px solid transparent;
+      border-bottom: 28px solid #2563eb;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+    }
+    
+    .stop-marker {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      font-size: 13px;
+      border: 3px solid white;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+    .stop-marker.current {
+      width: 40px;
+      height: 40px;
+      font-size: 15px;
+      border-width: 4px;
+      box-shadow: 0 0 20px rgba(37,99,235,0.5);
+      animation: pulse 2s infinite;
+    }
+    .stop-marker.completed { background: #10b981 !important; opacity: 0.7; }
+    .stop-marker.high { background: #ef4444; }
+    .stop-marker.medium { background: #2563eb; }
+    .stop-marker.low { background: #6b7280; }
+    
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    mapboxgl.accessToken = '${mapboxToken}';
+    
+    const currentLoc = ${currentLocJson};
+    const markers = ${markersJson};
+    const liveRoute = ${liveRouteJson};
+    const fullRoute = ${fullRouteJson};
+    
+    const map = new mapboxgl.Map({
+      container: 'map',
+      style: 'mapbox://styles/mapbox/navigation-day-v1',
+      center: [currentLoc.longitude, currentLoc.latitude],
+      zoom: 17,
+      pitch: 60,
+      bearing: ${bearing}
+    });
+    
+    const navEl = document.createElement('div');
+    navEl.className = 'current-location';
+    new mapboxgl.Marker(navEl)
+      .setLngLat([currentLoc.longitude, currentLoc.latitude])
+      .addTo(map);
+    
+    markers.forEach((m) => {
+      const el = document.createElement('div');
+      el.className = 'stop-marker ' + m.priority + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
+      el.textContent = m.label;
+      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
+    });
+    
+    map.on('load', () => {
+      if (fullRoute && fullRoute.coordinates) {
+        map.addSource('full-route', {
+          type: 'geojson',
+          data: { type: 'Feature', geometry: fullRoute }
+        });
+        map.addLayer({
+          id: 'full-route-line',
+          type: 'line',
+          source: 'full-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#94a3b8', 'line-width': 6, 'line-opacity': 0.4 }
+        });
+      }
+      
+      if (liveRoute && liveRoute.coordinates) {
+        map.addSource('live-route', {
+          type: 'geojson',
+          data: { type: 'Feature', geometry: liveRoute }
+        });
+        map.addLayer({
+          id: 'live-route-border',
+          type: 'line',
+          source: 'live-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#1e40af', 'line-width': 10 }
+        });
+        map.addLayer({
+          id: 'live-route-line',
+          type: 'line',
+          source: 'live-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#3b82f6', 'line-width': 6 }
+        });
       }
     });
   </script>
@@ -280,7 +751,10 @@ export default function RouteScreen() {
       {/* Full Screen Map */}
       <View style={styles.mapContainer}>
         {mapboxToken ? (
-          <MapViewComponent html={getMapHtml()} style={styles.map} />
+          <MapViewComponent 
+            html={viewMode === 'navigating' ? getNavigationMapHtml() : getPlanningMapHtml()} 
+            style={styles.map} 
+          />
         ) : (
           <View style={styles.mapPlaceholder}>
             <ActivityIndicator size="large" color="#3b82f6" />
@@ -288,6 +762,72 @@ export default function RouteScreen() {
           </View>
         )}
       </View>
+
+      {/* Navigation Top Bar (when navigating) */}
+      {viewMode === 'navigating' && currentStep && (
+        <View style={[styles.navTopBar, { paddingTop: insets.top + 8 }]}>
+          <View style={styles.navInstruction}>
+            <View style={styles.navIconContainer}>
+              <Ionicons 
+                name={getManeuverIcon(currentStep.type, currentStep.modifier) as any} 
+                size={32} 
+                color="#fff" 
+              />
+            </View>
+            <View style={styles.navTextContainer}>
+              <Text style={styles.navDistance}>
+                {currentStep.distance ? formatDistance(currentStep.distance) : ''}
+              </Text>
+              <Text style={styles.navInstructionText} numberOfLines={2}>
+                {currentStep.instruction || 'Follow the route'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.navStats}>
+            <View style={styles.navStatItem}>
+              <Text style={styles.navStatValue}>{currentSpeed}</Text>
+              <Text style={styles.navStatLabel}>km/h</Text>
+            </View>
+            <View style={styles.navStatItem}>
+              <Text style={styles.navStatValue}>{getETA()}</Text>
+              <Text style={styles.navStatLabel}>ETA</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Navigation Bottom Actions (when navigating) */}
+      {viewMode === 'navigating' && (
+        <View style={[styles.navBottomBar, { paddingBottom: insets.bottom + 8 }]}>
+          {currentLeg?.to_stop && (
+            <View style={styles.navStopInfo}>
+              <Text style={styles.navStopName} numberOfLines={1}>
+                {currentLeg.to_stop.name || currentLeg.to_stop.address}
+              </Text>
+              <Text style={styles.navStopDistance}>
+                {liveRoute ? formatDistance(liveRoute.distance) : '--'} • {liveRoute ? formatDuration(liveRoute.duration) : '--'}
+              </Text>
+            </View>
+          )}
+          <View style={styles.navActions}>
+            <TouchableOpacity style={styles.navActionFailed} onPress={handleMarkFailed}>
+              <Ionicons name="close" size={24} color="#ef4444" />
+              <Text style={styles.navActionFailedText}>Failed</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navActionDelivered} onPress={handleMarkDelivered}>
+              <Ionicons name="checkmark" size={28} color="#fff" />
+              <Text style={styles.navActionDeliveredText}>Delivered</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navActionVoice} onPress={() => setVoiceEnabled(!voiceEnabled)}>
+              <Ionicons name={voiceEnabled ? "volume-high" : "volume-mute"} size={24} color={voiceEnabled ? "#3b82f6" : "#64748b"} />
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity style={styles.navExitButton} onPress={stopNavigation}>
+            <Ionicons name="close-circle" size={20} color="#ef4444" />
+            <Text style={styles.navExitText}>Exit Navigation</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Collapsible Left Sidebar */}
       <Animated.View 
@@ -312,7 +852,6 @@ export default function RouteScreen() {
               <TouchableOpacity 
                 style={styles.profileButton} 
                 onPress={() => router.push('/profile')}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="person-circle" size={24} color="#64748b" />
               </TouchableOpacity>
@@ -320,7 +859,6 @@ export default function RouteScreen() {
             <TouchableOpacity 
               style={styles.toggleButton} 
               onPress={toggleSidebar}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Ionicons 
                 name={sidebarExpanded ? "chevron-back" : "chevron-forward"} 
@@ -331,7 +869,7 @@ export default function RouteScreen() {
           </View>
         </View>
 
-        {/* Stats Summary - Always visible */}
+        {/* Stats Summary */}
         <View style={styles.statsCompact}>
           <View style={styles.statCompactItem}>
             <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(59, 130, 246, 0.2)' }]}>
@@ -376,7 +914,6 @@ export default function RouteScreen() {
                 <TouchableOpacity
                   style={styles.actionBtn}
                   onPress={() => router.push('/add-stop')}
-                  activeOpacity={0.7}
                 >
                   <Ionicons name="add-circle" size={20} color="#3b82f6" />
                   <Text style={styles.actionBtnText}>Add Stop</Text>
@@ -385,7 +922,6 @@ export default function RouteScreen() {
                 <TouchableOpacity
                   style={styles.actionBtn}
                   onPress={() => router.push('/import')}
-                  activeOpacity={0.7}
                 >
                   <Ionicons name="cloud-upload" size={20} color="#8b5cf6" />
                   <Text style={styles.actionBtnText}>Import</Text>
@@ -395,7 +931,6 @@ export default function RouteScreen() {
                   style={[styles.actionBtnPrimary, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
                   onPress={handleOptimize}
                   disabled={stops.length < 2 || optimizing}
-                  activeOpacity={0.7}
                 >
                   {optimizing ? (
                     <ActivityIndicator size="small" color="#fff" />
@@ -409,9 +944,8 @@ export default function RouteScreen() {
 
                 <TouchableOpacity
                   style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}
-                  onPress={() => router.push('/navigation')}
+                  onPress={startNavigation}
                   disabled={stops.length < 2}
-                  activeOpacity={0.7}
                 >
                   <Ionicons name="navigate" size={20} color="#fff" />
                   <Text style={styles.actionBtnPrimaryText}>Start Navigation</Text>
@@ -477,14 +1011,6 @@ export default function RouteScreen() {
                           <Text style={styles.stopAddress} numberOfLines={1}>
                             {stop.address}
                           </Text>
-                          {stop.time_window?.start && (
-                            <View style={styles.stopTimeWindow}>
-                              <Ionicons name="time-outline" size={10} color="#64748b" />
-                              <Text style={styles.stopTimeText}>
-                                {stop.time_window.start} - {stop.time_window.end || 'Any'}
-                              </Text>
-                            </View>
-                          )}
                         </View>
 
                         <View style={styles.stopActions}>
@@ -532,13 +1058,22 @@ export default function RouteScreen() {
             >
               <Ionicons name="sparkles" size={22} color="#f59e0b" />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.collapsedBtnStart, stops.length < 2 && styles.collapsedBtnDisabled]}
-              onPress={() => router.push('/navigation')}
-              disabled={stops.length < 2}
-            >
-              <Ionicons name="navigate" size={22} color="#fff" />
-            </TouchableOpacity>
+            {viewMode === 'planning' ? (
+              <TouchableOpacity
+                style={[styles.collapsedBtnStart, stops.length < 2 && styles.collapsedBtnDisabled]}
+                onPress={startNavigation}
+                disabled={stops.length < 2}
+              >
+                <Ionicons name="navigate" size={22} color="#fff" />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.collapsedBtnStop}
+                onPress={stopNavigation}
+              >
+                <Ionicons name="stop" size={22} color="#fff" />
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </Animated.View>
@@ -580,6 +1115,147 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     marginTop: 12,
   },
+  
+  // Navigation top bar
+  navTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: COLLAPSED_WIDTH,
+    right: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    zIndex: 20,
+  },
+  navInstruction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  navIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    backgroundColor: '#3b82f6',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  navTextContainer: {
+    flex: 1,
+  },
+  navDistance: {
+    color: '#3b82f6',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  navInstructionText: {
+    color: '#f8fafc',
+    fontSize: 15,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  navStats: {
+    flexDirection: 'row',
+    marginTop: 12,
+    gap: 24,
+  },
+  navStatItem: {
+    alignItems: 'center',
+  },
+  navStatValue: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  navStatLabel: {
+    color: '#64748b',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  
+  // Navigation bottom bar
+  navBottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: COLLAPSED_WIDTH,
+    right: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    zIndex: 20,
+  },
+  navStopInfo: {
+    marginBottom: 12,
+  },
+  navStopName: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  navStopDistance: {
+    color: '#64748b',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  navActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  navActionFailed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+    gap: 6,
+  },
+  navActionFailedText: {
+    color: '#ef4444',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  navActionDelivered: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#10b981',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    gap: 8,
+  },
+  navActionDeliveredText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  navActionVoice: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  navExitButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+    gap: 6,
+  },
+  navExitText: {
+    color: '#ef4444',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  
+  // Sidebar styles
   sidebar: {
     backgroundColor: 'rgba(15, 23, 42, 0.95)',
     borderRightWidth: 1,
@@ -805,16 +1481,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
-  stopTimeWindow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  stopTimeText: {
-    color: '#64748b',
-    fontSize: 10,
-  },
   stopActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -842,6 +1508,14 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     backgroundColor: '#10b981',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  collapsedBtnStop: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#ef4444',
     justifyContent: 'center',
     alignItems: 'center',
   },
