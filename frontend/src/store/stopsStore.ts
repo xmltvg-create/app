@@ -68,6 +68,8 @@ interface StopsStore {
   deleteStop: (id: string) => Promise<void>;
   reorderStops: (stopIds: string[]) => Promise<void>;
   optimizeRoute: () => Promise<OptimizeResult | null>;
+  completeStop: (id: string) => Promise<void>;
+  uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
 }
 
