@@ -201,6 +201,36 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     }
   },
 
+  completeStop: async (id: string) => {
+    const headers = await getAuthHeaders();
+    const response = await fetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
+      method: 'POST',
+      headers,
+    });
+
+    if (response.ok) {
+      const updatedStop = await response.json();
+      set((state) => ({
+        stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
+      }));
+    }
+  },
+
+  uncompleteStop: async (id: string) => {
+    const headers = await getAuthHeaders();
+    const response = await fetch(`${BACKEND_URL}/api/stops/${id}/uncomplete`, {
+      method: 'POST',
+      headers,
+    });
+
+    if (response.ok) {
+      const updatedStop = await response.json();
+      set((state) => ({
+        stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
+      }));
+    }
+  },
+
   clearStops: () => {
     set({ stops: [] });
   },
