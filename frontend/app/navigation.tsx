@@ -89,8 +89,15 @@ export default function NavigationScreen() {
     requestLocationPermission();
     
     return () => {
+      // Safely cleanup location subscription
       if (locationSubscription.current) {
-        locationSubscription.current.remove();
+        try {
+          locationSubscription.current.remove();
+        } catch (e) {
+          // Subscription may already be removed
+          console.log('Location subscription cleanup:', e);
+        }
+        locationSubscription.current = null;
       }
       Speech.stop();
     };
