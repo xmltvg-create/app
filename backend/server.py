@@ -277,6 +277,76 @@ async def logout(request: Request, response: Response):
     response.delete_cookie(key="session_token", path="/")
     return {"message": "Logged out successfully"}
 
+# ===================== Suburb Helpers =====================
+
+import re
+
+def extract_suburb_from_address(address: str) -> Optional[str]:
+    """
+    Extract suburb from address string.
+    Common formats:
+    - "123 Main St, Paddington, QLD 4064, Australia"
+    - "123 Main Street Paddington QLD"
+    - "Paddington, Brisbane"
+    """
+    if not address:
+        return None
+    
+    # Split by comma and analyze parts
+    parts = [p.strip() for p in address.split(',')]
+    
+    # Australian format: usually suburb is 2nd or 3rd part
+    # e.g., "123 Main St, Paddington, QLD 4064" -> Paddington
+    if len(parts) >= 2:
+        # Check if second part looks like a suburb (not a state or country)
+        candidate = parts[1].strip()
+        # Remove any postcode that might be attached
+        candidate = re.sub(r'\s+\d{4}$', '', candidate)
+        # Skip if it's a state abbreviation or country
+        states = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT', 'Australia', 'AU']
+        if candidate and candidate.upper() not in states and len(candidate) > 2:
+            return candidate
+    
+    # Try third part if available
+    if len(parts) >= 3:
+        candidate = parts[2].strip()
+        candidate = re.sub(r'\s+\d{4}$', '', candidate)
+        states = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT', 'Australia', 'AU']
+        if candidate and candidate.upper() not in states and len(candidate) > 2:
+            return candidate
+    
+    return None
+
+async def reverse_geocode_suburb(latitude: float, longitude: float) -> Optional[str]:
+    """Use Mapbox reverse geocoding to get suburb/locality from coordinates"""
+    if not MAPBOX_TOKEN:
+        return None
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            url = f"https://api.mapbox.com/geocoding/v5/mapbox.places/{longitude},{latitude}.json"
+            params = {
+                "access_token": MAPBOX_TOKEN,
+                "types": "locality,neighborhood,place",
+                "limit": 1
+            }
+            response = await client.get(url, params=params)
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("features"):
+                    for feature in data["features"]:
+                        # Get the locality or neighborhood
+                        place_type = feature.get("place_type", [])
+                        if "locality" in place_type or "neighborhood" in place_type:
+                            return feature.get("text")
+                        # Fallback to place name
+                        if "place" in place_type:
+                            return feature.get("text")
+    except Exception as e:
+        logger.error(f"Reverse geocoding error: {e}")
+    
+    return None
+
 # ===================== Stops Endpoints =====================
 
 @api_router.get("/stops", response_model=List[Stop])
