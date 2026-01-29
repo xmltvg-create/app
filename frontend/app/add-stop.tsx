@@ -117,7 +117,6 @@ export default function AddStopScreen() {
         name: name || undefined,
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
-        priority,
         time_window: (timeStart || timeEnd) ? {
           start: timeStart || undefined,
           end: timeEnd || undefined,
