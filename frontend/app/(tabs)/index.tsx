@@ -269,6 +269,8 @@ export default function RouteScreen() {
   const startLiveTracking = async () => {
     try {
       setIsNavigating(true);
+      setTraveledPath([]); // Reset traveled path when starting
+      setUndoHistory([]); // Reset undo history
       
       locationSubscription.current = await Location.watchPositionAsync(
         {
@@ -284,6 +286,20 @@ export default function RouteScreen() {
           };
           setCurrentLocation(newLocation);
           setCurrentSpeed(Math.round((location.coords.speed || 0) * 3.6));
+          
+          // Add to traveled path
+          setTraveledPath(prev => {
+            const newPoint = { lng: newLocation.longitude, lat: newLocation.latitude };
+            // Only add if moved at least 10 meters from last point
+            if (prev.length === 0) return [newPoint];
+            const lastPoint = prev[prev.length - 1];
+            const dist = calculateDistance(lastPoint.lat, lastPoint.lng, newPoint.lat, newPoint.lng);
+            if (dist > 10) {
+              return [...prev, newPoint];
+            }
+            return prev;
+          });
+          
           updateLiveRoute(newLocation);
         }
       );
