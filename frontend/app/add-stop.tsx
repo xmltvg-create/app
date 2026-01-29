@@ -116,6 +116,7 @@ export default function AddStopScreen() {
       await addStop({
         address: selectedLocation.place_name,
         name: name || undefined,
+        suburb: suburb || undefined,
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
         time_window: (timeStart || timeEnd) ? {
