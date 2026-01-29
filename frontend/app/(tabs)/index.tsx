@@ -1081,6 +1081,17 @@ export default function RouteScreen() {
             {/* Bottom Controls */}
             <View style={styles.circuitBottomControls}>
               <TouchableOpacity 
+                style={[styles.circuitUndoBtn, undoHistory.length === 0 && styles.circuitUndoBtnDisabled]} 
+                onPress={handleUndo}
+                disabled={undoHistory.length === 0}
+              >
+                <Ionicons name="arrow-undo" size={18} color={undoHistory.length > 0 ? "#8b5cf6" : "#475569"} />
+                <Text style={[styles.circuitUndoText, undoHistory.length === 0 && styles.circuitUndoTextDisabled]}>
+                  Undo
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
                 style={[styles.circuitRerouteBtn, isRerouting && styles.circuitRerouteBtnActive]} 
                 onPress={handleReroute}
                 disabled={isRerouting}
