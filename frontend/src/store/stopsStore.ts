@@ -20,6 +20,8 @@ export interface Stop {
   notes?: string;
   weight?: number;
   quantity?: number;
+  completed?: boolean;
+  completed_at?: string;
   order: number;
   created_at: string;
 }
