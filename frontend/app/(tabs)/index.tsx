@@ -738,6 +738,7 @@ export default function RouteScreen() {
     const currentLocJson = JSON.stringify(currentLocation);
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
     const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
+    const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = currentLocation.heading || 0;
     
     return `
@@ -757,71 +758,71 @@ export default function RouteScreen() {
     .nav-arrow {
       width: 0;
       height: 0;
-      border-left: 14px solid transparent;
-      border-right: 14px solid transparent;
-      border-bottom: 32px solid #2563eb;
-      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.4));
+      border-left: 16px solid transparent;
+      border-right: 16px solid transparent;
+      border-bottom: 36px solid #2563eb;
+      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.5));
       position: relative;
     }
     .nav-arrow::before {
       content: '';
       position: absolute;
-      top: 10px;
+      top: 12px;
       left: 50%;
       transform: translateX(-50%);
-      width: 10px;
-      height: 10px;
+      width: 12px;
+      height: 12px;
       background: white;
       border-radius: 50%;
     }
     .nav-arrow::after {
       content: '';
       position: absolute;
-      bottom: -32px;
+      bottom: -36px;
       left: 50%;
       transform: translateX(-50%);
-      width: 28px;
-      height: 28px;
-      background: rgba(37, 99, 235, 0.3);
+      width: 32px;
+      height: 32px;
+      background: rgba(37, 99, 235, 0.4);
       border-radius: 50%;
-      animation: pulse-ring 2s infinite;
+      animation: pulse-ring 1.5s infinite;
     }
     
     @keyframes pulse-ring {
       0% { transform: translateX(-50%) scale(0.8); opacity: 1; }
-      100% { transform: translateX(-50%) scale(2); opacity: 0; }
+      100% { transform: translateX(-50%) scale(2.5); opacity: 0; }
     }
     
     .stop-marker {
-      width: 36px;
-      height: 36px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       color: white;
       font-weight: 700;
-      font-size: 14px;
+      font-size: 15px;
       border: 3px solid white;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
       transition: all 0.3s ease;
     }
     .stop-marker.current {
-      width: 48px;
-      height: 48px;
-      font-size: 18px;
+      width: 52px;
+      height: 52px;
+      font-size: 20px;
       border-width: 4px;
-      box-shadow: 0 0 0 8px rgba(37,99,235,0.25), 0 4px 15px rgba(0,0,0,0.4);
-      animation: marker-pulse 2s infinite;
+      box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5);
+      animation: marker-pulse 1.5s infinite;
     }
-    .stop-marker.completed { background: #059669 !important; }
+    .stop-marker.completed { background: #059669 !important; opacity: 0.7; }
     .stop-marker.high { background: #dc2626; }
     .stop-marker.medium { background: #2563eb; }
     .stop-marker.low { background: #6b7280; }
     
     @keyframes marker-pulse {
-      0%, 100% { box-shadow: 0 0 0 8px rgba(37,99,235,0.25), 0 4px 15px rgba(0,0,0,0.4); }
-      50% { box-shadow: 0 0 0 16px rgba(37,99,235,0.15), 0 4px 15px rgba(0,0,0,0.4); }
+      0%, 100% { box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5); }
+      50% { box-shadow: 0 0 0 18px rgba(37,99,235,0.15), 0 6px 20px rgba(0,0,0,0.5); }
     }
   </style>
 </head>
@@ -834,14 +835,27 @@ export default function RouteScreen() {
     const markers = ${markersJson};
     const liveRoute = ${liveRouteJson};
     const fullRoute = ${fullRouteJson};
+    const traveledPath = ${traveledPathJson};
     
     const map = new mapboxgl.Map({
       container: 'map',
       style: 'mapbox://styles/mapbox/navigation-night-v1',
       center: [currentLoc.longitude, currentLoc.latitude],
-      zoom: 17,
-      pitch: 65,
-      bearing: ${bearing}
+      zoom: 18,
+      pitch: 75,
+      bearing: ${bearing},
+      antialias: true
+    });
+    
+    // Enable 3D terrain
+    map.on('style.load', () => {
+      map.addSource('mapbox-dem', {
+        type: 'raster-dem',
+        url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
+        tileSize: 512,
+        maxzoom: 14
+      });
+      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.2 });
     });
     
     const navEl = document.createElement('div');
