@@ -69,6 +69,8 @@ class Stop(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None  # Weight in kg
     quantity: Optional[int] = None  # Quantity of items
+    completed: bool = False  # Whether stop has been completed
+    completed_at: Optional[datetime] = None
     order: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -93,6 +95,7 @@ class StopUpdate(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None
     quantity: Optional[int] = None
+    completed: Optional[bool] = None
     order: Optional[int] = None
 
 class FieldMapping(BaseModel):
