@@ -872,6 +872,34 @@ export default function RouteScreen() {
     });
     
     map.on('load', () => {
+      // Grey traveled path (where you've been)
+      if (traveledPath && traveledPath.length > 1) {
+        const traveledCoords = traveledPath.map(p => [p.lng, p.lat]);
+        map.addSource('traveled-path', {
+          type: 'geojson',
+          data: { 
+            type: 'Feature', 
+            geometry: { 
+              type: 'LineString', 
+              coordinates: traveledCoords 
+            } 
+          }
+        });
+        map.addLayer({
+          id: 'traveled-path-line',
+          type: 'line',
+          source: 'traveled-path',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 
+            'line-color': '#6b7280', 
+            'line-width': 6, 
+            'line-opacity': 0.8,
+            'line-dasharray': [0.5, 1.5]
+          }
+        });
+      }
+      
+      // Full route (dimmed)
       if (fullRoute && fullRoute.coordinates) {
         map.addSource('full-route', {
           type: 'geojson',
@@ -882,10 +910,11 @@ export default function RouteScreen() {
           type: 'line',
           source: 'full-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#475569', 'line-width': 5, 'line-opacity': 0.5 }
+          paint: { 'line-color': '#475569', 'line-width': 5, 'line-opacity': 0.4 }
         });
       }
       
+      // Live route (bright blue)
       if (liveRoute && liveRoute.coordinates) {
         map.addSource('live-route', {
           type: 'geojson',
@@ -896,21 +925,21 @@ export default function RouteScreen() {
           type: 'line',
           source: 'live-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#3b82f6', 'line-width': 14, 'line-opacity': 0.3 }
+          paint: { 'line-color': '#3b82f6', 'line-width': 16, 'line-opacity': 0.25 }
         });
         map.addLayer({
           id: 'live-route-border',
           type: 'line',
           source: 'live-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#1e40af', 'line-width': 8 }
+          paint: { 'line-color': '#1e40af', 'line-width': 10 }
         });
         map.addLayer({
           id: 'live-route-line',
           type: 'line',
           source: 'live-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#60a5fa', 'line-width': 5 }
+          paint: { 'line-color': '#60a5fa', 'line-width': 6 }
         });
       }
     });
