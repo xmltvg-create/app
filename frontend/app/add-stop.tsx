@@ -265,6 +265,24 @@ export default function AddStopScreen() {
             />
           </View>
 
+          {/* Suburb */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              <Ionicons name="business" size={14} color="#f59e0b" /> SUBURB (OPTIONAL)
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Auto-detected or enter manually"
+              placeholderTextColor="#64748b"
+              value={suburb}
+              onChangeText={setSuburb}
+              returnKeyType="next"
+            />
+            <Text style={styles.helperText}>
+              Leave empty to auto-detect from address
+            </Text>
+          </View>
+
           {/* Time Window */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
