@@ -160,6 +160,13 @@ export default function StopsScreen() {
             <Ionicons name="add" size={24} color="#fff" />
             <Text style={styles.addButtonText}>Add First Stop</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.importButton}
+            onPress={() => router.push('/import')}
+          >
+            <Ionicons name="document" size={24} color="#3b82f6" />
+            <Text style={styles.importButtonText}>Import from Excel</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <>
@@ -167,6 +174,13 @@ export default function StopsScreen() {
             <Text style={styles.headerText}>
               Drag to reorder • Tap to edit
             </Text>
+            <TouchableOpacity
+              style={styles.importHeaderButton}
+              onPress={() => router.push('/import')}
+            >
+              <Ionicons name="document" size={18} color="#3b82f6" />
+              <Text style={styles.importHeaderText}>Import</Text>
+            </TouchableOpacity>
           </View>
           <DraggableFlatList
             data={stops}
