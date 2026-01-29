@@ -169,14 +169,29 @@ export default function NavigationScreen() {
         const data = await response.json();
         setLiveRoute(data);
         
-        // Check if we should speak the next instruction
+        // Enhanced voice guidance - announce turns at multiple distances
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
           const nextStep = data.steps[0];
-          if (nextStep.instruction && nextStep.instruction !== lastSpokenInstruction.current) {
-            // Only speak if distance is less than 100m
-            if (nextStep.distance < 100) {
-              speakInstruction(nextStep.instruction);
-              lastSpokenInstruction.current = nextStep.instruction;
+          const instruction = nextStep.voice_instruction || nextStep.instruction;
+          
+          if (instruction && instruction !== lastSpokenInstruction.current) {
+            // Announce at different distance thresholds for better guidance
+            const distance = nextStep.distance;
+            
+            if (distance < 50) {
+              // Very close - announce immediately
+              speakInstruction(instruction);
+              lastSpokenInstruction.current = instruction;
+            } else if (distance < 150 && distance > 100) {
+              // Approaching - give heads up
+              speakInstruction(`In ${Math.round(distance)} meters, ${instruction}`);
+              lastSpokenInstruction.current = instruction;
+            } else if (distance < 300 && distance > 250) {
+              // Far ahead - early warning for major turns
+              if (nextStep.type === 'turn' || nextStep.type === 'roundabout') {
+                speakInstruction(`Ahead, ${instruction}`);
+                lastSpokenInstruction.current = instruction;
+              }
             }
           }
         }
