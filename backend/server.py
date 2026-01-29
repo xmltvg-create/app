@@ -67,6 +67,8 @@ class Stop(BaseModel):
     priority: str = "medium"  # high, medium, low
     time_window: Optional[TimeWindow] = None
     notes: Optional[str] = None
+    weight: Optional[float] = None  # Weight in kg
+    quantity: Optional[int] = None  # Quantity of items
     order: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -78,6 +80,8 @@ class StopCreate(BaseModel):
     priority: str = "medium"
     time_window: Optional[TimeWindow] = None
     notes: Optional[str] = None
+    weight: Optional[float] = None
+    quantity: Optional[int] = None
 
 class StopUpdate(BaseModel):
     address: Optional[str] = None
