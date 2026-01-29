@@ -18,6 +18,8 @@ export interface Stop {
   priority: string;
   time_window?: TimeWindow;
   notes?: string;
+  weight?: number;
+  quantity?: number;
   order: number;
   created_at: string;
 }
@@ -30,6 +32,8 @@ export interface StopCreate {
   priority?: string;
   time_window?: TimeWindow;
   notes?: string;
+  weight?: number;
+  quantity?: number;
 }
 
 export interface StopUpdate {
@@ -40,6 +44,8 @@ export interface StopUpdate {
   priority?: string;
   time_window?: TimeWindow;
   notes?: string;
+  weight?: number;
+  quantity?: number;
   order?: number;
 }
 
