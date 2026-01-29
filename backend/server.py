@@ -91,6 +91,36 @@ class StopUpdate(BaseModel):
     priority: Optional[str] = None
     time_window: Optional[TimeWindow] = None
     notes: Optional[str] = None
+    weight: Optional[float] = None
+    quantity: Optional[int] = None
+    order: Optional[int] = None
+
+class FieldMapping(BaseModel):
+    address: str  # Required - column name for address
+    name: Optional[str] = None
+    priority: Optional[str] = None
+    time_start: Optional[str] = None
+    time_end: Optional[str] = None
+    notes: Optional[str] = None
+    weight: Optional[str] = None
+    quantity: Optional[str] = None
+
+class ImportPreviewResponse(BaseModel):
+    columns: List[str]
+    sample_rows: List[Dict[str, Any]]
+    total_rows: int
+
+class ImportResult(BaseModel):
+    success_count: int
+    failed_count: int
+    failed_addresses: List[str]
+    stops: List[Stop]
+    name: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    priority: Optional[str] = None
+    time_window: Optional[TimeWindow] = None
+    notes: Optional[str] = None
     order: Optional[int] = None
 
 class Route(BaseModel):
