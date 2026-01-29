@@ -214,14 +214,114 @@ export default function RouteScreen() {
     }
   }, [stops]);
 
+  // Helper to calculate distance between two points in meters
+  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371000; // Earth's radius in meters
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon/2) * Math.sin(dLon/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+  };
+
   const handleOptimize = async () => {
     if (stops.length < 2) {
       Alert.alert('Not enough stops', 'Add at least 2 stops to optimize your route.');
       return;
     }
     
+    // Get current location before optimizing
+    let userLocation = currentLocation;
+    if (!userLocation) {
+      try {
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        userLocation = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+        };
+        setCurrentLocation(userLocation);
+      } catch (error) {
+        console.log('Could not get current location');
+      }
+    }
+    
     const result = await optimizeRoute();
     if (result) {
+      // Check if there's a nearby stop that's not first in the optimized route
+      if (userLocation && stops.length > 0) {
+        const NEARBY_THRESHOLD = 500; // 500 meters
+        
+        // Find all stops within threshold
+        const nearbyStops = stops
+          .map((stop, index) => ({
+            stop,
+            index,
+            distance: calculateDistance(
+              userLocation!.latitude,
+              userLocation!.longitude,
+              stop.latitude,
+              stop.longitude
+            )
+          }))
+          .filter(s => s.distance <= NEARBY_THRESHOLD)
+          .sort((a, b) => a.distance - b.distance);
+        
+        // If there's a nearby stop and it's not the first in the optimized order
+        if (nearbyStops.length > 0) {
+          const closestStop = nearbyStops[0];
+          const firstOptimizedStop = stops[0]; // After optimization, stops are reordered
+          
+          // Check if the closest stop is not the first one
+          if (closestStop.stop.id !== firstOptimizedStop.id) {
+            const distanceText = closestStop.distance < 100 
+              ? `${Math.round(closestStop.distance)}m` 
+              : `${(closestStop.distance / 1000).toFixed(1)}km`;
+            
+            Alert.alert(
+              '📍 Nearby Stop Detected',
+              `"${closestStop.stop.name || closestStop.stop.address.split(',')[0]}" is only ${distanceText} away from you.\n\nWould you like to start with this stop instead?`,
+              [
+                {
+                  text: 'Keep Current Order',
+                  style: 'cancel',
+                },
+                {
+                  text: 'Start Here',
+                  style: 'default',
+                  onPress: async () => {
+                    // Move the nearby stop to the first position
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    const headers = await getAuthHeaders();
+                    const newOrder = [
+                      closestStop.stop.id,
+                      ...stops.filter(s => s.id !== closestStop.stop.id).map(s => s.id)
+                    ];
+                    
+                    try {
+                      await fetch(`${BACKEND_URL}/api/stops/reorder`, {
+                        method: 'POST',
+                        headers: { ...headers, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ stop_ids: newOrder }),
+                      });
+                      await fetchStops();
+                      fetchRouteDirections();
+                      Alert.alert('✅ Route Updated', `"${closestStop.stop.name || 'Nearby stop'}" is now your first stop.`);
+                    } catch (error) {
+                      console.error('Reorder error:', error);
+                    }
+                  },
+                },
+              ]
+            );
+            return; // Don't show the regular optimization alert
+          }
+        }
+      }
+      
       Alert.alert(
         '✨ Route Optimized!',
         `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km`,
