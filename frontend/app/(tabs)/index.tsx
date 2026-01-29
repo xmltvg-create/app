@@ -1876,6 +1876,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   
+  // Contact Actions (Call & Share ETA)
+  circuitContactActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  circuitCallBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+    gap: 6,
+  },
+  circuitCallText: {
+    color: '#10b981',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  circuitShareBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'rgba(59, 130, 246, 0.3)',
+    gap: 6,
+  },
+  circuitShareText: {
+    color: '#3b82f6',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  
   // Action Buttons
   circuitActions: {
     flexDirection: 'row',
