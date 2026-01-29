@@ -835,51 +835,107 @@ async def get_directions(coordinates: str):
 
 @api_router.get("/navigation")
 async def get_navigation_route(current_user: User = Depends(get_current_user)):
-    """Get full navigation data for all stops in order"""
+    """Get full navigation data for all stops in order with waypoint splitting for large routes"""
     stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
     
     if len(stops) < 2:
         return {"error": "Need at least 2 stops for navigation", "stops": stops}
     
-    # Build coordinates string
-    coordinates = ";".join([f"{stop['longitude']},{stop['latitude']}" for stop in stops])
-    
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
-            params={
-                "access_token": MAPBOX_TOKEN,
-                "geometries": "geojson",
-                "overview": "full",
-                "steps": "true",
-                "banner_instructions": "true",
-                "voice_instructions": "true",
-                "voice_units": "metric"
-            },
-            timeout=30.0
-        )
+    # Mapbox limit is 25 waypoints per request
+    MAX_WAYPOINTS = 25
+    
+    async def fetch_route_chunk(chunk_stops: List[dict]) -> Optional[dict]:
+        """Fetch route for a chunk of stops"""
+        coordinates = ";".join([f"{s['longitude']},{s['latitude']}" for s in chunk_stops])
         
-        if response.status_code != 200:
-            raise HTTPException(status_code=response.status_code, detail="Navigation route failed")
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.get(
+                    f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
+                    params={
+                        "access_token": MAPBOX_TOKEN,
+                        "geometries": "geojson",
+                        "overview": "full",
+                        "steps": "true",
+                        "voice_instructions": "true",
+                        "voice_units": "metric"
+                    },
+                    timeout=30.0
+                )
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    if data.get("routes") and len(data["routes"]) > 0:
+                        return data["routes"][0]
+            except Exception as e:
+                logger.error(f"Route chunk fetch error: {e}")
         
-        data = response.json()
-        if not data.get("routes") or len(data["routes"]) == 0:
-            return {"error": "No route found"}
+        return None
+    
+    # Split stops into chunks with overlap (last point of chunk N = first point of chunk N+1)
+    chunks = []
+    for i in range(0, len(stops), MAX_WAYPOINTS - 1):
+        chunk = stops[i:i + MAX_WAYPOINTS]
+        if len(chunk) >= 2:
+            chunks.append(chunk)
+    
+    # Fetch all chunks
+    all_legs = []
+    total_distance = 0
+    total_duration = 0
+    all_geometry_coords = []
+    
+    global_stop_index = 0
+    
+    for chunk_idx, chunk in enumerate(chunks):
+        route_data = await fetch_route_chunk(chunk)
         
-        route = data["routes"][0]
+        if not route_data:
+            # If a chunk fails, create placeholder legs
+            for i in range(len(chunk) - 1):
+                from_stop = chunk[i]
+                to_stop = chunk[i + 1]
+                all_legs.append({
+                    "leg_index": global_stop_index,
+                    "from_stop": from_stop,
+                    "to_stop": to_stop,
+                    "distance": 0,
+                    "duration": 0,
+                    "summary": "Route unavailable",
+                    "steps": []
+                })
+                global_stop_index += 1
+            continue
         
-        # Build navigation data with stops info
-        legs_with_stops = []
-        for idx, leg in enumerate(route.get("legs", [])):
-            from_stop = stops[idx] if idx < len(stops) else None
-            to_stop = stops[idx + 1] if idx + 1 < len(stops) else None
+        # Process route data
+        total_distance += route_data.get("distance", 0)
+        total_duration += route_data.get("duration", 0)
+        
+        # Add geometry coordinates
+        if route_data.get("geometry", {}).get("coordinates"):
+            # Skip first coordinate if not first chunk (to avoid duplicates)
+            coords = route_data["geometry"]["coordinates"]
+            if chunk_idx > 0 and all_geometry_coords:
+                coords = coords[1:]
+            all_geometry_coords.extend(coords)
+        
+        # Process legs
+        for leg_idx, leg in enumerate(route_data.get("legs", [])):
+            from_stop_idx = leg_idx
+            to_stop_idx = leg_idx + 1
+            
+            from_stop = chunk[from_stop_idx] if from_stop_idx < len(chunk) else None
+            to_stop = chunk[to_stop_idx] if to_stop_idx < len(chunk) else None
             
             steps = []
             for step in leg.get("steps", []):
                 maneuver = step.get("maneuver", {})
+                voice_instructions = step.get("voiceInstructions", [])
+                voice_text = voice_instructions[0].get("announcement", "") if voice_instructions else ""
+                
                 steps.append({
                     "distance": step.get("distance", 0),
                     "duration": step.get("duration", 0),
@@ -889,15 +945,39 @@ async def get_navigation_route(current_user: User = Depends(get_current_user)):
                     "location": maneuver.get("location", []),
                     "name": step.get("name", ""),
                     "geometry": step.get("geometry", {}),
+                    "voice_instruction": voice_text
                 })
             
-            legs_with_stops.append({
+            all_legs.append({
+                "leg_index": global_stop_index,
                 "from_stop": from_stop,
                 "to_stop": to_stop,
                 "distance": leg.get("distance", 0),
                 "duration": leg.get("duration", 0),
                 "summary": leg.get("summary", ""),
                 "steps": steps
+            })
+            global_stop_index += 1
+    
+    # Build combined geometry
+    combined_geometry = {
+        "type": "LineString",
+        "coordinates": all_geometry_coords
+    } if all_geometry_coords else None
+    
+    # Calculate completion stats
+    completed_count = sum(1 for s in stops if s.get("completed", False))
+    
+    return {
+        "total_distance": total_distance,
+        "total_duration": total_duration,
+        "geometry": combined_geometry,
+        "legs": all_legs,
+        "stops": stops,
+        "completed_count": completed_count,
+        "total_stops": len(stops),
+        "chunks_used": len(chunks)
+    }
             })
         
         return {
