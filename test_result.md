@@ -371,7 +371,10 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus: []
+  current_focus:
+    - "Collapsible sidebar with stops list"
+    - "Navigation UI - Skip, Reroute, Undo"
+    - "3D Navigation map with traveled path"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -385,3 +388,5 @@ agent_communication:
     message: "Live navigation feature implemented! Added: 1) Real-time GPS tracking with 1.5s updates for responsive location tracking 2) Polyline from current location to next stop destination 3) Enhanced voice guidance with distance-based announcements at 50m, 150m, and 300m thresholds 4) Stop completion automation when within 50m of destination 5) iOS/Android location permissions in app.json. Also rebranded app to 'Spoke Route Planner'."
   - agent: "testing"
     message: "Frontend navigation flow testing completed successfully! ✅ Login screen renders correctly with 'Spoke Route Planner' branding, Google OAuth button, and app features. ✅ Navigation screen shows proper empty state with 'No Route Available' message and 'Add Stops' button. ✅ Add stop screen has complete form with location search, priority selection, time windows, and notes. ✅ Route screen loads with map container, action buttons (Add, Optimize, Navigate), and tab navigation. ✅ Stops screen shows empty state with drag-and-drop functionality ready. ✅ UI is mobile-responsive (390x844) and professionally designed. App requires Google OAuth authentication to access main features, which is working as intended. All tested screens render correctly and navigation flow is logical."
+  - agent: "main"
+    message: "Major UI refactor completed: 1) Removed bottom tab bar, replaced with collapsible left sidebar 2) Integrated navigation view directly into main map screen 3) Added Skip Stop, Reroute, and Undo buttons in Circuit-style navigation UI 4) Added grey traveled path line during navigation 5) 3D map view with 75-degree pitch during navigation mode 6) Deleted redundant /app/frontend/app/navigation.tsx file. Please test: collapsible sidebar functionality, navigation controls (Skip, Reroute, Undo buttons), and map display modes."
