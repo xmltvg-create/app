@@ -1264,9 +1264,11 @@ export default function RouteScreen() {
       {/* Full Screen Map */}
       <View style={styles.mapContainer}>
         {mapboxToken ? (
-          <MapViewComponent 
-            html={viewMode === 'navigating' ? getNavigationMapHtml() : getPlanningMapHtml()} 
-            style={styles.map} 
+          <NavigationMap
+            ref={mapRef}
+            mapboxToken={mapboxToken}
+            style={styles.map}
+            onMapReady={() => setMapReady(true)}
           />
         ) : (
           <View style={styles.mapPlaceholder}>
