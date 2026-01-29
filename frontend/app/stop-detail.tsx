@@ -87,7 +87,7 @@ export default function StopDetailScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       await Share.share({
-        message: `📍 ${stop.name || 'Delivery Stop'}\n${stop.address}\n\nPriority: ${stop.priority}\n${stop.notes ? `Notes: ${stop.notes}` : ''}`,
+        message: `📍 ${stop.name || 'Delivery Stop'}\n${stop.address}${stop.notes ? `\nNotes: ${stop.notes}` : ''}`,
         title: 'Share Stop Details',
       });
     } catch (error) {
