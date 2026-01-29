@@ -73,7 +73,7 @@ export default function StopsScreen() {
             ]}
             onLongPress={drag}
             delayLongPress={150}
-            onPress={() => router.push({ pathname: '/edit-stop', params: { id: item.id } })}
+            onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
           >
             <View style={styles.dragHandle}>
               <Ionicons name="menu" size={20} color="#64748b" />
