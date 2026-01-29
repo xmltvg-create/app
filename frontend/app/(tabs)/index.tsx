@@ -89,10 +89,33 @@ export default function RouteScreen() {
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
+  const mapRef = useRef<MapViewRef>(null);
+  const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   
   // Animation values
   const sidebarAnim = useRef(new Animated.Value(1)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Update map via JS injection when location changes (no WebView reload!)
+  useEffect(() => {
+    if (viewMode === 'navigating' && currentLocation && mapRef.current) {
+      mapRef.current.updateLocation(currentLocation);
+    }
+  }, [currentLocation, viewMode]);
+
+  // Update live route via JS injection
+  useEffect(() => {
+    if (viewMode === 'navigating' && liveRoute?.geometry && mapRef.current) {
+      mapRef.current.updateLiveRoute(liveRoute.geometry);
+    }
+  }, [liveRoute, viewMode]);
+
+  // Update traveled path via JS injection  
+  useEffect(() => {
+    if (viewMode === 'navigating' && traveledPath.length > 0 && mapRef.current) {
+      mapRef.current.updateTraveledPath(traveledPath);
+    }
+  }, [traveledPath, viewMode]);
 
   useEffect(() => {
     if (user) {
