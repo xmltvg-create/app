@@ -82,6 +82,7 @@ export default function RouteScreen() {
   const [isRerouting, setIsRerouting] = useState(false);
   const [traveledPath, setTraveledPath] = useState<Array<{lng: number; lat: number}>>([]);
   const [undoHistory, setUndoHistory] = useState<Array<{type: string; legIndex: number; stopId?: string}>>([]);
+  const [isDragMode, setIsDragMode] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   
