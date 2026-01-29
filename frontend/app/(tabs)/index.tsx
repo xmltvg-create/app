@@ -1636,6 +1636,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
   },
+  circuitUndoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  circuitUndoBtnDisabled: {
+    opacity: 0.5,
+  },
+  circuitUndoText: {
+    color: '#8b5cf6',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  circuitUndoTextDisabled: {
+    color: '#475569',
+  },
   
   // Sidebar styles
   sidebar: {
