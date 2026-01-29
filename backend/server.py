@@ -742,7 +742,11 @@ async def get_directions(coordinates: str):
             params={
                 "access_token": MAPBOX_TOKEN,
                 "geometries": "geojson",
-                "overview": "full"
+                "overview": "full",
+                "steps": "true",
+                "banner_instructions": "true",
+                "voice_instructions": "true",
+                "voice_units": "metric"
             }
         )
         
@@ -752,13 +756,125 @@ async def get_directions(coordinates: str):
         data = response.json()
         if data.get("routes") and len(data["routes"]) > 0:
             route = data["routes"][0]
+            
+            # Extract all steps from all legs
+            all_steps = []
+            for leg_idx, leg in enumerate(route.get("legs", [])):
+                for step in leg.get("steps", []):
+                    maneuver = step.get("maneuver", {})
+                    all_steps.append({
+                        "leg_index": leg_idx,
+                        "distance": step.get("distance", 0),
+                        "duration": step.get("duration", 0),
+                        "instruction": maneuver.get("instruction", ""),
+                        "type": maneuver.get("type", ""),
+                        "modifier": maneuver.get("modifier", ""),
+                        "bearing_before": maneuver.get("bearing_before", 0),
+                        "bearing_after": maneuver.get("bearing_after", 0),
+                        "location": maneuver.get("location", []),
+                        "name": step.get("name", ""),
+                        "geometry": step.get("geometry", {}),
+                        "driving_side": step.get("driving_side", "right"),
+                        "mode": step.get("mode", "driving"),
+                        "voice_instruction": step.get("voiceInstructions", [{}])[0].get("announcement", "") if step.get("voiceInstructions") else "",
+                        "banner_instruction": step.get("bannerInstructions", [{}])[0] if step.get("bannerInstructions") else {}
+                    })
+            
+            # Extract leg summaries (between stops)
+            legs_summary = []
+            for leg in route.get("legs", []):
+                legs_summary.append({
+                    "distance": leg.get("distance", 0),
+                    "duration": leg.get("duration", 0),
+                    "summary": leg.get("summary", "")
+                })
+            
             return {
                 "distance": route["distance"],
                 "duration": route["duration"],
-                "geometry": route["geometry"]
+                "geometry": route["geometry"],
+                "steps": all_steps,
+                "legs": legs_summary,
+                "waypoints": data.get("waypoints", [])
             }
         
         return {"error": "No route found"}
+
+@api_router.get("/navigation")
+async def get_navigation_route(current_user: User = Depends(get_current_user)):
+    """Get full navigation data for all stops in order"""
+    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    
+    if len(stops) < 2:
+        return {"error": "Need at least 2 stops for navigation", "stops": stops}
+    
+    # Build coordinates string
+    coordinates = ";".join([f"{stop['longitude']},{stop['latitude']}" for stop in stops])
+    
+    if not MAPBOX_TOKEN:
+        raise HTTPException(status_code=500, detail="Mapbox token not configured")
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
+            params={
+                "access_token": MAPBOX_TOKEN,
+                "geometries": "geojson",
+                "overview": "full",
+                "steps": "true",
+                "banner_instructions": "true",
+                "voice_instructions": "true",
+                "voice_units": "metric"
+            },
+            timeout=30.0
+        )
+        
+        if response.status_code != 200:
+            raise HTTPException(status_code=response.status_code, detail="Navigation route failed")
+        
+        data = response.json()
+        if not data.get("routes") or len(data["routes"]) == 0:
+            return {"error": "No route found"}
+        
+        route = data["routes"][0]
+        
+        # Build navigation data with stops info
+        legs_with_stops = []
+        for idx, leg in enumerate(route.get("legs", [])):
+            from_stop = stops[idx] if idx < len(stops) else None
+            to_stop = stops[idx + 1] if idx + 1 < len(stops) else None
+            
+            steps = []
+            for step in leg.get("steps", []):
+                maneuver = step.get("maneuver", {})
+                steps.append({
+                    "distance": step.get("distance", 0),
+                    "duration": step.get("duration", 0),
+                    "instruction": maneuver.get("instruction", ""),
+                    "type": maneuver.get("type", ""),
+                    "modifier": maneuver.get("modifier", ""),
+                    "location": maneuver.get("location", []),
+                    "name": step.get("name", ""),
+                    "geometry": step.get("geometry", {}),
+                })
+            
+            legs_with_stops.append({
+                "from_stop": from_stop,
+                "to_stop": to_stop,
+                "distance": leg.get("distance", 0),
+                "duration": leg.get("duration", 0),
+                "summary": leg.get("summary", ""),
+                "steps": steps
+            })
+        
+        return {
+            "total_distance": route["distance"],
+            "total_duration": route["duration"],
+            "geometry": route["geometry"],
+            "legs": legs_with_stops,
+            "stops": stops,
+            "waypoints": data.get("waypoints", [])
+        }
 
 @api_router.get("/mapbox-token")
 async def get_mapbox_token():
