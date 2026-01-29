@@ -973,10 +973,10 @@ export default function RouteScreen() {
 </body>
 </html>
     `;
-  };
+  }, [mapboxToken, stops, routeGeometry, currentLocation]);
 
-  // Circuit-style Navigation map (3D driving view)
-  const getNavigationMapHtml = () => {
+  // Circuit-style Navigation map (3D driving view) - memoized
+  const navigationMapHtml = useMemo(() => {
     if (!mapboxToken || !currentLocation) return '';
     
     const destination = currentLeg?.to_stop;
