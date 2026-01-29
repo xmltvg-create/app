@@ -13,6 +13,7 @@ export interface Stop {
   user_id: string;
   address: string;
   name?: string;
+  suburb?: string;
   latitude: number;
   longitude: number;
   priority: string;
@@ -29,6 +30,7 @@ export interface Stop {
 export interface StopCreate {
   address: string;
   name?: string;
+  suburb?: string;
   latitude: number;
   longitude: number;
   priority?: string;
@@ -41,6 +43,7 @@ export interface StopCreate {
 export interface StopUpdate {
   address?: string;
   name?: string;
+  suburb?: string;
   latitude?: number;
   longitude?: number;
   priority?: string;
