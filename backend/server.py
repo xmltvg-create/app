@@ -293,6 +293,8 @@ async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_cu
         priority=stop_data.priority,
         time_window=stop_data.time_window,
         notes=stop_data.notes,
+        weight=stop_data.weight,
+        quantity=stop_data.quantity,
         order=max_order + 1
     )
     
