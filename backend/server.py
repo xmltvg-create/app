@@ -78,6 +78,7 @@ class Stop(BaseModel):
 class StopCreate(BaseModel):
     address: str
     name: Optional[str] = None
+    suburb: Optional[str] = None
     latitude: float
     longitude: float
     priority: str = "medium"
@@ -89,6 +90,7 @@ class StopCreate(BaseModel):
 class StopUpdate(BaseModel):
     address: Optional[str] = None
     name: Optional[str] = None
+    suburb: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     priority: Optional[str] = None
