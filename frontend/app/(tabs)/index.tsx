@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,28 +10,35 @@ import {
   Dimensions,
   RefreshControl,
   Animated,
+  Platform,
+  Pressable,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore } from '../../src/store/stopsStore';
 import { MapViewComponent } from '../../src/components/MapView';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
+const COLLAPSED_WIDTH = 56;
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
 export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { stops, loading, fetchStops, optimizeRoute, optimizing } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState<{ distance: number; duration: number } | null>(null);
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
   
   // Animation values
-  const fadeAnim = useState(new Animated.Value(0))[0];
-  const slideAnim = useState(new Animated.Value(50))[0];
+  const sidebarAnim = useRef(new Animated.Value(1)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (user) {
@@ -41,20 +48,23 @@ export default function RouteScreen() {
   }, [user]);
 
   useEffect(() => {
-    // Animate content in
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 400,
-        useNativeDriver: true,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 400,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
   }, []);
+
+  const toggleSidebar = () => {
+    const toValue = sidebarExpanded ? 0 : 1;
+    Animated.spring(sidebarAnim, {
+      toValue,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: false,
+    }).start();
+    setSidebarExpanded(!sidebarExpanded);
+  };
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -141,6 +151,16 @@ export default function RouteScreen() {
   };
 
   const completedCount = stops.filter(s => s.completed).length;
+
+  const sidebarWidth = sidebarAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [COLLAPSED_WIDTH, SIDEBAR_WIDTH],
+  });
+
+  const contentOpacity = sidebarAnim.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0, 0, 1],
+  });
 
   const getMapHtml = () => {
     const center = stops.length > 0
@@ -257,7 +277,7 @@ export default function RouteScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Map View */}
+      {/* Full Screen Map */}
       <View style={styles.mapContainer}>
         {mapboxToken ? (
           <MapViewComponent html={getMapHtml()} style={styles.map} />
@@ -267,186 +287,251 @@ export default function RouteScreen() {
             <Text style={styles.mapPlaceholderText}>Loading map...</Text>
           </View>
         )}
-        
-        {/* Refresh overlay indicator */}
-        {refreshing && (
-          <View style={styles.refreshOverlay}>
-            <ActivityIndicator size="small" color="#3b82f6" />
-          </View>
-        )}
       </View>
 
-      {/* Bottom Panel */}
+      {/* Collapsible Left Sidebar */}
       <Animated.View 
         style={[
-          styles.bottomPanel,
-          { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }
+          styles.sidebar,
+          { 
+            width: sidebarWidth,
+            paddingTop: insets.top + 8,
+            paddingBottom: insets.bottom + 8,
+          }
         ]}
       >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#3b82f6"
-              colors={['#3b82f6']}
+        {/* Sidebar Header */}
+        <View style={styles.sidebarHeader}>
+          <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
+            {sidebarExpanded && (
+              <Text style={styles.sidebarTitle}>Route Planner</Text>
+            )}
+          </Animated.View>
+          <TouchableOpacity 
+            style={styles.toggleButton} 
+            onPress={toggleSidebar}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons 
+              name={sidebarExpanded ? "chevron-back" : "chevron-forward"} 
+              size={20} 
+              color="#94a3b8" 
             />
-          }
-        >
-          {/* Stats Row */}
-          <View style={styles.statsRow}>
-            <View style={styles.statItem}>
-              <View style={[styles.statIcon, { backgroundColor: 'rgba(59, 130, 246, 0.15)' }]}>
-                <Ionicons name="location" size={20} color="#3b82f6" />
-              </View>
-              <Text style={styles.statValue}>{stops.length}</Text>
-              <Text style={styles.statLabel}>Stops</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Stats Summary - Always visible */}
+        <View style={styles.statsCompact}>
+          <View style={styles.statCompactItem}>
+            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(59, 130, 246, 0.2)' }]}>
+              <Ionicons name="location" size={16} color="#3b82f6" />
             </View>
-            
-            <View style={styles.statDivider} />
-            
-            <View style={styles.statItem}>
-              <View style={[styles.statIcon, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
-                <Ionicons name="checkmark-circle" size={20} color="#10b981" />
-              </View>
-              <Text style={styles.statValue}>{completedCount}</Text>
-              <Text style={styles.statLabel}>Done</Text>
-            </View>
-            
-            <View style={styles.statDivider} />
-            
-            <View style={styles.statItem}>
-              <View style={[styles.statIcon, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
-                <Ionicons name="navigate" size={20} color="#f59e0b" />
-              </View>
-              <Text style={styles.statValue}>
-                {routeStats ? formatDistance(routeStats.distance) : '--'}
-              </Text>
-              <Text style={styles.statLabel}>Distance</Text>
-            </View>
-            
-            <View style={styles.statDivider} />
-            
-            <View style={styles.statItem}>
-              <View style={[styles.statIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
-                <Ionicons name="time" size={20} color="#8b5cf6" />
-              </View>
-              <Text style={styles.statValue}>
-                {routeStats ? formatDuration(routeStats.duration) : '--'}
-              </Text>
-              <Text style={styles.statLabel}>Time</Text>
-            </View>
+            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
+              {sidebarExpanded ? stops.length : ''}
+            </Animated.Text>
           </View>
-
-          {/* Action Buttons */}
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={() => router.push('/add-stop')}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="add-circle" size={22} color="#fff" />
-              <Text style={styles.addButtonText}>Add Stop</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.optimizeButton,
-                (stops.length < 2 || optimizing) && styles.buttonDisabled,
-              ]}
-              onPress={handleOptimize}
-              disabled={stops.length < 2 || optimizing}
-              activeOpacity={0.8}
-            >
-              {optimizing ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ionicons name="sparkles" size={22} color="#fff" />
-              )}
-              <Text style={styles.optimizeButtonText}>
-                {optimizing ? 'Optimizing...' : 'Optimize'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.navButton,
-                stops.length < 2 && styles.buttonDisabled,
-              ]}
-              onPress={() => router.push('/navigation')}
-              disabled={stops.length < 2}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="navigate" size={22} color="#fff" />
-              <Text style={styles.navButtonText}>Start</Text>
-            </TouchableOpacity>
+          <View style={styles.statCompactItem}>
+            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(16, 185, 129, 0.2)' }]}>
+              <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+            </View>
+            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
+              {sidebarExpanded ? completedCount : ''}
+            </Animated.Text>
           </View>
+        </View>
 
-          {/* Stops Preview */}
-          {stops.length > 0 && (
-            <View style={styles.stopsPreviewContainer}>
-              <View style={styles.previewHeader}>
-                <Text style={styles.previewTitle}>Route Stops</Text>
-                <TouchableOpacity onPress={() => router.push('/import')}>
-                  <Text style={styles.importLink}>+ Import</Text>
+        {/* Expanded Content */}
+        <Animated.View style={[styles.expandedContent, { opacity: contentOpacity }]}>
+          {sidebarExpanded && (
+            <>
+              {/* Route Stats */}
+              <View style={styles.routeStats}>
+                <View style={styles.routeStatRow}>
+                  <Ionicons name="navigate" size={14} color="#f59e0b" />
+                  <Text style={styles.routeStatText}>
+                    {routeStats ? formatDistance(routeStats.distance) : '-- km'}
+                  </Text>
+                </View>
+                <View style={styles.routeStatRow}>
+                  <Ionicons name="time" size={14} color="#8b5cf6" />
+                  <Text style={styles.routeStatText}>
+                    {routeStats ? formatDuration(routeStats.duration) : '-- min'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Action Buttons */}
+              <View style={styles.sidebarActions}>
+                <TouchableOpacity
+                  style={styles.actionBtn}
+                  onPress={() => router.push('/add-stop')}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="add-circle" size={20} color="#3b82f6" />
+                  <Text style={styles.actionBtnText}>Add Stop</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionBtn}
+                  onPress={() => router.push('/import')}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="cloud-upload" size={20} color="#8b5cf6" />
+                  <Text style={styles.actionBtnText}>Import</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.actionBtnPrimary, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
+                  onPress={handleOptimize}
+                  disabled={stops.length < 2 || optimizing}
+                  activeOpacity={0.7}
+                >
+                  {optimizing ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Ionicons name="sparkles" size={20} color="#fff" />
+                  )}
+                  <Text style={styles.actionBtnPrimaryText}>
+                    {optimizing ? 'Optimizing...' : 'Optimize'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}
+                  onPress={() => router.push('/navigation')}
+                  disabled={stops.length < 2}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="navigate" size={20} color="#fff" />
+                  <Text style={styles.actionBtnPrimaryText}>Start Navigation</Text>
                 </TouchableOpacity>
               </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.stopsPreview}
-              >
-                {stops.map((stop, index) => (
-                  <TouchableOpacity 
-                    key={stop.id} 
-                    style={[
-                      styles.stopChip,
-                      stop.completed && styles.stopChipCompleted
-                    ]}
-                    onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
-                    activeOpacity={0.7}
-                  >
-                    <View
-                      style={[
-                        styles.stopNumber,
-                        stop.completed && styles.stopNumberCompleted,
-                        stop.priority === 'high' && !stop.completed && styles.highPriority,
-                        stop.priority === 'low' && styles.lowPriority,
-                      ]}
-                    >
-                      {stop.completed ? (
-                        <Ionicons name="checkmark" size={12} color="#fff" />
-                      ) : (
-                        <Text style={styles.stopNumberText}>{index + 1}</Text>
-                      )}
-                    </View>
-                    <Text style={[
-                      styles.stopChipText,
-                      stop.completed && styles.stopChipTextCompleted
-                    ]} numberOfLines={1}>
-                      {stop.name || stop.address.split(',')[0]}
-                    </Text>
-                    {stop.priority === 'high' && !stop.completed && (
-                      <Ionicons name="flag" size={12} color="#ef4444" style={{ marginLeft: 4 }} />
-                    )}
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          )}
 
-          {/* Empty state hint */}
-          {stops.length === 0 && (
-            <View style={styles.emptyHint}>
-              <Ionicons name="information-circle-outline" size={20} color="#64748b" />
-              <Text style={styles.emptyHintText}>
-                Add stops to create your delivery route
-              </Text>
-            </View>
+              {/* Stops List */}
+              <View style={styles.stopsSection}>
+                <View style={styles.stopsSectionHeader}>
+                  <Text style={styles.stopsSectionTitle}>Waypoints</Text>
+                  <Text style={styles.stopsCount}>{stops.length} stops</Text>
+                </View>
+                
+                <ScrollView 
+                  style={styles.stopsList}
+                  showsVerticalScrollIndicator={false}
+                  refreshControl={
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={onRefresh}
+                      tintColor="#3b82f6"
+                      colors={['#3b82f6']}
+                    />
+                  }
+                >
+                  {stops.length === 0 ? (
+                    <View style={styles.emptyState}>
+                      <Ionicons name="location-outline" size={32} color="#475569" />
+                      <Text style={styles.emptyStateText}>No stops added yet</Text>
+                      <Text style={styles.emptyStateSubtext}>Add stops to plan your route</Text>
+                    </View>
+                  ) : (
+                    stops.map((stop, index) => (
+                      <Pressable
+                        key={stop.id}
+                        style={({ pressed }) => [
+                          styles.stopItem,
+                          stop.completed && styles.stopItemCompleted,
+                          pressed && styles.stopItemPressed,
+                        ]}
+                        onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
+                      >
+                        <View style={[
+                          styles.stopIndex,
+                          stop.completed && styles.stopIndexCompleted,
+                          stop.priority === 'high' && !stop.completed && styles.stopIndexHigh,
+                          stop.priority === 'low' && styles.stopIndexLow,
+                        ]}>
+                          {stop.completed ? (
+                            <Ionicons name="checkmark" size={14} color="#fff" />
+                          ) : (
+                            <Text style={styles.stopIndexText}>{index + 1}</Text>
+                          )}
+                        </View>
+                        
+                        <View style={styles.stopInfo}>
+                          <Text 
+                            style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
+                            numberOfLines={1}
+                          >
+                            {stop.name || stop.address.split(',')[0]}
+                          </Text>
+                          <Text style={styles.stopAddress} numberOfLines={1}>
+                            {stop.address}
+                          </Text>
+                          {stop.time_window?.start && (
+                            <View style={styles.stopTimeWindow}>
+                              <Ionicons name="time-outline" size={10} color="#64748b" />
+                              <Text style={styles.stopTimeText}>
+                                {stop.time_window.start} - {stop.time_window.end || 'Any'}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={styles.stopActions}>
+                          {stop.priority === 'high' && !stop.completed && (
+                            <View style={styles.priorityFlag}>
+                              <Ionicons name="flag" size={12} color="#ef4444" />
+                            </View>
+                          )}
+                          <Ionicons name="chevron-forward" size={16} color="#475569" />
+                        </View>
+                      </Pressable>
+                    ))
+                  )}
+                </ScrollView>
+              </View>
+            </>
           )}
-        </ScrollView>
+        </Animated.View>
+
+        {/* Collapsed Quick Actions */}
+        {!sidebarExpanded && (
+          <View style={styles.collapsedActions}>
+            <TouchableOpacity
+              style={styles.collapsedBtn}
+              onPress={() => router.push('/add-stop')}
+            >
+              <Ionicons name="add" size={22} color="#3b82f6" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.collapsedBtn}
+              onPress={() => router.push('/import')}
+            >
+              <Ionicons name="cloud-upload-outline" size={22} color="#8b5cf6" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.collapsedBtn, stops.length < 2 && styles.collapsedBtnDisabled]}
+              onPress={handleOptimize}
+              disabled={stops.length < 2 || optimizing}
+            >
+              <Ionicons name="sparkles" size={22} color="#f59e0b" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.collapsedBtnStart, stops.length < 2 && styles.collapsedBtnDisabled]}
+              onPress={() => router.push('/navigation')}
+              disabled={stops.length < 2}
+            >
+              <Ionicons name="navigate" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        )}
       </Animated.View>
+
+      {/* Floating refresh indicator */}
+      {refreshing && (
+        <View style={[styles.refreshIndicator, { top: insets.top + 60 }]}>
+          <ActivityIndicator size="small" color="#3b82f6" />
+        </View>
+      )}
     </View>
   );
 }
@@ -455,12 +540,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0f172a',
+    flexDirection: 'row',
   },
   mapContainer: {
     flex: 1,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    overflow: 'hidden',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   map: {
     flex: 1,
@@ -475,188 +563,272 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     marginTop: 12,
   },
-  refreshOverlay: {
-    position: 'absolute',
-    top: 16,
-    left: '50%',
-    marginLeft: -20,
-    backgroundColor: '#1e293b',
-    borderRadius: 20,
-    padding: 10,
+  sidebar: {
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    borderRightWidth: 1,
+    borderRightColor: '#1e293b',
+    zIndex: 10,
   },
-  bottomPanel: {
-    backgroundColor: '#1e293b',
-    paddingTop: 20,
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-    maxHeight: SCREEN_HEIGHT * 0.45,
+  sidebarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
   },
-  statsRow: {
+  sidebarTitle: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  toggleButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statsCompact: {
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
+  },
+  statCompactItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statCompactIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statCompactValue: {
+    color: '#f8fafc',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  expandedContent: {
+    flex: 1,
+  },
+  routeStats: {
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
+  },
+  routeStatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  routeStatText: {
+    color: '#94a3b8',
+    fontSize: 13,
+  },
+  sidebarActions: {
+    padding: 12,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1e293b',
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    gap: 10,
+  },
+  actionBtnText: {
+    color: '#e2e8f0',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  actionBtnPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#3b82f6',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    gap: 10,
+  },
+  actionBtnStart: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#10b981',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    gap: 10,
+  },
+  actionBtnPrimaryText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  actionBtnDisabled: {
+    opacity: 0.5,
+  },
+  stopsSection: {
+    flex: 1,
+    paddingTop: 12,
+  },
+  stopsSectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
-    backgroundColor: '#0f172a',
-    borderRadius: 16,
-    padding: 16,
+    paddingHorizontal: 12,
+    marginBottom: 8,
   },
-  statItem: {
-    alignItems: 'center',
+  stopsSectionTitle: {
+    color: '#64748b',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  stopsCount: {
+    color: '#475569',
+    fontSize: 12,
+  },
+  stopsList: {
     flex: 1,
+    paddingHorizontal: 8,
   },
-  statIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
+  emptyState: {
     alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyStateText: {
+    color: '#64748b',
+    fontSize: 14,
+    fontWeight: '500',
+    marginTop: 12,
+  },
+  emptyStateSubtext: {
+    color: '#475569',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  stopItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 10,
+    padding: 10,
     marginBottom: 6,
   },
-  statDivider: {
-    width: 1,
-    height: 50,
+  stopItemCompleted: {
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.2)',
+  },
+  stopItemPressed: {
     backgroundColor: '#334155',
   },
-  statValue: {
-    color: '#f8fafc',
-    fontSize: 16,
+  stopIndex: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#3b82f6',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  stopIndexCompleted: {
+    backgroundColor: '#10b981',
+  },
+  stopIndexHigh: {
+    backgroundColor: '#ef4444',
+  },
+  stopIndexLow: {
+    backgroundColor: '#6b7280',
+  },
+  stopIndexText: {
+    color: '#fff',
+    fontSize: 12,
     fontWeight: '700',
   },
-  statLabel: {
+  stopInfo: {
+    flex: 1,
+  },
+  stopName: {
+    color: '#f8fafc',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  stopNameCompleted: {
+    color: '#64748b',
+    textDecorationLine: 'line-through',
+  },
+  stopAddress: {
     color: '#64748b',
     fontSize: 11,
     marginTop: 2,
   },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
-  },
-  addButton: {
-    flex: 1,
+  stopTimeWindow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#334155',
-    paddingVertical: 14,
-    borderRadius: 14,
-    gap: 8,
-  },
-  addButtonText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  optimizeButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#3b82f6',
-    paddingVertical: 14,
-    borderRadius: 14,
-    gap: 8,
-  },
-  optimizeButtonText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  navButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#10b981',
-    paddingVertical: 14,
-    borderRadius: 14,
-    gap: 8,
-  },
-  navButtonText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  stopsPreviewContainer: {
+    gap: 4,
     marginTop: 4,
   },
-  previewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  previewTitle: {
-    color: '#94a3b8',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  importLink: {
-    color: '#3b82f6',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  stopsPreview: {
-    marginBottom: 8,
-  },
-  stopChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#334155',
-    borderRadius: 24,
-    paddingRight: 14,
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  stopChipCompleted: {
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-  },
-  stopNumber: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#3b82f6',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stopNumberCompleted: {
-    backgroundColor: '#10b981',
-  },
-  highPriority: {
-    backgroundColor: '#ef4444',
-  },
-  lowPriority: {
-    backgroundColor: '#6b7280',
-  },
-  stopNumberText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  stopChipText: {
-    color: '#e2e8f0',
-    marginLeft: 10,
-    maxWidth: 100,
-    fontSize: 13,
-  },
-  stopChipTextCompleted: {
+  stopTimeText: {
     color: '#64748b',
-    textDecorationLine: 'line-through',
+    fontSize: 10,
   },
-  emptyHint: {
+  stopActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
     gap: 8,
   },
-  emptyHintText: {
-    color: '#64748b',
-    fontSize: 14,
+  priorityFlag: {
+    padding: 4,
+  },
+  collapsedActions: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    gap: 12,
+  },
+  collapsedBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  collapsedBtnStart: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#10b981',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  collapsedBtnDisabled: {
+    opacity: 0.4,
+  },
+  refreshIndicator: {
+    position: 'absolute',
+    right: 16,
+    backgroundColor: '#1e293b',
+    borderRadius: 20,
+    padding: 10,
+    zIndex: 20,
   },
 });
