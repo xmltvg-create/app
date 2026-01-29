@@ -7,14 +7,21 @@ import {
   ScrollView,
   Linking,
   Platform,
+  Alert,
+  Dimensions,
+  Share,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
 import { useStopsStore, Stop } from '../src/store/stopsStore';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function StopDetailScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { stops, completeStop, uncompleteStop, deleteStop } = useStopsStore();
   
@@ -25,9 +32,12 @@ export default function StopDetailScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.errorContainer}>
+          <View style={styles.errorIcon}>
+            <Ionicons name="alert-circle" size={48} color="#ef4444" />
+          </View>
           <Text style={styles.errorText}>Stop not found</Text>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Text style={styles.backLink}>Go Back</Text>
+          <TouchableOpacity style={styles.errorButton} onPress={() => router.back()}>
+            <Text style={styles.errorButtonText}>Go Back</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -42,7 +52,20 @@ export default function StopDetailScreen() {
     }
   };
 
+  const getPriorityBgColor = (priority: string) => {
+    switch (priority) {
+      case 'high': return 'rgba(239, 68, 68, 0.15)';
+      case 'low': return 'rgba(107, 114, 128, 0.15)';
+      default: return 'rgba(59, 130, 246, 0.15)';
+    }
+  };
+
   const handleComplete = async () => {
+    Haptics.notificationAsync(
+      stop.completed 
+        ? Haptics.NotificationFeedbackType.Warning 
+        : Haptics.NotificationFeedbackType.Success
+    );
     if (stop.completed) {
       await uncompleteStop(stop.id);
     } else {
@@ -51,6 +74,7 @@ export default function StopDetailScreen() {
   };
 
   const handleOpenInMaps = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const url = Platform.select({
       ios: `maps:0,0?q=${stop.latitude},${stop.longitude}`,
       android: `geo:0,0?q=${stop.latitude},${stop.longitude}(${stop.name || 'Stop'})`,
@@ -59,125 +83,203 @@ export default function StopDetailScreen() {
     if (url) Linking.openURL(url);
   };
 
+  const handleShare = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      await Share.share({
+        message: `📍 ${stop.name || 'Delivery Stop'}\n${stop.address}\n\nPriority: ${stop.priority}\n${stop.notes ? `Notes: ${stop.notes}` : ''}`,
+        title: 'Share Stop Details',
+      });
+    } catch (error) {
+      console.error('Share error:', error);
+    }
+  };
+
   const handleDelete = async () => {
-    await deleteStop(stop.id);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    Alert.alert(
+      'Delete Stop',
+      `Are you sure you want to delete "${stop.name || 'this stop'}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Delete', 
+          style: 'destructive',
+          onPress: async () => {
+            await deleteStop(stop.id);
+            router.back();
+          }
+        },
+      ]
+    );
+  };
+
+  const handleEdit = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push({ pathname: '/edit-stop', params: { id: stop.id } });
+  };
+
+  const handleBack = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     router.back();
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={28} color="#f8fafc" />
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity 
+          style={styles.headerButton} 
+          onPress={handleBack}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons name="chevron-back" size={24} color="#f8fafc" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Stop Details</Text>
-        <TouchableOpacity onPress={() => router.push({ pathname: '/edit-stop', params: { id: stop.id } })}>
-          <Ionicons name="create-outline" size={24} color="#3b82f6" />
+        <Text style={styles.headerTitle}>Stop #{stopIndex + 1}</Text>
+        <TouchableOpacity 
+          style={styles.headerButton} 
+          onPress={handleEdit}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons name="create-outline" size={22} color="#3b82f6" />
         </TouchableOpacity>
       </View>
 
-      <ScrollView style={styles.content}>
-        {/* Stop Card */}
-        <View style={[styles.card, stop.completed && styles.cardCompleted]}>
+      <ScrollView 
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
+      >
+        {/* Main Card */}
+        <View style={[styles.mainCard, stop.completed && styles.mainCardCompleted]}>
+          {/* Status Badge */}
           <View style={styles.cardHeader}>
-            <View style={[styles.stopNumber, { backgroundColor: getPriorityColor(stop.priority) }]}>
-              <Text style={styles.stopNumberText}>{stopIndex + 1}</Text>
+            <View style={[styles.stopBadge, { backgroundColor: stop.completed ? '#10b981' : getPriorityColor(stop.priority) }]}>
+              {stop.completed ? (
+                <Ionicons name="checkmark" size={24} color="#fff" />
+              ) : (
+                <Text style={styles.stopBadgeText}>{stopIndex + 1}</Text>
+              )}
             </View>
-            {stop.completed && (
-              <View style={styles.completedBadge}>
-                <Ionicons name="checkmark-circle" size={20} color="#10b981" />
-                <Text style={styles.completedText}>Completed</Text>
+            
+            <View style={styles.statusBadges}>
+              {stop.completed && (
+                <View style={styles.completedBadge}>
+                  <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+                  <Text style={styles.completedBadgeText}>Completed</Text>
+                </View>
+              )}
+              <View style={[styles.priorityBadge, { backgroundColor: getPriorityBgColor(stop.priority) }]}>
+                <Ionicons name="flag" size={14} color={getPriorityColor(stop.priority)} />
+                <Text style={[styles.priorityBadgeText, { color: getPriorityColor(stop.priority) }]}>
+                  {stop.priority.toUpperCase()}
+                </Text>
               </View>
-            )}
+            </View>
           </View>
 
+          {/* Stop Name & Address */}
           <Text style={styles.stopName}>{stop.name || 'Unnamed Stop'}</Text>
           <Text style={styles.stopAddress}>{stop.address}</Text>
 
           {/* Quick Actions */}
           <View style={styles.quickActions}>
-            <TouchableOpacity style={styles.actionButton} onPress={handleOpenInMaps}>
-              <Ionicons name="navigate" size={20} color="#3b82f6" />
-              <Text style={styles.actionText}>Directions</Text>
+            <TouchableOpacity 
+              style={styles.quickAction} 
+              onPress={handleOpenInMaps}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.quickActionIcon, { backgroundColor: 'rgba(59, 130, 246, 0.15)' }]}>
+                <Ionicons name="navigate" size={22} color="#3b82f6" />
+              </View>
+              <Text style={styles.quickActionText}>Navigate</Text>
             </TouchableOpacity>
             
             <TouchableOpacity 
-              style={[styles.actionButton, stop.completed && styles.actionButtonCompleted]} 
-              onPress={handleComplete}
+              style={styles.quickAction} 
+              onPress={handleShare}
+              activeOpacity={0.7}
             >
-              <Ionicons 
-                name={stop.completed ? "checkmark-circle" : "checkmark-circle-outline"} 
-                size={20} 
-                color={stop.completed ? "#10b981" : "#3b82f6"} 
-              />
-              <Text style={[styles.actionText, stop.completed && styles.actionTextCompleted]}>
-                {stop.completed ? 'Done' : 'Complete'}
-              </Text>
+              <View style={[styles.quickActionIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+                <Ionicons name="share-outline" size={22} color="#8b5cf6" />
+              </View>
+              <Text style={styles.quickActionText}>Share</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.quickAction} 
+              onPress={handleComplete}
+              activeOpacity={0.7}
+            >
+              <View style={[
+                styles.quickActionIcon, 
+                { backgroundColor: stop.completed ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.15)' }
+              ]}>
+                <Ionicons 
+                  name={stop.completed ? "refresh" : "checkmark-circle"} 
+                  size={22} 
+                  color={stop.completed ? "#f59e0b" : "#10b981"} 
+                />
+              </View>
+              <Text style={styles.quickActionText}>{stop.completed ? 'Undo' : 'Complete'}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Details Section */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Details</Text>
+          <Text style={styles.sectionTitle}>
+            <Ionicons name="information-circle" size={14} color="#64748b" /> DETAILS
+          </Text>
           
-          <View style={styles.detailRow}>
-            <View style={styles.detailIcon}>
-              <Ionicons name="flag" size={20} color={getPriorityColor(stop.priority)} />
-            </View>
-            <View style={styles.detailContent}>
-              <Text style={styles.detailLabel}>Priority</Text>
-              <Text style={[styles.detailValue, { color: getPriorityColor(stop.priority) }]}>
-                {stop.priority.charAt(0).toUpperCase() + stop.priority.slice(1)}
-              </Text>
-            </View>
-          </View>
-
+          {/* Time Window */}
           {stop.time_window && (stop.time_window.start || stop.time_window.end) && (
-            <View style={styles.detailRow}>
-              <View style={styles.detailIcon}>
+            <View style={styles.detailCard}>
+              <View style={[styles.detailIcon, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
                 <Ionicons name="time" size={20} color="#f59e0b" />
               </View>
               <View style={styles.detailContent}>
                 <Text style={styles.detailLabel}>Time Window</Text>
                 <Text style={styles.detailValue}>
-                  {stop.time_window.start || 'Any'} - {stop.time_window.end || 'Any'}
+                  {stop.time_window.start || 'Any time'} – {stop.time_window.end || 'Any time'}
                 </Text>
               </View>
             </View>
           )}
 
+          {/* Weight */}
           {stop.weight && (
-            <View style={styles.detailRow}>
-              <View style={styles.detailIcon}>
+            <View style={styles.detailCard}>
+              <View style={[styles.detailIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
                 <Ionicons name="scale" size={20} color="#8b5cf6" />
               </View>
               <View style={styles.detailContent}>
-                <Text style={styles.detailLabel}>Weight</Text>
+                <Text style={styles.detailLabel}>Package Weight</Text>
                 <Text style={styles.detailValue}>{stop.weight} kg</Text>
               </View>
             </View>
           )}
 
+          {/* Quantity */}
           {stop.quantity && (
-            <View style={styles.detailRow}>
-              <View style={styles.detailIcon}>
+            <View style={styles.detailCard}>
+              <View style={[styles.detailIcon, { backgroundColor: 'rgba(236, 72, 153, 0.15)' }]}>
                 <Ionicons name="cube" size={20} color="#ec4899" />
               </View>
               <View style={styles.detailContent}>
-                <Text style={styles.detailLabel}>Quantity</Text>
+                <Text style={styles.detailLabel}>Items Count</Text>
                 <Text style={styles.detailValue}>{stop.quantity} items</Text>
               </View>
             </View>
           )}
 
-          <View style={styles.detailRow}>
-            <View style={styles.detailIcon}>
+          {/* Coordinates */}
+          <View style={styles.detailCard}>
+            <View style={[styles.detailIcon, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
               <Ionicons name="location" size={20} color="#10b981" />
             </View>
             <View style={styles.detailContent}>
-              <Text style={styles.detailLabel}>Coordinates</Text>
+              <Text style={styles.detailLabel}>GPS Coordinates</Text>
               <Text style={styles.detailValue}>
                 {stop.latitude.toFixed(6)}, {stop.longitude.toFixed(6)}
               </Text>
@@ -188,7 +290,9 @@ export default function StopDetailScreen() {
         {/* Notes Section */}
         {stop.notes && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Notes</Text>
+            <Text style={styles.sectionTitle}>
+              <Ionicons name="document-text" size={14} color="#64748b" /> DELIVERY NOTES
+            </Text>
             <View style={styles.notesCard}>
               <Text style={styles.notesText}>{stop.notes}</Text>
             </View>
@@ -196,12 +300,34 @@ export default function StopDetailScreen() {
         )}
 
         {/* Delete Button */}
-        <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
+        <TouchableOpacity 
+          style={styles.deleteButton} 
+          onPress={handleDelete}
+          activeOpacity={0.7}
+        >
           <Ionicons name="trash-outline" size={20} color="#ef4444" />
           <Text style={styles.deleteText}>Delete Stop</Text>
         </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+
+      {/* Bottom Action Bar */}
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
+        <TouchableOpacity 
+          style={[styles.bottomButton, stop.completed && styles.bottomButtonSecondary]}
+          onPress={handleComplete}
+          activeOpacity={0.8}
+        >
+          <Ionicons 
+            name={stop.completed ? "refresh" : "checkmark-circle"} 
+            size={22} 
+            color="#fff" 
+          />
+          <Text style={styles.bottomButtonText}>
+            {stop.completed ? 'Mark as Incomplete' : 'Mark as Complete'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
 
@@ -215,28 +341,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#1e293b',
+  },
+  headerButton: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 22,
+    backgroundColor: '#1e293b',
   },
   headerTitle: {
     color: '#f8fafc',
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   content: {
     flex: 1,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 20,
   },
-  card: {
+  mainCard: {
     backgroundColor: '#1e293b',
-    borderRadius: 16,
+    borderRadius: 20,
     padding: 20,
-    marginBottom: 20,
-  },
-  cardCompleted: {
+    marginBottom: 24,
     borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  mainCardCompleted: {
     borderColor: '#10b981',
+    backgroundColor: 'rgba(16, 185, 129, 0.05)',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -244,95 +381,110 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 16,
   },
-  stopNumber: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  stopBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  stopNumberText: {
+  stopBadgeText: {
     color: '#fff',
-    fontSize: 20,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  statusBadges: {
+    flexDirection: 'row',
+    gap: 8,
   },
   completedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
     gap: 6,
   },
-  completedText: {
+  completedBadgeText: {
     color: '#10b981',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
+  },
+  priorityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    gap: 6,
+  },
+  priorityBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   stopName: {
     color: '#f8fafc',
-    fontSize: 24,
-    fontWeight: 'bold',
+    fontSize: 26,
+    fontWeight: '700',
     marginBottom: 8,
   },
   stopAddress: {
     color: '#94a3b8',
-    fontSize: 16,
+    fontSize: 15,
     lineHeight: 22,
     marginBottom: 20,
   },
   quickActions: {
     flexDirection: 'row',
-    gap: 12,
+    justifyContent: 'space-around',
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+    paddingTop: 16,
   },
-  actionButton: {
-    flex: 1,
-    flexDirection: 'row',
+  quickAction: {
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#334155',
-    paddingVertical: 14,
-    borderRadius: 12,
     gap: 8,
+    minWidth: 80,
   },
-  actionButtonCompleted: {
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+  quickActionIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  actionText: {
-    color: '#3b82f6',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  actionTextCompleted: {
-    color: '#10b981',
+  quickActionText: {
+    color: '#94a3b8',
+    fontSize: 13,
+    fontWeight: '500',
   },
   section: {
-    marginBottom: 20,
+    marginBottom: 24,
   },
   sectionTitle: {
     color: '#64748b',
-    fontSize: 14,
-    fontWeight: '600',
-    textTransform: 'uppercase',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
     marginBottom: 12,
   },
-  detailRow: {
+  detailCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1e293b',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   detailIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#334155',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 14,
   },
   detailContent: {
     flex: 1,
@@ -340,22 +492,24 @@ const styles = StyleSheet.create({
   detailLabel: {
     color: '#64748b',
     fontSize: 12,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   detailValue: {
     color: '#f8fafc',
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   notesCard: {
     backgroundColor: '#1e293b',
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: 16,
+    padding: 18,
+    borderLeftWidth: 4,
+    borderLeftColor: '#3b82f6',
   },
   notesText: {
     color: '#e2e8f0',
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 15,
+    lineHeight: 24,
   },
   deleteButton: {
     flexDirection: 'row',
@@ -363,28 +517,72 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(239, 68, 68, 0.1)',
     paddingVertical: 16,
-    borderRadius: 12,
-    marginTop: 20,
-    marginBottom: 40,
-    gap: 8,
+    borderRadius: 16,
+    marginTop: 8,
+    marginBottom: 20,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
   },
   deleteText: {
     color: '#ef4444',
     fontSize: 16,
     fontWeight: '600',
   },
+  bottomBar: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    backgroundColor: '#0f172a',
+    borderTopWidth: 1,
+    borderTopColor: '#1e293b',
+  },
+  bottomButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#10b981',
+    paddingVertical: 18,
+    borderRadius: 16,
+    gap: 10,
+  },
+  bottomButtonSecondary: {
+    backgroundColor: '#f59e0b',
+  },
+  bottomButtonText: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: '700',
+  },
   errorContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    padding: 32,
+  },
+  errorIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
   },
   errorText: {
-    color: '#ef4444',
-    fontSize: 16,
-    marginBottom: 16,
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 20,
   },
-  backLink: {
-    color: '#3b82f6',
+  errorButton: {
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 28,
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+  errorButtonText: {
+    color: '#fff',
     fontSize: 16,
+    fontWeight: '600',
   },
 });
