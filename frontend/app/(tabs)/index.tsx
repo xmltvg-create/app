@@ -1935,4 +1935,30 @@ const styles = StyleSheet.create({
   collapsedBtnDisabled: {
     opacity: 0.4,
   },
+  // Suburb grouping styles
+  suburbGroup: {
+    marginBottom: 12,
+  },
+  suburbHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    gap: 6,
+  },
+  suburbTitle: {
+    color: '#8b5cf6',
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
+  suburbCount: {
+    color: '#64748b',
+    fontSize: 12,
+    fontWeight: '500',
+    backgroundColor: '#1e293b',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
 });
