@@ -558,6 +558,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#334155',
   },
+  helperText: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 8,
+    marginLeft: 4,
+  },
   priorityContainer: {
     flexDirection: 'row',
     gap: 10,
