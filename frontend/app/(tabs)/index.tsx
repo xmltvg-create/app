@@ -2168,4 +2168,44 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 10,
   },
+  // Drag and drop styles
+  reorderToggle: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  reorderToggleActive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+  },
+  dragListContainer: {
+    flex: 1,
+  },
+  dragHint: {
+    color: '#64748b',
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 8,
+    fontStyle: 'italic',
+  },
+  dragHandle: {
+    width: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 4,
+  },
+  stopItemDragging: {
+    backgroundColor: '#334155',
+    borderColor: '#3b82f6',
+    borderWidth: 1,
+    transform: [{ scale: 1.02 }],
+  },
+  stopSuburb: {
+    color: '#64748b',
+    fontSize: 11,
+    marginTop: 2,
+  },
 });
