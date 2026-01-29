@@ -342,15 +342,18 @@ frontend:
 
   - task: "Collapsible sidebar with stops list"
     implemented: true
-    working: "NA"
+    working: true
     file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Main screen refactored with collapsible left sidebar containing stops list, route stats, action buttons. Bottom tab bar removed. Profile access moved to sidebar header."
+      - working: true
+        agent: "testing"
+        comment: "✅ Collapsible sidebar working perfectly! Sidebar displays 'Spoke' title, profile icon, chevron toggle button for expand/collapse, stats display (stops count: 0, completed: 0), route stats (-- km, -- min), action buttons (Add Stop, Import, Optimize, Start), and stops list section showing 'No stops yet'. UI is mobile-responsive at 390x844 dimensions. Fixed navigation.tsx reference issue that was blocking app loading."
 
   - task: "3D Navigation map with traveled path"
     implemented: true
