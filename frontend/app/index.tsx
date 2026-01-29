@@ -120,11 +120,11 @@ export default function LoginScreen() {
           <Ionicons name="navigate" size={80} color="#3b82f6" />
         </View>
         
-        <Text style={styles.title}>Circuit Route</Text>
-        <Text style={styles.subtitle}>Optimizer</Text>
+        <Text style={styles.title}>Spoke Route</Text>
+        <Text style={styles.subtitle}>Planner</Text>
         
         <Text style={styles.description}>
-          Optimize your delivery routes with AI-powered intelligence.
+          Plan and optimize your delivery routes with AI-powered intelligence.
           Save time, fuel, and money.
         </Text>
 
