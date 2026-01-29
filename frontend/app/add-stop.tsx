@@ -263,40 +263,6 @@ export default function AddStopScreen() {
             />
           </View>
 
-          {/* Priority Selection */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              <Ionicons name="flag" size={14} color="#f59e0b" /> PRIORITY
-            </Text>
-            <View style={styles.priorityContainer}>
-              {(['high', 'medium', 'low'] as const).map((p) => (
-                <Pressable
-                  key={p}
-                  style={[
-                    styles.priorityOption,
-                    priority === p && styles.priorityOptionSelected,
-                    priority === p && p === 'high' && styles.priorityHigh,
-                    priority === p && p === 'medium' && styles.priorityMedium,
-                    priority === p && p === 'low' && styles.priorityLow,
-                  ]}
-                  onPress={() => handlePriorityChange(p)}
-                >
-                  <Ionicons
-                    name={priority === p ? 'flag' : 'flag-outline'}
-                    size={20}
-                    color={priority === p ? '#fff' : p === 'high' ? '#ef4444' : p === 'medium' ? '#3b82f6' : '#6b7280'}
-                  />
-                  <Text style={[
-                    styles.priorityText,
-                    priority === p && styles.priorityTextSelected
-                  ]}>
-                    {p.charAt(0).toUpperCase() + p.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-
           {/* Time Window */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
