@@ -40,7 +40,6 @@ export default function AddStopScreen() {
   const [selectedLocation, setSelectedLocation] = useState<GeocodingResult | null>(null);
   
   const [name, setName] = useState('');
-  const [priority, setPriority] = useState<'high' | 'medium' | 'low'>('medium');
   const [timeStart, setTimeStart] = useState('');
   const [timeEnd, setTimeEnd] = useState('');
   const [notes, setNotes] = useState('');
