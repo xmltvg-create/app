@@ -76,6 +76,7 @@ export default function RouteScreen() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
   const [currentSpeed, setCurrentSpeed] = useState(0);
+  const [isRerouting, setIsRerouting] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   
@@ -374,8 +375,63 @@ export default function RouteScreen() {
     if (!currentLeg?.to_stop) return;
     
     await completeStop(currentLeg.to_stop.id);
-    speakInstruction('Stop marked as delivered');
+    speakInstruction('Delivered! Moving to next stop.');
     
+    moveToNextStop();
+  };
+
+  const handleMarkFailed = () => {
+    speakInstruction('Marked as failed. Moving to next stop.');
+    moveToNextStop();
+  };
+
+  // NEW: Skip Stop function
+  const handleSkipStop = () => {
+    speakInstruction('Skipping this stop.');
+    moveToNextStop();
+  };
+
+  // NEW: Reroute function
+  const handleReroute = async () => {
+    if (!currentLocation) {
+      Alert.alert('Location Error', 'Cannot determine your current location.');
+      return;
+    }
+    
+    setIsRerouting(true);
+    speakInstruction('Recalculating route...');
+    
+    try {
+      // Rebuild route from current location through remaining stops
+      const remainingStops = navigationData?.stops.slice(currentLegIndex) || stops.slice(currentLegIndex);
+      
+      if (remainingStops.length === 0) {
+        Alert.alert('No Stops', 'No remaining stops to route to.');
+        setIsRerouting(false);
+        return;
+      }
+      
+      // Get directions from current location to remaining stops
+      const coordinates = [
+        `${currentLocation.longitude},${currentLocation.latitude}`,
+        ...remainingStops.map(stop => `${stop.longitude},${stop.latitude}`)
+      ].join(';');
+      
+      const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
+      if (response.ok) {
+        const data = await response.json();
+        setLiveRoute(data);
+        speakInstruction('Route updated. Continue to your next stop.');
+      }
+    } catch (error) {
+      console.error('Reroute error:', error);
+      Alert.alert('Reroute Failed', 'Could not recalculate route.');
+    } finally {
+      setIsRerouting(false);
+    }
+  };
+
+  const moveToNextStop = async () => {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
       setCurrentLegIndex(currentLegIndex + 1);
       await fetchNavigationData();
@@ -383,19 +439,12 @@ export default function RouteScreen() {
       setTimeout(() => {
         const nextLeg = navigationData?.legs[currentLegIndex + 1];
         if (nextLeg?.to_stop) {
-          speakInstruction(`Next stop: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
+          speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
         }
-      }, 1500);
+      }, 1000);
     } else {
-      speakInstruction('All stops completed. Great job!');
+      speakInstruction('All stops completed! Great job!');
       stopNavigation();
-    }
-  };
-
-  const handleMarkFailed = () => {
-    speakInstruction('Delivery marked as failed. Moving to next stop.');
-    if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
-      setCurrentLegIndex(currentLegIndex + 1);
     }
   };
 
@@ -405,7 +454,7 @@ export default function RouteScreen() {
     Speech.speak(text, {
       language: 'en',
       pitch: 1.0,
-      rate: 0.9,
+      rate: 0.95,
     });
   };
 
@@ -435,14 +484,24 @@ export default function RouteScreen() {
   const getManeuverIcon = (type: string, modifier: string): string => {
     if (modifier?.includes('left')) return 'arrow-back';
     if (modifier?.includes('right')) return 'arrow-forward';
+    if (modifier?.includes('slight left')) return 'arrow-back';
+    if (modifier?.includes('slight right')) return 'arrow-forward';
+    if (modifier?.includes('sharp left')) return 'return-down-back';
+    if (modifier?.includes('sharp right')) return 'return-down-forward';
     if (type === 'arrive') return 'flag';
     if (type === 'depart') return 'navigate';
+    if (type === 'roundabout' || type === 'rotary') return 'sync';
+    if (type === 'merge') return 'git-merge';
+    if (type === 'fork') return 'git-branch';
     return 'arrow-up';
   };
 
   const completedCount = stops.filter(s => s.completed).length;
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
+  const nextStep = liveRoute?.steps?.[1];
+  const totalStops = navigationData?.stops.length || stops.length;
+  const currentStopNumber = currentLegIndex + 1;
 
   const sidebarWidth = sidebarAnim.interpolate({
     inputRange: [0, 1],
@@ -529,7 +588,6 @@ export default function RouteScreen() {
     const routeGeometry = ${routeJson};
     const currentLoc = ${currentLocJson};
     
-    // Current location
     if (currentLoc) {
       const locEl = document.createElement('div');
       locEl.className = 'current-loc';
@@ -542,13 +600,7 @@ export default function RouteScreen() {
       const el = document.createElement('div');
       el.className = 'marker marker-' + m.priority + (m.completed ? ' marker-completed' : '');
       el.textContent = m.label;
-      
-      new mapboxgl.Marker(el)
-        .setLngLat([m.lng, m.lat])
-        .setPopup(new mapboxgl.Popup({ offset: 25 }).setHTML(
-          '<div style="padding:8px"><strong>' + m.name + '</strong></div>'
-        ))
-        .addTo(map);
+      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
     map.on('load', () => {
@@ -557,7 +609,6 @@ export default function RouteScreen() {
           type: 'geojson',
           data: { type: 'Feature', geometry: routeGeometry }
         });
-        
         map.addLayer({
           id: 'route-bg',
           type: 'line',
@@ -565,7 +616,6 @@ export default function RouteScreen() {
           layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#1e40af', 'line-width': 8 }
         });
-        
         map.addLayer({
           id: 'route',
           type: 'line',
@@ -588,7 +638,7 @@ export default function RouteScreen() {
     `;
   };
 
-  // Navigation map (3D driving view)
+  // Circuit-style Navigation map (3D driving view)
   const getNavigationMapHtml = () => {
     if (!mapboxToken || !currentLocation) return '';
     
@@ -631,44 +681,74 @@ export default function RouteScreen() {
     #map { width: 100%; height: 100%; }
     .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
     
-    .current-location {
+    .nav-arrow {
       width: 0;
       height: 0;
-      border-left: 12px solid transparent;
-      border-right: 12px solid transparent;
-      border-bottom: 28px solid #2563eb;
-      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-bottom: 32px solid #2563eb;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.4));
+      position: relative;
+    }
+    .nav-arrow::before {
+      content: '';
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 10px;
+      background: white;
+      border-radius: 50%;
+    }
+    .nav-arrow::after {
+      content: '';
+      position: absolute;
+      bottom: -32px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 28px;
+      height: 28px;
+      background: rgba(37, 99, 235, 0.3);
+      border-radius: 50%;
+      animation: pulse-ring 2s infinite;
+    }
+    
+    @keyframes pulse-ring {
+      0% { transform: translateX(-50%) scale(0.8); opacity: 1; }
+      100% { transform: translateX(-50%) scale(2); opacity: 0; }
     }
     
     .stop-marker {
-      width: 32px;
-      height: 32px;
+      width: 36px;
+      height: 36px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       color: white;
-      font-weight: bold;
-      font-size: 13px;
+      font-weight: 700;
+      font-size: 14px;
       border: 3px solid white;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+      transition: all 0.3s ease;
     }
     .stop-marker.current {
-      width: 40px;
-      height: 40px;
-      font-size: 15px;
+      width: 48px;
+      height: 48px;
+      font-size: 18px;
       border-width: 4px;
-      box-shadow: 0 0 20px rgba(37,99,235,0.5);
-      animation: pulse 2s infinite;
+      box-shadow: 0 0 0 8px rgba(37,99,235,0.25), 0 4px 15px rgba(0,0,0,0.4);
+      animation: marker-pulse 2s infinite;
     }
-    .stop-marker.completed { background: #10b981 !important; opacity: 0.7; }
-    .stop-marker.high { background: #ef4444; }
+    .stop-marker.completed { background: #059669 !important; }
+    .stop-marker.high { background: #dc2626; }
     .stop-marker.medium { background: #2563eb; }
     .stop-marker.low { background: #6b7280; }
     
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.1); }
+    @keyframes marker-pulse {
+      0%, 100% { box-shadow: 0 0 0 8px rgba(37,99,235,0.25), 0 4px 15px rgba(0,0,0,0.4); }
+      50% { box-shadow: 0 0 0 16px rgba(37,99,235,0.15), 0 4px 15px rgba(0,0,0,0.4); }
     }
   </style>
 </head>
@@ -684,15 +764,15 @@ export default function RouteScreen() {
     
     const map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/navigation-day-v1',
+      style: 'mapbox://styles/mapbox/navigation-night-v1',
       center: [currentLoc.longitude, currentLoc.latitude],
       zoom: 17,
-      pitch: 60,
+      pitch: 65,
       bearing: ${bearing}
     });
     
     const navEl = document.createElement('div');
-    navEl.className = 'current-location';
+    navEl.className = 'nav-arrow';
     new mapboxgl.Marker(navEl)
       .setLngLat([currentLoc.longitude, currentLoc.latitude])
       .addTo(map);
@@ -715,7 +795,7 @@ export default function RouteScreen() {
           type: 'line',
           source: 'full-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#94a3b8', 'line-width': 6, 'line-opacity': 0.4 }
+          paint: { 'line-color': '#475569', 'line-width': 5, 'line-opacity': 0.5 }
         });
       }
       
@@ -725,18 +805,25 @@ export default function RouteScreen() {
           data: { type: 'Feature', geometry: liveRoute }
         });
         map.addLayer({
+          id: 'live-route-glow',
+          type: 'line',
+          source: 'live-route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#3b82f6', 'line-width': 14, 'line-opacity': 0.3 }
+        });
+        map.addLayer({
           id: 'live-route-border',
           type: 'line',
           source: 'live-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#1e40af', 'line-width': 10 }
+          paint: { 'line-color': '#1e40af', 'line-width': 8 }
         });
         map.addLayer({
           id: 'live-route-line',
           type: 'line',
           source: 'live-route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#3b82f6', 'line-width': 6 }
+          paint: { 'line-color': '#60a5fa', 'line-width': 5 }
         });
       }
     });
@@ -763,70 +850,142 @@ export default function RouteScreen() {
         )}
       </View>
 
-      {/* Navigation Top Bar (when navigating) */}
-      {viewMode === 'navigating' && currentStep && (
-        <View style={[styles.navTopBar, { paddingTop: insets.top + 8 }]}>
-          <View style={styles.navInstruction}>
-            <View style={styles.navIconContainer}>
-              <Ionicons 
-                name={getManeuverIcon(currentStep.type, currentStep.modifier) as any} 
-                size={32} 
-                color="#fff" 
-              />
-            </View>
-            <View style={styles.navTextContainer}>
-              <Text style={styles.navDistance}>
-                {currentStep.distance ? formatDistance(currentStep.distance) : ''}
-              </Text>
-              <Text style={styles.navInstructionText} numberOfLines={2}>
-                {currentStep.instruction || 'Follow the route'}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.navStats}>
-            <View style={styles.navStatItem}>
-              <Text style={styles.navStatValue}>{currentSpeed}</Text>
-              <Text style={styles.navStatLabel}>km/h</Text>
-            </View>
-            <View style={styles.navStatItem}>
-              <Text style={styles.navStatValue}>{getETA()}</Text>
-              <Text style={styles.navStatLabel}>ETA</Text>
-            </View>
-          </View>
-        </View>
-      )}
-
-      {/* Navigation Bottom Actions (when navigating) */}
+      {/* Circuit-Style Navigation UI */}
       {viewMode === 'navigating' && (
-        <View style={[styles.navBottomBar, { paddingBottom: insets.bottom + 8 }]}>
-          {currentLeg?.to_stop && (
-            <View style={styles.navStopInfo}>
-              <Text style={styles.navStopName} numberOfLines={1}>
-                {currentLeg.to_stop.name || currentLeg.to_stop.address}
-              </Text>
-              <Text style={styles.navStopDistance}>
-                {liveRoute ? formatDistance(liveRoute.distance) : '--'} • {liveRoute ? formatDuration(liveRoute.duration) : '--'}
+        <>
+          {/* Top Instruction Bar */}
+          <View style={[styles.circuitTopBar, { paddingTop: insets.top }]}>
+            {/* Main Turn Instruction */}
+            <View style={styles.circuitInstruction}>
+              <View style={styles.circuitManeuverBox}>
+                <Ionicons 
+                  name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
+                  size={36} 
+                  color="#fff" 
+                />
+                {currentStep?.distance && (
+                  <Text style={styles.circuitManeuverDistance}>
+                    {formatDistance(currentStep.distance)}
+                  </Text>
+                )}
+              </View>
+              <View style={styles.circuitInstructionText}>
+                <Text style={styles.circuitMainInstruction} numberOfLines={2}>
+                  {currentStep?.instruction || 'Continue on route'}
+                </Text>
+                {currentStep?.name && (
+                  <Text style={styles.circuitStreetName} numberOfLines={1}>
+                    {currentStep.name}
+                  </Text>
+                )}
+              </View>
+            </View>
+            
+            {/* Next Turn Preview */}
+            {nextStep && (
+              <View style={styles.circuitNextTurn}>
+                <Text style={styles.circuitNextLabel}>Then</Text>
+                <Ionicons 
+                  name={getManeuverIcon(nextStep.type, nextStep.modifier) as any} 
+                  size={18} 
+                  color="#94a3b8" 
+                />
+                <Text style={styles.circuitNextDistance}>
+                  {formatDistance(nextStep.distance)}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Speed & Stats Bar */}
+          <View style={styles.circuitStatsBar}>
+            <View style={styles.circuitSpeedBox}>
+              <Text style={styles.circuitSpeedValue}>{currentSpeed}</Text>
+              <Text style={styles.circuitSpeedUnit}>km/h</Text>
+            </View>
+            <View style={styles.circuitStatsDivider} />
+            <View style={styles.circuitETABox}>
+              <Text style={styles.circuitETALabel}>ETA</Text>
+              <Text style={styles.circuitETAValue}>{getETA()}</Text>
+            </View>
+            <View style={styles.circuitStatsDivider} />
+            <View style={styles.circuitDistanceBox}>
+              <Text style={styles.circuitDistanceLabel}>Distance</Text>
+              <Text style={styles.circuitDistanceValue}>
+                {liveRoute ? formatDistance(liveRoute.distance) : '--'}
               </Text>
             </View>
-          )}
-          <View style={styles.navActions}>
-            <TouchableOpacity style={styles.navActionFailed} onPress={handleMarkFailed}>
-              <Ionicons name="close" size={24} color="#ef4444" />
-              <Text style={styles.navActionFailedText}>Failed</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navActionDelivered} onPress={handleMarkDelivered}>
-              <Ionicons name="checkmark" size={28} color="#fff" />
-              <Text style={styles.navActionDeliveredText}>Delivered</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navActionVoice} onPress={() => setVoiceEnabled(!voiceEnabled)}>
-              <Ionicons name={voiceEnabled ? "volume-high" : "volume-mute"} size={24} color={voiceEnabled ? "#3b82f6" : "#64748b"} />
-            </TouchableOpacity>
           </View>
-          <TouchableOpacity style={styles.navExitButton} onPress={stopNavigation}>
-            <Ionicons name="close-circle" size={20} color="#ef4444" />
-            <Text style={styles.navExitText}>Exit Navigation</Text>
-          </TouchableOpacity>
-        </View>
+
+          {/* Bottom Stop Card */}
+          <View style={[styles.circuitBottomCard, { paddingBottom: insets.bottom + 8 }]}>
+            {/* Stop Info Header */}
+            <View style={styles.circuitStopHeader}>
+              <View style={styles.circuitStopBadge}>
+                <Text style={styles.circuitStopBadgeText}>{currentStopNumber}/{totalStops}</Text>
+              </View>
+              <View style={styles.circuitStopInfo}>
+                <Text style={styles.circuitStopName} numberOfLines={1}>
+                  {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address || 'Next Stop'}
+                </Text>
+                <Text style={styles.circuitStopAddress} numberOfLines={1}>
+                  {currentLeg?.to_stop?.address || ''}
+                </Text>
+              </View>
+              <TouchableOpacity 
+                style={styles.circuitVoiceBtn}
+                onPress={() => setVoiceEnabled(!voiceEnabled)}
+              >
+                <Ionicons 
+                  name={voiceEnabled ? "volume-high" : "volume-mute"} 
+                  size={22} 
+                  color={voiceEnabled ? "#3b82f6" : "#64748b"} 
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Action Buttons Row */}
+            <View style={styles.circuitActions}>
+              <TouchableOpacity style={styles.circuitActionSkip} onPress={handleSkipStop}>
+                <Ionicons name="play-skip-forward" size={20} color="#f59e0b" />
+                <Text style={styles.circuitActionSkipText}>Skip</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity style={styles.circuitActionFailed} onPress={handleMarkFailed}>
+                <Ionicons name="close" size={22} color="#ef4444" />
+                <Text style={styles.circuitActionFailedText}>Failed</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity style={styles.circuitActionDelivered} onPress={handleMarkDelivered}>
+                <Ionicons name="checkmark" size={26} color="#fff" />
+                <Text style={styles.circuitActionDeliveredText}>Delivered</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Bottom Controls */}
+            <View style={styles.circuitBottomControls}>
+              <TouchableOpacity 
+                style={[styles.circuitRerouteBtn, isRerouting && styles.circuitRerouteBtnActive]} 
+                onPress={handleReroute}
+                disabled={isRerouting}
+              >
+                {isRerouting ? (
+                  <ActivityIndicator size="small" color="#3b82f6" />
+                ) : (
+                  <Ionicons name="refresh" size={18} color="#3b82f6" />
+                )}
+                <Text style={styles.circuitRerouteText}>
+                  {isRerouting ? 'Rerouting...' : 'Reroute'}
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity style={styles.circuitExitBtn} onPress={stopNavigation}>
+                <Ionicons name="close-circle" size={18} color="#ef4444" />
+                <Text style={styles.circuitExitText}>Exit</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </>
       )}
 
       {/* Collapsible Left Sidebar */}
@@ -844,7 +1003,7 @@ export default function RouteScreen() {
         <View style={styles.sidebarHeader}>
           <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
             {sidebarExpanded && (
-              <Text style={styles.sidebarTitle}>Route Planner</Text>
+              <Text style={styles.sidebarTitle}>Spoke</Text>
             )}
           </Animated.View>
           <View style={styles.headerButtons}>
@@ -948,15 +1107,15 @@ export default function RouteScreen() {
                   disabled={stops.length < 2}
                 >
                   <Ionicons name="navigate" size={20} color="#fff" />
-                  <Text style={styles.actionBtnPrimaryText}>Start Navigation</Text>
+                  <Text style={styles.actionBtnPrimaryText}>Start</Text>
                 </TouchableOpacity>
               </View>
 
               {/* Stops List */}
               <View style={styles.stopsSection}>
                 <View style={styles.stopsSectionHeader}>
-                  <Text style={styles.stopsSectionTitle}>Waypoints</Text>
-                  <Text style={styles.stopsCount}>{stops.length} stops</Text>
+                  <Text style={styles.stopsSectionTitle}>Stops</Text>
+                  <Text style={styles.stopsCount}>{stops.length}</Text>
                 </View>
                 
                 <ScrollView 
@@ -974,8 +1133,7 @@ export default function RouteScreen() {
                   {stops.length === 0 ? (
                     <View style={styles.emptyState}>
                       <Ionicons name="location-outline" size={32} color="#475569" />
-                      <Text style={styles.emptyStateText}>No stops added yet</Text>
-                      <Text style={styles.emptyStateSubtext}>Add stops to plan your route</Text>
+                      <Text style={styles.emptyStateText}>No stops yet</Text>
                     </View>
                   ) : (
                     stops.map((stop, index) => (
@@ -1008,19 +1166,11 @@ export default function RouteScreen() {
                           >
                             {stop.name || stop.address.split(',')[0]}
                           </Text>
-                          <Text style={styles.stopAddress} numberOfLines={1}>
-                            {stop.address}
-                          </Text>
                         </View>
 
-                        <View style={styles.stopActions}>
-                          {stop.priority === 'high' && !stop.completed && (
-                            <View style={styles.priorityFlag}>
-                              <Ionicons name="flag" size={12} color="#ef4444" />
-                            </View>
-                          )}
-                          <Ionicons name="chevron-forward" size={16} color="#475569" />
-                        </View>
+                        {stop.priority === 'high' && !stop.completed && (
+                          <Ionicons name="flag" size={12} color="#ef4444" />
+                        )}
                       </Pressable>
                     ))
                   )}
@@ -1033,22 +1183,10 @@ export default function RouteScreen() {
         {/* Collapsed Quick Actions */}
         {!sidebarExpanded && (
           <View style={styles.collapsedActions}>
-            <TouchableOpacity
-              style={styles.collapsedBtn}
-              onPress={() => router.push('/profile')}
-            >
-              <Ionicons name="person-circle-outline" size={22} color="#64748b" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.collapsedBtn}
-              onPress={() => router.push('/add-stop')}
-            >
+            <TouchableOpacity style={styles.collapsedBtn} onPress={() => router.push('/add-stop')}>
               <Ionicons name="add" size={22} color="#3b82f6" />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.collapsedBtn}
-              onPress={() => router.push('/import')}
-            >
+            <TouchableOpacity style={styles.collapsedBtn} onPress={() => router.push('/import')}>
               <Ionicons name="cloud-upload-outline" size={22} color="#8b5cf6" />
             </TouchableOpacity>
             <TouchableOpacity
@@ -1067,23 +1205,13 @@ export default function RouteScreen() {
                 <Ionicons name="navigate" size={22} color="#fff" />
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
-                style={styles.collapsedBtnStop}
-                onPress={stopNavigation}
-              >
+              <TouchableOpacity style={styles.collapsedBtnStop} onPress={stopNavigation}>
                 <Ionicons name="stop" size={22} color="#fff" />
               </TouchableOpacity>
             )}
           </View>
         )}
       </Animated.View>
-
-      {/* Floating refresh indicator */}
-      {refreshing && (
-        <View style={[styles.refreshIndicator, { top: insets.top + 60 }]}>
-          <ActivityIndicator size="small" color="#3b82f6" />
-        </View>
-      )}
     </View>
   );
 }
@@ -1116,142 +1244,269 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   
-  // Navigation top bar
-  navTopBar: {
+  // Circuit-style Navigation UI
+  circuitTopBar: {
     position: 'absolute',
     top: 0,
     left: COLLAPSED_WIDTH,
     right: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    backgroundColor: '#0f172a',
     zIndex: 20,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+    overflow: 'hidden',
   },
-  navInstruction: {
+  circuitInstruction: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  navIconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 12,
-    backgroundColor: '#3b82f6',
+  circuitManeuverBox: {
+    width: 72,
+    height: 72,
+    borderRadius: 16,
+    backgroundColor: '#2563eb',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 14,
   },
-  navTextContainer: {
+  circuitManeuverDistance: {
+    color: '#93c5fd',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  circuitInstructionText: {
     flex: 1,
   },
-  navDistance: {
-    color: '#3b82f6',
+  circuitMainInstruction: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 24,
+  },
+  circuitStreetName: {
+    color: '#94a3b8',
+    fontSize: 14,
+    marginTop: 4,
+  },
+  circuitNextTurn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  circuitNextLabel: {
+    color: '#64748b',
+    fontSize: 13,
+  },
+  circuitNextDistance: {
+    color: '#94a3b8',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  
+  // Stats Bar
+  circuitStatsBar: {
+    position: 'absolute',
+    top: 170,
+    left: COLLAPSED_WIDTH + 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    zIndex: 15,
+  },
+  circuitSpeedBox: {
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  circuitSpeedValue: {
+    color: '#f8fafc',
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  circuitSpeedUnit: {
+    color: '#64748b',
+    fontSize: 11,
+  },
+  circuitStatsDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: '#334155',
+    marginHorizontal: 12,
+  },
+  circuitETABox: {
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  circuitETALabel: {
+    color: '#64748b',
+    fontSize: 11,
+  },
+  circuitETAValue: {
+    color: '#10b981',
     fontSize: 16,
     fontWeight: '700',
   },
-  navInstructionText: {
-    color: '#f8fafc',
-    fontSize: 15,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  navStats: {
-    flexDirection: 'row',
-    marginTop: 12,
-    gap: 24,
-  },
-  navStatItem: {
+  circuitDistanceBox: {
     alignItems: 'center',
+    paddingHorizontal: 8,
   },
-  navStatValue: {
-    color: '#f8fafc',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  navStatLabel: {
+  circuitDistanceLabel: {
     color: '#64748b',
     fontSize: 11,
-    marginTop: 2,
+  },
+  circuitDistanceValue: {
+    color: '#f8fafc',
+    fontSize: 16,
+    fontWeight: '600',
   },
   
-  // Navigation bottom bar
-  navBottomBar: {
+  // Bottom Stop Card
+  circuitBottomCard: {
     position: 'absolute',
     bottom: 0,
     left: COLLAPSED_WIDTH,
     right: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: '#0f172a',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 16,
     paddingHorizontal: 16,
-    paddingTop: 12,
     zIndex: 20,
   },
-  navStopInfo: {
-    marginBottom: 12,
+  circuitStopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
   },
-  navStopName: {
+  circuitStopBadge: {
+    backgroundColor: '#2563eb',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginRight: 12,
+  },
+  circuitStopBadgeText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  circuitStopInfo: {
+    flex: 1,
+  },
+  circuitStopName: {
     color: '#f8fafc',
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '600',
   },
-  navStopDistance: {
+  circuitStopAddress: {
     color: '#64748b',
     fontSize: 13,
     marginTop: 2,
   },
-  navActions: {
-    flexDirection: 'row',
+  circuitVoiceBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 12,
   },
-  navActionFailed: {
+  
+  // Action Buttons
+  circuitActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  circuitActionSkip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-    paddingVertical: 12,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(245, 158, 11, 0.3)',
+    gap: 6,
+  },
+  circuitActionSkipText: {
+    color: '#f59e0b',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  circuitActionFailed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1.5,
     borderColor: 'rgba(239, 68, 68, 0.3)',
     gap: 6,
   },
-  navActionFailedText: {
+  circuitActionFailedText: {
     color: '#ef4444',
     fontSize: 14,
     fontWeight: '600',
   },
-  navActionDelivered: {
+  circuitActionDelivered: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#10b981',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
+    paddingVertical: 16,
+    borderRadius: 14,
     gap: 8,
   },
-  navActionDeliveredText: {
+  circuitActionDeliveredText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '700',
   },
-  navActionVoice: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#1e293b',
+  
+  // Bottom Controls
+  circuitBottomControls: {
+    flexDirection: 'row',
     justifyContent: 'center',
-    alignItems: 'center',
+    gap: 24,
+    paddingTop: 8,
   },
-  navExitButton: {
+  circuitRerouteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
     gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  navExitText: {
+  circuitRerouteBtnActive: {
+    opacity: 0.6,
+  },
+  circuitRerouteText: {
+    color: '#3b82f6',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  circuitExitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  circuitExitText: {
     color: '#ef4444',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '500',
   },
   
@@ -1272,8 +1527,9 @@ const styles = StyleSheet.create({
   },
   sidebarTitle: {
     color: '#f8fafc',
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.5,
   },
   toggleButton: {
     width: 32,
@@ -1403,8 +1659,9 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   stopsCount: {
-    color: '#475569',
+    color: '#3b82f6',
     fontSize: 12,
+    fontWeight: '600',
   },
   stopsList: {
     flex: 1,
@@ -1419,11 +1676,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
     marginTop: 12,
-  },
-  emptyStateSubtext: {
-    color: '#475569',
-    fontSize: 12,
-    marginTop: 4,
   },
   stopItem: {
     flexDirection: 'row',
@@ -1442,9 +1694,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#334155',
   },
   stopIndex: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: '#3b82f6',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1475,19 +1727,6 @@ const styles = StyleSheet.create({
   stopNameCompleted: {
     color: '#64748b',
     textDecorationLine: 'line-through',
-  },
-  stopAddress: {
-    color: '#64748b',
-    fontSize: 11,
-    marginTop: 2,
-  },
-  stopActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  priorityFlag: {
-    padding: 4,
   },
   collapsedActions: {
     flex: 1,
@@ -1521,13 +1760,5 @@ const styles = StyleSheet.create({
   },
   collapsedBtnDisabled: {
     opacity: 0.4,
-  },
-  refreshIndicator: {
-    position: 'absolute',
-    right: 16,
-    backgroundColor: '#1e293b',
-    borderRadius: 20,
-    padding: 10,
-    zIndex: 20,
   },
 });
