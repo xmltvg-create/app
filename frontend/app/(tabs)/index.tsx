@@ -307,17 +307,28 @@ export default function RouteScreen() {
               <Text style={styles.sidebarTitle}>Route Planner</Text>
             )}
           </Animated.View>
-          <TouchableOpacity 
-            style={styles.toggleButton} 
-            onPress={toggleSidebar}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons 
-              name={sidebarExpanded ? "chevron-back" : "chevron-forward"} 
-              size={20} 
-              color="#94a3b8" 
-            />
-          </TouchableOpacity>
+          <View style={styles.headerButtons}>
+            {sidebarExpanded && (
+              <TouchableOpacity 
+                style={styles.profileButton} 
+                onPress={() => router.push('/profile')}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="person-circle" size={24} color="#64748b" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity 
+              style={styles.toggleButton} 
+              onPress={toggleSidebar}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons 
+                name={sidebarExpanded ? "chevron-back" : "chevron-forward"} 
+                size={20} 
+                color="#94a3b8" 
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Stats Summary - Always visible */}
