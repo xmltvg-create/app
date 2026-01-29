@@ -1435,33 +1435,61 @@ export default function RouteScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* Stops List - Grouped by Suburb */}
+              {/* Stops List - Draggable */}
               <View style={styles.stopsSection}>
                 <View style={styles.stopsSectionHeader}>
                   <Text style={styles.stopsSectionTitle}>Stops</Text>
                   <Text style={styles.stopsCount}>{stops.length}</Text>
+                  <TouchableOpacity 
+                    style={[styles.reorderToggle, isDragMode && styles.reorderToggleActive]}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setIsDragMode(!isDragMode);
+                    }}
+                  >
+                    <Ionicons 
+                      name={isDragMode ? "checkmark" : "reorder-three"} 
+                      size={18} 
+                      color={isDragMode ? "#10b981" : "#64748b"} 
+                    />
+                  </TouchableOpacity>
                 </View>
                 
-                <ScrollView 
-                  style={styles.stopsList}
-                  showsVerticalScrollIndicator={false}
-                  refreshControl={
-                    <RefreshControl
-                      refreshing={refreshing}
-                      onRefresh={onRefresh}
-                      tintColor="#3b82f6"
-                      colors={['#3b82f6']}
-                    />
-                  }
-                >
-                  {stops.length === 0 ? (
-                    <View style={styles.emptyState}>
-                      <Ionicons name="location-outline" size={32} color="#475569" />
-                      <Text style={styles.emptyStateText}>No stops yet</Text>
-                    </View>
-                  ) : (
-                    // Group stops by suburb
-                    Object.entries(
+                {stops.length === 0 ? (
+                  <View style={styles.emptyState}>
+                    <Ionicons name="location-outline" size={32} color="#475569" />
+                    <Text style={styles.emptyStateText}>No stops yet</Text>
+                  </View>
+                ) : isDragMode ? (
+                  // Drag mode - flat list for reordering
+                  <View style={styles.dragListContainer}>
+                    <Text style={styles.dragHint}>Hold and drag to reorder</Text>
+                    <GestureHandlerRootView style={{ flex: 1 }}>
+                      <DraggableFlatList
+                        data={stops}
+                        onDragEnd={handleDragEnd}
+                        keyExtractor={(item) => item.id}
+                        renderItem={renderDraggableStop}
+                        containerStyle={styles.stopsList}
+                        onDragBegin={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)}
+                      />
+                    </GestureHandlerRootView>
+                  </View>
+                ) : (
+                  // Normal mode - grouped by suburb
+                  <ScrollView 
+                    style={styles.stopsList}
+                    showsVerticalScrollIndicator={false}
+                    refreshControl={
+                      <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={onRefresh}
+                        tintColor="#3b82f6"
+                        colors={['#3b82f6']}
+                      />
+                    }
+                  >
+                    {Object.entries(
                       stops.reduce((groups: { [key: string]: typeof stops }, stop, index) => {
                         const suburb = stop.suburb || 'Other';
                         if (!groups[suburb]) groups[suburb] = [];
@@ -1507,9 +1535,9 @@ export default function RouteScreen() {
                           </Pressable>
                         ))}
                       </View>
-                    ))
-                  )}
-                </ScrollView>
+                    ))}
+                  </ScrollView>
+                )}
               </View>
             </>
           )}
