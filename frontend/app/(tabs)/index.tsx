@@ -1276,8 +1276,6 @@ export default function RouteScreen() {
                         <View style={[
                           styles.stopIndex,
                           stop.completed && styles.stopIndexCompleted,
-                          stop.priority === 'high' && !stop.completed && styles.stopIndexHigh,
-                          stop.priority === 'low' && styles.stopIndexLow,
                         ]}>
                           {stop.completed ? (
                             <Ionicons name="checkmark" size={14} color="#fff" />
@@ -1294,10 +1292,6 @@ export default function RouteScreen() {
                             {stop.name || stop.address.split(',')[0]}
                           </Text>
                         </View>
-
-                        {stop.priority === 'high' && !stop.completed && (
-                          <Ionicons name="flag" size={12} color="#ef4444" />
-                        )}
                       </Pressable>
                     ))
                   )}
