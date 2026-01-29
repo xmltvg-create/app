@@ -657,6 +657,77 @@ export default function RouteScreen() {
     });
   };
 
+  // Extract phone number from notes or any field
+  const extractPhoneNumber = (stop: Stop | null | undefined): string | null => {
+    if (!stop) return null;
+    
+    // Try to find phone number in notes
+    const notes = stop.notes || '';
+    // Match common phone number patterns
+    const phoneRegex = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}/;
+    const match = notes.match(phoneRegex);
+    if (match) return match[0].replace(/[-.\s()]/g, '');
+    
+    return null;
+  };
+
+  // Handle calling customer
+  const handleCallCustomer = async () => {
+    const currentStop = currentLeg?.to_stop;
+    const phoneNumber = extractPhoneNumber(currentStop);
+    
+    if (!phoneNumber) {
+      Alert.alert(
+        'No Phone Number',
+        'No phone number found for this stop. You can add phone numbers in the stop notes.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+    
+    try {
+      const phoneUrl = Platform.OS === 'ios' 
+        ? `tel:${phoneNumber}` 
+        : `tel:${phoneNumber}`;
+      
+      const canOpen = await Linking.canOpenURL(phoneUrl);
+      if (canOpen) {
+        await Linking.openURL(phoneUrl);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      } else {
+        Alert.alert('Error', 'Unable to make phone calls on this device');
+      }
+    } catch (error) {
+      console.error('Call error:', error);
+      Alert.alert('Error', 'Failed to initiate call');
+    }
+  };
+
+  // Handle sharing ETA with customer
+  const handleShareETA = async () => {
+    const currentStop = currentLeg?.to_stop;
+    const eta = getETA();
+    const stopName = currentStop?.name || currentStop?.address || 'your location';
+    const distance = liveRoute ? formatDistance(liveRoute.distance) : '';
+    
+    const message = `Hi! I'm on my way to ${stopName}. My estimated arrival time is ${eta}${distance ? ` (${distance} away)` : ''}. See you soon!`;
+    
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const result = await Share.share({
+        message,
+        title: 'Share ETA',
+      });
+      
+      if (result.action === Share.sharedAction) {
+        // Successfully shared
+      }
+    } catch (error) {
+      console.error('Share error:', error);
+      Alert.alert('Error', 'Failed to share ETA');
+    }
+  };
+
   // Handle drag and drop reorder
   const handleDragEnd = async ({ data }: { data: Stop[] }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
