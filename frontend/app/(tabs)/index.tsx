@@ -1211,7 +1211,7 @@ export default function RouteScreen() {
 </body>
 </html>
     `;
-  };
+  }, [mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData, stops, liveRoute, routeGeometry, traveledPath, currentStep]);
 
   return (
     <View style={styles.container}>
@@ -1219,7 +1219,7 @@ export default function RouteScreen() {
       <View style={styles.mapContainer}>
         {mapboxToken ? (
           <MapViewComponent 
-            html={viewMode === 'navigating' ? getNavigationMapHtml() : getPlanningMapHtml()} 
+            html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
             style={styles.map} 
           />
         ) : (
