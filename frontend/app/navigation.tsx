@@ -157,7 +157,11 @@ export default function NavigationScreen() {
   const stopLiveTracking = () => {
     setIsNavigating(false);
     if (locationSubscription.current) {
-      locationSubscription.current.remove();
+      try {
+        locationSubscription.current.remove();
+      } catch (e) {
+        console.log('Location subscription cleanup:', e);
+      }
       locationSubscription.current = null;
     }
     Speech.stop();
