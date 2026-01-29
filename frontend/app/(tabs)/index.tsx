@@ -1000,7 +1000,13 @@ export default function RouteScreen() {
 
   // Circuit-style Navigation map (3D driving view) - memoized
   const navigationMapHtml = useMemo(() => {
-    if (!mapboxToken || !currentLocation) return '';
+    if (!mapboxToken) return '';
+    
+    // Store initial location in ref (only used for initial map center)
+    if (currentLocation && !initialLocationRef.current) {
+      initialLocationRef.current = currentLocation;
+    }
+    const initLoc = initialLocationRef.current || currentLocation || { latitude: -26.78, longitude: 153.12, heading: 0 };
     
     const destination = currentLeg?.to_stop;
     const allStopsMarkers = navigationData?.stops.map((stop, index) => ({
@@ -1022,11 +1028,9 @@ export default function RouteScreen() {
     }));
     
     const markersJson = JSON.stringify(allStopsMarkers);
-    const currentLocJson = JSON.stringify(currentLocation);
-    const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
+    const currentLocJson = JSON.stringify(initLoc);
     const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
-    const traveledPathJson = JSON.stringify(traveledPath);
-    const bearing = currentLocation.heading || 0;
+    const bearing = initLoc.heading || 0;
     
     return `
 <!DOCTYPE html>
