@@ -243,7 +243,7 @@ export default function RouteScreen() {
             onPress={() => router.push('/add-stop')}
           >
             <Ionicons name="add" size={24} color="#fff" />
-            <Text style={styles.addButtonText}>Add Stop</Text>
+            <Text style={styles.addButtonText}>Add</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -260,8 +260,20 @@ export default function RouteScreen() {
               <Ionicons name="sparkles" size={24} color="#fff" />
             )}
             <Text style={styles.optimizeButtonText}>
-              {optimizing ? 'Optimizing...' : 'Optimize Route'}
+              {optimizing ? 'Optimizing...' : 'Optimize'}
             </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.navButton,
+              stops.length < 2 && styles.buttonDisabled,
+            ]}
+            onPress={() => router.push('/navigation')}
+            disabled={stops.length < 2}
+          >
+            <Ionicons name="navigate" size={24} color="#fff" />
+            <Text style={styles.navButtonText}>Navigate</Text>
           </TouchableOpacity>
         </View>
 
