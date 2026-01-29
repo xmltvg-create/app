@@ -1233,12 +1233,49 @@ export default function RouteScreen() {
           paint: { 'line-color': '#60a5fa', 'line-width': 6 }
         });
       }
+      
+      // Expose global update functions for JS injection (prevents WebView reload!)
+      window.updateDriverLocation = function(lat, lng, heading) {
+        if (!driverMarker) return;
+        driverMarker.setLngLat([lng, lat]);
+        driverEl.style.transform = 'rotate(' + heading + 'deg)';
+        
+        // Smooth camera follow
+        map.easeTo({
+          center: [lng, lat],
+          bearing: heading,
+          duration: 800,
+          easing: function(t) { return t * (2 - t); }
+        });
+      };
+      
+      window.updateLiveRoute = function(geometry) {
+        if (!geometry || !map.getSource('live-route')) return;
+        map.getSource('live-route').setData({
+          type: 'Feature',
+          geometry: geometry
+        });
+      };
+      
+      window.updateTraveledPath = function(path) {
+        if (!map.getSource('traveled-path')) return;
+        const coords = path.map(function(p) { return [p.lng, p.lat]; });
+        map.getSource('traveled-path').setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: coords }
+        });
+      };
+      
+      // Signal map is ready
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
+      }
     });
   </script>
 </body>
 </html>
     `;
-  }, [mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData, stops, liveRoute, routeGeometry, traveledPath, currentStep]);
+  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry]);
 
   return (
     <View style={styles.container}>
@@ -1246,6 +1283,7 @@ export default function RouteScreen() {
       <View style={styles.mapContainer}>
         {mapboxToken ? (
           <MapViewComponent 
+            ref={mapRef}
             html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
             style={styles.map} 
           />
