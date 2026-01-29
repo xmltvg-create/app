@@ -102,7 +102,7 @@
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
 
-user_problem_statement: "Create a clone of Circuit Route Optimizer with Mapbox maps, Emergent Google Auth, LLM-powered route optimization, time windows, priority stops, and drag-and-drop reorder"
+user_problem_statement: "Create a clone of Circuit Route Optimizer called 'Spoke Route Planner' with Mapbox maps, Emergent Google Auth, LLM-powered route optimization, time windows, priority stops, drag-and-drop reorder, live navigation with polyline from current location, and voice guidance"
 
 backend:
   - task: "Health check endpoint"
@@ -189,6 +189,30 @@ backend:
         agent: "testing"
         comment: "Mapbox directions API working perfectly. Successfully tested with multi-stop coordinates (-73.9855,40.7580;-73.9654,40.7829;-73.9857,40.7484). Returns complete route data: distance (9552.958m), duration (2193.312s), and geometry. Mapbox geocoding also tested successfully with 5 results for 'Times Square New York'."
 
+  - task: "Navigation API with waypoint splitting"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Navigation endpoint supports routes with 25+ stops by splitting into chunks"
+
+  - task: "Stop completion API"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "POST /api/stops/{id}/complete and /uncomplete endpoints implemented"
+
 frontend:
   - task: "Login screen with Google Auth"
     implemented: true
@@ -200,7 +224,7 @@ frontend:
     status_history:
       - working: true
         agent: "main"
-        comment: "Screenshot shows login screen rendering correctly"
+        comment: "Screenshot shows login screen rendering correctly with 'Spoke Route Planner' branding"
 
   - task: "Route map screen"
     implemented: true
@@ -261,6 +285,30 @@ frontend:
       - working: "NA"
         agent: "main"
         comment: "Shows user info and logout"
+
+  - task: "Live navigation with polyline"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/navigation.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Implemented live GPS tracking (1.5s updates), polyline from current location to next stop, and enhanced voice guidance with distance-based announcements"
+
+  - task: "Voice guidance"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/navigation.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Using expo-speech for turn-by-turn voice announcements at 50m, 150m, and 300m thresholds"
 
 metadata:
   created_by: "main_agent"
