@@ -848,7 +848,10 @@ export default function RouteScreen() {
   });
 
   // Planning map
-  const getPlanningMapHtml = () => {
+  // Planning map HTML - memoized to prevent unnecessary re-renders
+  const planningMapHtml = useMemo(() => {
+    if (!mapboxToken) return '';
+    
     const center = stops.length > 0
       ? [stops[0].longitude, stops[0].latitude]
       : currentLocation 
