@@ -1332,6 +1332,25 @@ export default function RouteScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Quick Contact Actions */}
+            <View style={styles.circuitContactActions}>
+              <TouchableOpacity 
+                style={styles.circuitCallBtn}
+                onPress={handleCallCustomer}
+              >
+                <Ionicons name="call" size={18} color="#10b981" />
+                <Text style={styles.circuitCallText}>Call</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
+                style={styles.circuitShareBtn}
+                onPress={handleShareETA}
+              >
+                <Ionicons name="share-outline" size={18} color="#3b82f6" />
+                <Text style={styles.circuitShareText}>Share ETA</Text>
+              </TouchableOpacity>
+            </View>
+
             {/* Action Buttons Row */}
             <View style={styles.circuitActions}>
               <TouchableOpacity style={styles.circuitActionSkip} onPress={handleSkipStop}>
