@@ -62,6 +62,7 @@ class Stop(BaseModel):
     user_id: str
     address: str
     name: Optional[str] = None
+    suburb: Optional[str] = None  # Suburb/area for grouping
     latitude: float
     longitude: float
     priority: str = "medium"  # high, medium, low
