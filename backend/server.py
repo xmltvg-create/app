@@ -978,16 +978,6 @@ async def get_navigation_route(current_user: User = Depends(get_current_user)):
         "total_stops": len(stops),
         "chunks_used": len(chunks)
     }
-            })
-        
-        return {
-            "total_distance": route["distance"],
-            "total_duration": route["duration"],
-            "geometry": route["geometry"],
-            "legs": legs_with_stops,
-            "stops": stops,
-            "waypoints": data.get("waypoints", [])
-        }
 
 @api_router.get("/mapbox-token")
 async def get_mapbox_token():
