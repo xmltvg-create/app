@@ -9,24 +9,11 @@ export default function TabLayout() {
       screenOptions={{
         tabBarActiveTintColor: '#3b82f6',
         tabBarInactiveTintColor: '#64748b',
+        // Hide the bottom tab bar completely
         tabBarStyle: {
-          backgroundColor: '#1e293b',
-          borderTopColor: '#334155',
-          height: Platform.OS === 'ios' ? 88 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 8,
-          paddingTop: 8,
+          display: 'none',
         },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-        },
-        headerStyle: {
-          backgroundColor: '#0f172a',
-        },
-        headerTintColor: '#f8fafc',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
+        headerShown: false, // Hide header as well since sidebar handles navigation
       }}
     >
       <Tabs.Screen
@@ -36,7 +23,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="map" size={size} color={color} />
           ),
-          headerTitle: 'Route Optimizer',
         }}
       />
       <Tabs.Screen
@@ -46,7 +32,8 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="location" size={size} color={color} />
           ),
-          headerTitle: 'Manage Stops',
+          // Keep this screen but hidden from tab bar
+          href: null,
         }}
       />
       <Tabs.Screen
@@ -56,7 +43,8 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person" size={size} color={color} />
           ),
-          headerTitle: 'Profile',
+          // Keep this screen but hidden from tab bar
+          href: null,
         }}
       />
     </Tabs>
