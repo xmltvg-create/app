@@ -213,13 +213,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
   },
   header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     padding: 16,
     paddingBottom: 8,
   },
   headerText: {
     color: '#64748b',
     fontSize: 14,
-    textAlign: 'center',
+  },
+  importHeaderButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  importHeaderText: {
+    color: '#3b82f6',
+    fontSize: 14,
+    fontWeight: '600',
   },
   listContent: {
     padding: 16,
