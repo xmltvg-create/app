@@ -89,59 +89,10 @@ export default function RouteScreen() {
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
-  const mapRef = useRef<NavigationMapRef>(null);
-  const [mapReady, setMapReady] = useState(false);
   
   // Animation values
   const sidebarAnim = useRef(new Animated.Value(1)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
-
-  // Sync map updates when data changes (without re-rendering the WebView)
-  useEffect(() => {
-    if (mapReady && mapRef.current) {
-      // Update markers when stops change
-      const markers = stops.map((stop, index) => ({
-        lng: stop.longitude,
-        lat: stop.latitude,
-        label: (index + 1).toString(),
-        name: stop.name || stop.address,
-        priority: 'medium',
-        completed: stop.completed,
-        isCurrent: viewMode === 'navigating' && index === currentLegIndex,
-      }));
-      mapRef.current.updateMarkers(markers);
-    }
-  }, [stops, mapReady, currentLegIndex, viewMode]);
-
-  useEffect(() => {
-    if (mapReady && mapRef.current && currentLocation) {
-      mapRef.current.updateLocation(currentLocation);
-    }
-  }, [currentLocation, mapReady]);
-
-  useEffect(() => {
-    if (mapReady && mapRef.current && routeGeometry) {
-      mapRef.current.updateRoute(routeGeometry);
-    }
-  }, [routeGeometry, mapReady]);
-
-  useEffect(() => {
-    if (mapReady && mapRef.current && liveRoute?.geometry) {
-      mapRef.current.updateLiveRoute(liveRoute.geometry);
-    }
-  }, [liveRoute, mapReady]);
-
-  useEffect(() => {
-    if (mapReady && mapRef.current && traveledPath.length > 0) {
-      mapRef.current.updateTraveledPath(traveledPath);
-    }
-  }, [traveledPath, mapReady]);
-
-  useEffect(() => {
-    if (mapReady && mapRef.current) {
-      mapRef.current.setNavigationMode(viewMode === 'navigating');
-    }
-  }, [viewMode, mapReady]);
 
   useEffect(() => {
     if (user) {
