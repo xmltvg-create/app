@@ -304,19 +304,22 @@ frontend:
   - task: "Live navigation with polyline"
     implemented: true
     working: true
-    file: "/app/frontend/app/navigation.tsx"
+    file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: true
         agent: "main"
         comment: "Implemented live GPS tracking (1.5s updates), polyline from current location to next stop, and enhanced voice guidance with distance-based announcements"
+      - working: true
+        agent: "main"
+        comment: "Navigation UI integrated into main screen with collapsible sidebar. Added grey traveled path line, 3D map view (75 degree pitch), Skip Stop, Reroute, and Undo buttons."
 
   - task: "Voice guidance"
     implemented: true
     working: true
-    file: "/app/frontend/app/navigation.tsx"
+    file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -324,6 +327,42 @@ frontend:
       - working: true
         agent: "main"
         comment: "Using expo-speech for turn-by-turn voice announcements at 50m, 150m, and 300m thresholds"
+
+  - task: "Navigation UI - Skip, Reroute, Undo"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Added Circuit-style navigation UI with Skip Stop, Reroute, and Undo buttons. Undo feature tracks action history and can uncomplete delivered stops via /api/stops/{id}/uncomplete endpoint."
+
+  - task: "Collapsible sidebar with stops list"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Main screen refactored with collapsible left sidebar containing stops list, route stats, action buttons. Bottom tab bar removed. Profile access moved to sidebar header."
+
+  - task: "3D Navigation map with traveled path"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Navigation mode displays 3D map with 75-degree pitch, terrain, and grey dashed line showing traveled path. Live route shown in blue, full route dimmed."
 
 metadata:
   created_by: "main_agent"
