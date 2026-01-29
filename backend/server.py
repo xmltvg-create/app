@@ -290,10 +290,18 @@ async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_cu
     existing_stops = await db.stops.find({"user_id": current_user.user_id}).to_list(1000)
     max_order = max([s.get("order", 0) for s in existing_stops], default=-1)
     
+    # Determine suburb: use provided suburb, or extract from address, or use reverse geocoding
+    suburb = stop_data.suburb
+    if not suburb:
+        suburb = extract_suburb_from_address(stop_data.address)
+    if not suburb:
+        suburb = await reverse_geocode_suburb(stop_data.latitude, stop_data.longitude)
+    
     stop = Stop(
         user_id=current_user.user_id,
         address=stop_data.address,
         name=stop_data.name,
+        suburb=suburb,
         latitude=stop_data.latitude,
         longitude=stop_data.longitude,
         priority=stop_data.priority,
