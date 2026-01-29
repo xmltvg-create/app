@@ -119,12 +119,12 @@ export default function NavigationScreen() {
     try {
       setIsNavigating(true);
       
-      // Start watching location
+      // Start watching location with 1.5 second updates for responsive tracking
       locationSubscription.current = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.BestForNavigation,
-          timeInterval: 2000,
-          distanceInterval: 10,
+          timeInterval: 1500,  // 1.5 seconds for responsive updates
+          distanceInterval: 5,  // Update every 5 meters of movement
         },
         (location) => {
           const newLocation = {
