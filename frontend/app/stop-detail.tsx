@@ -154,7 +154,7 @@ export default function StopDetailScreen() {
         <View style={[styles.mainCard, stop.completed && styles.mainCardCompleted]}>
           {/* Status Badge */}
           <View style={styles.cardHeader}>
-            <View style={[styles.stopBadge, { backgroundColor: stop.completed ? '#10b981' : getPriorityColor(stop.priority) }]}>
+            <View style={[styles.stopBadge, { backgroundColor: stop.completed ? '#10b981' : '#3b82f6' }]}>
               {stop.completed ? (
                 <Ionicons name="checkmark" size={24} color="#fff" />
               ) : (
@@ -169,12 +169,6 @@ export default function StopDetailScreen() {
                   <Text style={styles.completedBadgeText}>Completed</Text>
                 </View>
               )}
-              <View style={[styles.priorityBadge, { backgroundColor: getPriorityBgColor(stop.priority) }]}>
-                <Ionicons name="flag" size={14} color={getPriorityColor(stop.priority)} />
-                <Text style={[styles.priorityBadgeText, { color: getPriorityColor(stop.priority) }]}>
-                  {stop.priority.toUpperCase()}
-                </Text>
-              </View>
             </View>
           </View>
 
