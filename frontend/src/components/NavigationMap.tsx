@@ -20,7 +20,7 @@ export interface NavigationMapRef {
 export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
   ({ mapboxToken, style, onMapReady }, ref) => {
     const webViewRef = useRef<any>(null);
-    const iframeRef = useRef<HTMLIFrameElement>(null);
+    const iframeRef = useRef<any>(null);
 
     const sendMessage = useCallback((message: any) => {
       const messageStr = JSON.stringify(message);
