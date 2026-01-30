@@ -14,6 +14,7 @@ import {
   Pressable,
   Share,
   Linking,
+  Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
