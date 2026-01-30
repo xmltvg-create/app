@@ -2254,6 +2254,25 @@ const styles = StyleSheet.create({
   actionBtnDisabled: {
     opacity: 0.5,
   },
+  optimizeButtonContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  optimizeMainBtn: {
+    flex: 1,
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  algorithmPickerBtn: {
+    backgroundColor: '#3b82f6',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderTopRightRadius: 10,
+    borderBottomRightRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   stopsSection: {
     flex: 1,
     paddingTop: 12,
