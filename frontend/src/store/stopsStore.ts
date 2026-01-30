@@ -255,4 +255,23 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   clearStops: () => {
     set({ stops: [] });
   },
+
+  deleteAllStops: async () => {
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${BACKEND_URL}/api/stops`, {
+        method: 'DELETE',
+        headers,
+      });
+
+      if (response.ok) {
+        set({ stops: [] });
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Delete all stops error:', error);
+      return false;
+    }
+  },
 }));
