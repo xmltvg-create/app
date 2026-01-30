@@ -1,112 +1,97 @@
 <analysis>
 
-**original_problem_statement**: The user wants to build a clone of the Circuit Route Planner app, rebranded as Spoke Route Planner.
+**original_problem_statement**: The user wants to continue development of their Spoke Route Planner application. The primary goals from the last session were to fix a critical navigation bug and improve map performance.
 
-Recent user requests implemented or in progress in this session:
-- Implement navigation enhancements: Call Customer and Share ETA buttons.
-- Fix map flashing and lagging issues during navigation.
-- Implement 3D map driving mode.
-- Save all geocoded addresses in the database to create a cache.
-- Implement various VRP (Vehicle Routing Problem) and TSP (Traveling Salesman Problem) optimization algorithms (e.g., Nearest Neighbor, 2-Opt, Simulated Annealing).
-- Allow optimization to start from the user's current location.
-- Add a UI for the user to select which optimization algorithm to use.
+During this session, the user also requested a new feature: the ability to clear all current stops to start a new route.
 
 **User's preferred language**: English
 
 **what currently exists?**
-A full-stack Expo/FastAPI application. During this session, the agent successfully implemented several major features. On the frontend, Call Customer and Share ETA buttons were added to the navigation view. A UI was created to allow users to select from various optimization algorithms via a modal. On the backend, a geocoding cache was implemented in MongoDB to reduce redundant API calls. The optimization logic was significantly enhanced to include multiple advanced VRP/TSP algorithms (like 2-Opt, Simulated Annealing, Genetic Algorithm) and to support starting the optimization from the user's current GPS location.
+A full-stack Expo/FastAPI application. In this session, the agent successfully addressed a critical bug where the navigation arrow on the map was static on Android. The fix involved correcting the JavaScript being injected into the WebView to use Mapbox's native marker rotation methods instead of CSS transforms.
 
-The agent has been trying to resolve a complex, multi-symptom bug with the Mapbox map on Android, which started as a flashing issue and evolved into a missing route line and now a non-moving navigation arrow. The current approach involves using  to update the map state dynamically, preventing the entire map from reloading on location changes.
+Following the fix, the user requested performance improvements for the map. The agent explored migrating to a native map library () but, upon discovering it would require a custom development client (EAS Build) and not work with Expo Go, the user opted to optimize the existing WebView-based map instead. The agent has started these optimizations by reducing the location update frequency.
+
+Most recently, the agent began implementing a Clear All Stops feature. It has successfully added the required  endpoint to the backend. The work was paused just as the agent was about to modify the frontend state management to call this new endpoint.
 
 **Last working item**:
-- **Last item agent was working**: Fixing the blue navigation arrow (driver marker) not moving along with the user's location during 3D navigation mode on Android. The agent diagnosed that the JavaScript variable for the marker was not in the correct scope to be updated by the location update function.
+- **Last item agent was working**: Implementing the Clear All Stops feature. The agent added the backend endpoint and was about to write the frontend logic in the Zustand store.
 - **Status**: IN PROGRESS
 - **Agent Testing Done**: N
-- **Which testing method agent to use?**: Manual testing on an Android device (or Expo Go) is required as this is a device-specific visual bug. A screenshot will not be sufficient.
+- **Which testing method agent to use?**: backend testing agent to verify the new  endpoint. After that, manual testing of the new UI button (once created) is needed.
 - **User Testing Done**: N
 
 **All Pending/In progress Issue list**:
-- **Issue 1**: Map navigation on Android is broken: the driver arrow does not move. (P0)
-- **Issue 2**: Unstable Authentication in Test Environment. (P1)
-- **Issue 3**: Mapbox Directions API limit may not be handled for large routes. (P2)
+- **Issue 1**: The Clear All Stops feature is incomplete. (P0)
+- **Issue 2**: The primary map navigation bug (non-moving arrow) has been fixed, but user verification is pending. (P1)
+- **Issue 3**: Unstable Authentication in Test Environment. (P2)
+- **Issue 4**: Mapbox Directions API limit may not be handled for large routes. (P3)
 
 **Issues Detail**:
 - **Issue 1**: 
-    - **Description**: During navigation mode on Android, the map flashes. The agent's attempt to fix this by using  has led to subsequent bugs. The current symptom is that the blue triangle representing the driver's location is rendered but does not move when the device's location is updated.
-    - **Attempted fixes**: 
-        1.  on map HTML: Failed, as  was in the dependency array, still causing re-renders.
-        2. Full component refactor (): Caused native errors and was reverted.
-        3.  for updates: This is the current, correct approach. However, it introduced several bugs:
-            -  error (fixed).
-            - Missing navigation line (partially fixed by re-adding initial data).
-            - Non-moving marker (current problem). The agent's last action was to edit the map's inline JavaScript to declare the  variable in a global scope so the  function could access it. The  function itself still needs to be modified to use this global variable.
+    - **Description**: The user requested a button to clear all stops and start a new route. The backend endpoint  has been created in . The frontend work is pending.
+    - **Attempted fixes**: N/A
     - **Next debug checklist**:
-        1. View .
-        2. Locate the  JavaScript function inside the   block.
-        3. Modify the function to access the now-global  and  variables.
-        4. Use  to update the marker's position and  to update its bearing.
-        5. Ensure the  hook that calls  is correctly passing the location data.
-    - **Why fix this issue and what will be achieved with the fix?**: This is a critical bug that makes the core navigation feature unusable. Fixing it will restore live turn-by-turn navigation functionality.
+        1. Open .
+        2. Create a new async function, , that makes a  request to the  endpoint.
+        3. On success, call the existing  function to clear the local state.
+        4. Open .
+        5. Add a New Route button to the UI.
+        6. Wire the button's  event to call the new  function from the store.
+    - **Why fix this issue and what will be achieved with the fix?**: This is a direct user feature request that improves the usability of the app by allowing users to easily start planning a new route without manually deleting each stop.
     - **Status**: IN PROGRESS
-    - **Is recurring issue?**: Y (The symptoms have changed, but it's all part of the same underlying map problem).
-    - **Should Test frontend/backend/both after fix?**: Frontend (specifically on Android).
+    - **Is recurring issue?**: N
+    - **Should Test frontend/backend/both after fix?**: Both.
     - **Blocked on other issue**: No.
 
 - **Issue 2**:
-    - **Description**: The  and automated testing agents have consistently gotten stuck or had to be manually bypassed on the Google OAuth login screen. This was noted in the initial handover and was not addressed in this session.
-    - **Attempted fixes**: None in this session.
-    - **Next debug checklist**:
-        1.  Inspect Expo Go logs during an auth attempt for any errors.
-        2.  Review the  hook and Zustand  for potential race conditions.
-        3.  Confirm auth-related environment variables are correctly configured.
-    - **Why fix this issue and what will be achieved with the fix?**: A stable auth flow is critical for application usability and for enabling reliable automated testing in the future.
-    - **Status**: NOT STARTED
-    - **Is recurring issue?**: Y
-    - **Should Test frontend/backend/both after fix?**: Frontend
+    - **Description**: The navigation arrow was not moving during navigation mode on Android. The agent fixed this by modifying the injected JavaScript in . The fix changes  to  and ensures all map/marker variables are accessed via the  object.
+    - **Attempted fixes**: The fix has been implemented.
+    - **Next debug checklist**: The user needs to test this on their Android device using Expo Go to confirm the blue arrow now moves and rotates correctly with their location.
+    - **Why fix this issue and what will be achieved with the fix?**: This was a critical bug making the core navigation feature unusable.
+    - **Status**: USER VERIFICATION PENDING
+    - **Is recurring issue?**: Y (The root map issue had evolving symptoms).
+    - **Should Test frontend/backend/both after fix?**: Frontend (Manual on Android).
     - **Blocked on other issue**: No.
 
 - **Issue 3**: 
-    - **Description**: The agent noted that the backend was receiving 422 errors from the Mapbox Directions API for routes with over 100 waypoints, as Mapbox has a limit of 25. The agent mentioned a fix by chunking requests but did not show the implementation. It's possible this fix was not completed.
-    - **Attempted fixes**: Mentioned but not shown.
-    - **Next debug checklist**:
-        1. View .
-        2. Examine the  function.
-        3. Verify if there is logic to split a list of coordinates longer than 25 into multiple chunks and make separate API calls to Mapbox.
-        4. Verify if the results from these chunks are correctly stitched back together into a single route.
-    - **Why fix this issue and what will be achieved with the fix?**: This will prevent errors for users with large routes and make the live navigation feature more robust.
+    - **Description**: The  and automated testing agents have consistently failed on the Google OAuth login screen. This was not addressed in this session.
+    - **Status**: NOT STARTED
+    - **Is recurring issue?**: Y
+    - **Should Test frontend/backend/both after fix?**: Frontend
+
+- **Issue 4**: 
+    - **Description**: The backend may fail on routes with more than 25 stops due to Mapbox API limits. A chunking solution was mentioned in a previous session but its implementation is unverified.
     - **Status**: NOT STARTED
     - **Is recurring issue?**: N
     - **Should Test frontend/backend/both after fix?**: Backend
-    - **Blocked on other issue**: No.
 
 **In progress Task List**:
-There are no other in-progress tasks besides the pending issues listed above.
+- **Task 1**: Complete the Clear All Stops feature (P0)
+    - **Where to resume**: .
+    - **What will be achieved with this?**: A user-facing feature to reset the current route.
+    - **Status**: IN PROGRESS
+    - **Should Test frontend/backend/both after fix?**: Both.
+    - **Blocked on something**: No.
+
+- **Task 2**: Optimize WebView map performance (P1)
+    - **Where to resume**: . The agent already reduced location update frequency. Further optimizations like throttling updates, batching JS injections, and using a lighter map style can be implemented.
+    - **What will be achieved with this?**: A smoother, more responsive map during navigation.
+    - **Status**: IN PROGRESS
+    - **Should Test frontend/backend/both after fix?**: Frontend.
+    - **Blocked on something**: No.
 
 **Upcoming and Future Tasks**
 - **Future Tasks**:
-    - **P1**: Enhance XLS import with validation (e.g., duplicate stop detection). This was mentioned in the initial summary and has not been started.
+    - **P1**: Enhance XLS import with validation (e.g., duplicate stop detection).
 
 **Completed work in this session**
-- **Navigation Enhancements (Call/Share)**:
-  - Implemented  and  functions using .
-  - Added Call and Share ETA buttons to the navigation UI panel.
-  - File Modified: .
-- **Geocode Address Caching**:
-  - Created a  collection in MongoDB.
-  - Updated the backend  function to check the cache before calling the Mapbox API and to save new results to the cache.
-  - File Modified: .
-- **Advanced Route Optimization (VRP/TSP)**:
-  - Implemented multiple optimization algorithms on the backend (Nearest Neighbor, 2-Opt, Or-Opt, Simulated Annealing, Genetic Algorithm, Clarke-Wright Savings).
-  - Modified the  endpoint to accept an algorithm choice and a .
-  - File Modified: .
-- **Algorithm Selection UI**:
-  - Added a state variable  and a modal for algorithm selection.
-  - Updated the Optimize button to a dropdown that opens the selection modal.
-  - Updated  to pass the selected algorithm to the backend.
-  - Files Modified: , .
+- **Map Navigation Bug Fix**: Corrected the injected JavaScript logic in  to make the driver arrow correctly move and rotate during navigation.
+- **Map Performance Investigation**: Researched native map solutions (), identified limitations (requires EAS Build), and confirmed with the user to stick with optimizing the current WebView implementation.
+- **Partial Map Performance Optimization**: Reduced location update frequency by adjusting  and  for  in .
+- **Backend for Clear All Stops**: Added a new  endpoint to  to enable bulk deletion of stops for a user.
 
 **Earlier issues found/mentioned but not fixed**
-   - **Issue 1**: Unstable authentication flow in test environments, carried over from the previous session.
+   - **Issue 1**: Unstable authentication flow in test environments.
      - **Debug checklist**: Check expo logs, review  logic, verify environment variables.
      - **Why to solve this issue and what will be achieved with this?**: A working auth flow is fundamental for the app and for any future automated testing.
      - **Should Test frontend/backend/both after fix**: Frontend
@@ -114,7 +99,7 @@ There are no other in-progress tasks besides the pending issues listed above.
 
 **Known issue recurrence from previous fork**
   - **Issue recurrence in previous fork**: Unstable Authentication in Test Environment.
-  - **Recurrence count**: 2 (at least).
+  - **Recurrence count**: 3+
   - **Status**: NOT STARTED
 
 **Code Architecture**
@@ -123,57 +108,50 @@ There are no other in-progress tasks besides the pending issues listed above.
 **Key Technical Concepts**
 - **Frontend**: React Native, Expo, Zustand, Mapbox GL JS, WebView, .
 - **Backend**: Python, FastAPI, MongoDB.
-- **Performance Optimization**: Using  to prevent re-renders, using  to avoid full WebView reloads, implementing a database cache.
-- **Algorithms**: Vehicle Routing Problem (VRP) and Traveling Salesman Problem (TSP) solutions (Nearest Neighbor, 2-Opt, Simulated Annealing, Genetic Algorithm, etc.).
+- **Performance Optimization**: Reducing location update frequency, investigating native map alternatives, planning for update batching/throttling.
+- **API Development**: Adding a new RESTful endpoint for bulk deletion.
 
 **key DB schema**
   - : 
   - : 
-  - :  (NEW)
+  - : 
 
 **changes in tech stack**
-- No new packages were explicitly added, but the backend implementation of advanced algorithms might require new Python libraries which were not shown being added to .
+- No changes to the tech stack.
 
 **All files of reference**
-- : **Critical**. Contains the UI for most features and the complex, in-progress map logic.
-- : **Critical**. Contains the new geocaching and advanced optimization logic.
-- : Modified to support the JS injection pattern.
-- : Modified to support passing optimization options to the backend.
+- : **Critical**. Contains the map logic that was fixed and partially optimized. The UI for the New Route button will be added here.
+- : **Critical**. Contains the new  endpoint.
+- : **Critical for next step**. Needs to be updated to call the new backend endpoint.
 
 **Areas that need refactoring**:
-- : This file has become extremely large and complex, handling state, UI rendering, and complex business logic for almost the entire application. The map-related logic, in particular, is convoluted due to multiple attempts at a fix. It should be broken down into smaller, manageable components.
-- : This file was created but its usage was reverted. It should be checked if it's now dead code and can be removed.
+- : Remains extremely large and complex. The planned map optimizations (throttling/batching) provide a good opportunity to refactor the  hooks that control map updates into a more robust, custom hook.
 
 **key api endpoints**
-- : **Modified**. Now accepts .
-- : (Implicitly updated) Now uses an internal cache.
+- : **NEW**.  method. Deletes all stops associated with the authenticated user.
 
 **Critical Info for New Agent**
-- **Focus on the Map Bug First**: The highest priority is to fix the non-moving navigation arrow on Android. The current path is to fix the JavaScript inside the  in . Do not attempt another major refactor; complete the current JS injection implementation.
-- **JS Injection is the Way**: The core issue with the map was the entire WebView reloading. The current approach of using a static HTML shell and updating the map via  is correct. You need to finish implementing it.
-- **Backend has Advanced Features**: The backend now supports geocaching and multiple, complex VRP/TSP optimization algorithms. Be aware of this when working on routing features.
-- **Android is the Target**: The user is testing on Android. All map-related fixes must be verified on an Android device or in the Expo Go app. Web previews might be misleading.
+- **Immediate Task**: Your first priority is to complete the Clear All Stops feature. Resume by editing  to add a  function, then add a New Route button in  that calls it.
+- **Verify The Big Fix**: After implementing the new feature, you MUST ask the user to test the map navigation on their Android device. A major bug (non-moving arrow) was fixed in this session, and it's critical to confirm the fix works for the user.
+- **Map Performance**: The user wants a smoother map. The migration to a native map was rejected. The current strategy is to optimize the WebView. The agent has already reduced update frequency. Your next step on this front should be to implement proper throttling or batching of the JavaScript injection calls.
+- **Do Not Re-suggest Native Maps**: The user has already considered and declined migrating to  because it requires a custom build (EAS) and won't work in Expo Go. Focus on optimizing the existing WebView.
 
 **documents created in this job**
-  -  (Status: Potentially orphaned/unused after being reverted)
+- None.
 
 **Last 10 User Messages and any pending HUMAN messages** 
-- : Reported that the driver marker is static. **Status: IN PROGRESS**
-- : Reported that the route polyline was not visible. **Status: IN PROGRESS (led to current issue)**
--  / : General report of map failure. **Status: IN PROGRESS**
-- : Conflicting message, but was followed by reports of the map not working.
-- : Confirmed the request to add a UI for algorithm selection. **Status: COMPLETED**
-- : Requested advanced optimization features. **Status: COMPLETED**
-- : Requested geocode caching. **Status: COMPLETED**
-- : General error report on the mobile app. **Status: IN PROGRESS (part of the map saga)**
-- : General error report. **Status: IN PROGRESS (part of the map saga)**
--  (with video): Provided a video of the map flashing. **Status: IN PROGRESS (led to current issue)**
+- : User requested the Clear All Stops feature. **Status: IN PROGRESS**
+- : User chose option 'd', deciding to stick with the WebView map and optimize it rather than migrating to a native solution. **Status: COMPLETED**
+- : User inquired about alternatives to EAS for custom builds. **Status: ADDRESSED**
+- : User initially chose option 'A', to migrate to the native  library. **Status: SUPERSEDED**
+- : User reported performance issues with the map and asked for solutions. **Status: ADDRESSED**
+- : User prompted the agent to ask for the next task. **Status: ADDRESSED**
 
 **Project Health Check:**
-- **Broken**: The core Navigation Mode is not functional on Android because the driver location marker does not update.
+- **Broken**: The Clear All Stops feature is half-implemented and thus non-functional.
 
 **3rd Party Integrations**
-- **Mapbox**: Used for Maps, Geocoding, Directions, and Reverse Geocoding. Requires a user-provided API key.
+- **Mapbox**: Used for Maps, Geocoding, Directions. Requires a user-provided API key.
 - **Google OAuth**: Used for user authentication.
 - ****: For stop reordering.
 - ****: Used for Call and Share intents.
@@ -182,14 +160,13 @@ There are no other in-progress tasks besides the pending issues listed above.
   - **Testing agent used after significant changes**: NO
   - **Troubleshoot agent used after agent stuck in loop**: NO
   - **Test files created**: None.
-  - **Known regressions**: The map functionality regressed from flashing to non-functional in the process of fixing it.
+  - **Known regressions**: None in this session; a major regression from the previous session (broken navigation) was fixed.
 
 **Credentials to test flow:**
 - User logs in via a Continue with Google button.
 
 **What agent forgot to execute**
-- The agent was in the middle of fixing the non-moving navigation arrow. It edited the map's HTML to declare the marker variable globally but did not yet update the  JavaScript function to use that global variable. This is the immediate next step.
-- The agent did not address the unstable authentication issue that was carried over from the previous session.
-- The agent noted the Mapbox API waypoint limit but it is unclear if the chunking solution was fully implemented on the backend.
+- The agent was in the middle of updating  for the Clear All Stops feature. This is the immediate next step.
+- The agent's plan to optimize the WebView map included throttling and batching, but only a simpler optimization (reducing update frequency) was implemented. A more robust throttling/batching mechanism is still pending.
 
 </analysis>
