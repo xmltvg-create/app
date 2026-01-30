@@ -403,6 +403,7 @@ def main():
         ("Authentication", test_auth_me),
         ("Unauthenticated Access", test_unauthenticated_access),
         ("Stops CRUD Operations", test_stops_crud),
+        ("DELETE /api/stops Endpoint", test_delete_all_stops),
         ("LLM Route Optimization", test_route_optimization),
         ("Mapbox Directions", test_mapbox_directions),
         ("Mapbox Geocoding", test_mapbox_geocoding),
