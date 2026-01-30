@@ -731,15 +731,15 @@ def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
     
     return matrix
 
-def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[float]]) -> List[dict]:
-    """Basic nearest neighbor optimization"""
+def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[float]], start_index: int = 0) -> List[dict]:
+    """Basic nearest neighbor optimization - greedy approach"""
     if len(stops) <= 1:
         return stops
     
     n = len(stops)
     visited = [False] * n
-    route = [0]  # Start from first stop
-    visited[0] = True
+    route = [start_index]
+    visited[start_index] = True
     
     for _ in range(n - 1):
         current = route[-1]
@@ -757,8 +757,261 @@ def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[floa
     
     return [stops[i] for i in route]
 
+def two_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]) -> List[int]:
+    """2-Opt improvement - reverse segments to reduce total distance"""
+    improved = True
+    best = route_indices[:]
+    
+    while improved:
+        improved = False
+        for i in range(1, len(best) - 1):
+            for j in range(i + 1, len(best)):
+                # Calculate current distance
+                if i == 0:
+                    d1 = 0
+                else:
+                    d1 = distance_matrix[best[i-1]][best[i]]
+                d2 = distance_matrix[best[j-1]][best[j]] if j < len(best) else 0
+                
+                # Calculate new distance after reversal
+                d3 = distance_matrix[best[i-1]][best[j-1]] if i > 0 else 0
+                d4 = distance_matrix[best[i]][best[j]] if j < len(best) else 0
+                
+                # If improvement found, reverse the segment
+                if d1 + d2 > d3 + d4:
+                    best[i:j] = reversed(best[i:j])
+                    improved = True
+    
+    return best
+
+def or_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]) -> List[int]:
+    """Or-Opt improvement - relocate segments of 1-3 stops"""
+    best = route_indices[:]
+    improved = True
+    
+    while improved:
+        improved = False
+        for segment_size in [1, 2, 3]:
+            for i in range(len(best) - segment_size):
+                segment = best[i:i + segment_size]
+                remaining = best[:i] + best[i + segment_size:]
+                
+                for j in range(len(remaining) + 1):
+                    new_route = remaining[:j] + segment + remaining[j:]
+                    
+                    if calculate_route_distance(new_route, distance_matrix) < calculate_route_distance(best, distance_matrix):
+                        best = new_route
+                        improved = True
+                        break
+                if improved:
+                    break
+            if improved:
+                break
+    
+    return best
+
+def calculate_route_distance(route: List[int], distance_matrix: List[List[float]]) -> float:
+    """Calculate total distance of a route"""
+    total = 0
+    for i in range(len(route) - 1):
+        total += distance_matrix[route[i]][route[i + 1]]
+    return total
+
+def simulated_annealing_optimize(stops: List[dict], distance_matrix: List[List[float]], 
+                                  start_index: int = 0, iterations: int = 10000) -> List[dict]:
+    """Simulated Annealing optimization - probabilistic meta-heuristic"""
+    import random
+    import math
+    
+    n = len(stops)
+    if n <= 2:
+        return stops
+    
+    # Start with nearest neighbor solution
+    current = list(range(n))
+    if start_index != 0:
+        current.remove(start_index)
+        current = [start_index] + current
+    
+    current_dist = calculate_route_distance(current, distance_matrix)
+    best = current[:]
+    best_dist = current_dist
+    
+    temperature = 100.0
+    cooling_rate = 0.9995
+    
+    for _ in range(iterations):
+        # Generate neighbor by swapping two random positions (keep start fixed)
+        i, j = random.sample(range(1, n), 2)
+        neighbor = current[:]
+        neighbor[i], neighbor[j] = neighbor[j], neighbor[i]
+        
+        neighbor_dist = calculate_route_distance(neighbor, distance_matrix)
+        delta = neighbor_dist - current_dist
+        
+        # Accept better solutions or worse with probability
+        if delta < 0 or random.random() < math.exp(-delta / temperature):
+            current = neighbor
+            current_dist = neighbor_dist
+            
+            if current_dist < best_dist:
+                best = current[:]
+                best_dist = current_dist
+        
+        temperature *= cooling_rate
+    
+    return [stops[i] for i in best]
+
+def genetic_algorithm_optimize(stops: List[dict], distance_matrix: List[List[float]], 
+                               start_index: int = 0, generations: int = 200, 
+                               population_size: int = 50) -> List[dict]:
+    """Genetic Algorithm optimization - evolutionary meta-heuristic"""
+    import random
+    
+    n = len(stops)
+    if n <= 2:
+        return stops
+    
+    def create_individual():
+        """Create a random route keeping start_index first"""
+        route = list(range(n))
+        route.remove(start_index)
+        random.shuffle(route)
+        return [start_index] + route
+    
+    def fitness(individual):
+        """Lower distance = higher fitness"""
+        return 1.0 / (1.0 + calculate_route_distance(individual, distance_matrix))
+    
+    def crossover(parent1, parent2):
+        """Order crossover (OX)"""
+        size = len(parent1)
+        start, end = sorted(random.sample(range(1, size), 2))
+        
+        child = [None] * size
+        child[0] = start_index
+        child[start:end] = parent1[start:end]
+        
+        remaining = [x for x in parent2 if x not in child]
+        idx = 0
+        for i in range(size):
+            if child[i] is None:
+                child[i] = remaining[idx]
+                idx += 1
+        
+        return child
+    
+    def mutate(individual, rate=0.1):
+        """Swap mutation"""
+        if random.random() < rate and len(individual) > 2:
+            i, j = random.sample(range(1, len(individual)), 2)
+            individual[i], individual[j] = individual[j], individual[i]
+        return individual
+    
+    # Initialize population
+    population = [create_individual() for _ in range(population_size)]
+    
+    for _ in range(generations):
+        # Selection (tournament)
+        new_population = []
+        
+        # Elitism - keep best
+        population.sort(key=fitness, reverse=True)
+        new_population.append(population[0][:])
+        
+        while len(new_population) < population_size:
+            # Tournament selection
+            tournament = random.sample(population, 5)
+            parent1 = max(tournament, key=fitness)
+            tournament = random.sample(population, 5)
+            parent2 = max(tournament, key=fitness)
+            
+            child = crossover(parent1, parent2)
+            child = mutate(child)
+            new_population.append(child)
+        
+        population = new_population
+    
+    # Return best individual
+    best = max(population, key=fitness)
+    return [stops[i] for i in best]
+
+def clarke_wright_savings(stops: List[dict], distance_matrix: List[List[float]], 
+                          depot_index: int = 0) -> List[dict]:
+    """Clarke-Wright Savings Algorithm - classic VRP algorithm
+    Treats first stop as depot and builds routes from there"""
+    n = len(stops)
+    if n <= 2:
+        return stops
+    
+    # Calculate savings for each pair of customers
+    savings = []
+    for i in range(n):
+        if i == depot_index:
+            continue
+        for j in range(i + 1, n):
+            if j == depot_index:
+                continue
+            # Saving = distance(depot,i) + distance(depot,j) - distance(i,j)
+            s = distance_matrix[depot_index][i] + distance_matrix[depot_index][j] - distance_matrix[i][j]
+            savings.append((s, i, j))
+    
+    # Sort by savings (descending)
+    savings.sort(reverse=True)
+    
+    # Build routes
+    routes = [[i] for i in range(n) if i != depot_index]
+    customer_route = {i: i - (1 if i > depot_index else 0) for i in range(n) if i != depot_index}
+    
+    for s, i, j in savings:
+        route_i = customer_route.get(i)
+        route_j = customer_route.get(j)
+        
+        if route_i is None or route_j is None or route_i == route_j:
+            continue
+        
+        # Check if i and j are at the ends of their routes
+        ri = routes[route_i]
+        rj = routes[route_j]
+        
+        if (ri[0] == i or ri[-1] == i) and (rj[0] == j or rj[-1] == j):
+            # Merge routes
+            if ri[-1] == i and rj[0] == j:
+                new_route = ri + rj
+            elif ri[0] == i and rj[-1] == j:
+                new_route = rj + ri
+            elif ri[-1] == i and rj[-1] == j:
+                new_route = ri + rj[::-1]
+            else:
+                new_route = ri[::-1] + rj
+            
+            # Update routes
+            routes[route_i] = new_route
+            routes[route_j] = []
+            
+            # Update customer_route mapping
+            for c in new_route:
+                customer_route[c] = route_i
+    
+    # Combine all non-empty routes
+    final_route = [depot_index]
+    for route in routes:
+        if route:
+            final_route.extend(route)
+    
+    return [stops[i] for i in final_route]
+
+class OptimizationRequest(BaseModel):
+    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright
+    current_latitude: Optional[float] = None
+    current_longitude: Optional[float] = None
+    use_current_location: bool = True
+
 @api_router.post("/optimize")
-async def optimize_route(current_user: User = Depends(get_current_user)):
+async def optimize_route(
+    request: OptimizationRequest = OptimizationRequest(),
+    current_user: User = Depends(get_current_user)
+):
     """Optimize route order using LLM intelligence combined with distance calculations"""
     stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
     
