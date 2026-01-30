@@ -64,7 +64,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
