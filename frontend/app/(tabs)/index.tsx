@@ -423,6 +423,40 @@ export default function RouteScreen() {
     }
   };
 
+  // Clear all stops and start new route
+  const handleNewRoute = () => {
+    if (stops.length === 0) {
+      Alert.alert('No Stops', 'There are no stops to clear.');
+      return;
+    }
+
+    Alert.alert(
+      '🗑️ Start New Route?',
+      `This will delete all ${stops.length} stop${stops.length > 1 ? 's' : ''} from your current route. This action cannot be undone.`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: async () => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            const success = await deleteAllStops();
+            if (success) {
+              setRouteGeometry(null);
+              setRouteStats(null);
+              Alert.alert('✅ Route Cleared', 'All stops have been deleted. Ready for a new route!');
+            } else {
+              Alert.alert('Error', 'Failed to clear stops. Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   // Navigation functions
   const startNavigation = async () => {
     if (stops.length < 2) {
