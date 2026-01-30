@@ -1696,6 +1696,15 @@ export default function RouteScreen() {
                   <Ionicons name="navigate" size={20} color="#fff" />
                   <Text style={styles.actionBtnPrimaryText}>Start</Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.actionBtnNewRoute, stops.length === 0 && styles.actionBtnDisabled]}
+                  onPress={handleNewRoute}
+                  disabled={stops.length === 0}
+                >
+                  <Ionicons name="refresh" size={20} color="#ef4444" />
+                  <Text style={styles.actionBtnNewRouteText}>New Route</Text>
+                </TouchableOpacity>
               </View>
 
               {/* Stops List - Draggable */}
