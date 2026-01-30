@@ -1288,17 +1288,17 @@ export default function RouteScreen() {
       };
       
       window.updateLiveRoute = function(geometry) {
-        if (!geometry || !map.getSource('live-route')) return;
-        map.getSource('live-route').setData({
+        if (!geometry || !window.map || !window.map.getSource('live-route')) return;
+        window.map.getSource('live-route').setData({
           type: 'Feature',
           geometry: geometry
         });
       };
       
       window.updateTraveledPath = function(path) {
-        if (!map.getSource('traveled-path')) return;
+        if (!window.map || !window.map.getSource('traveled-path')) return;
         const coords = path.map(function(p) { return [p.lng, p.lat]; });
-        map.getSource('traveled-path').setData({
+        window.map.getSource('traveled-path').setData({
           type: 'Feature',
           geometry: { type: 'LineString', coordinates: coords }
         });
