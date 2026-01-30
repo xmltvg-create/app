@@ -296,7 +296,7 @@ export default function RouteScreen() {
     
     // Pass current location to optimization
     const result = await optimizeRoute({
-      algorithm: 'auto',
+      algorithm: selectedAlgorithm,
       currentLatitude: userLocation?.latitude,
       currentLongitude: userLocation?.longitude,
       useCurrentLocation: !!userLocation,
