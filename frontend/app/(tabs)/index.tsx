@@ -117,7 +117,7 @@ export default function RouteScreen() {
   // Throttled map updates - batch location, route, and path updates together
   // This prevents rapid-fire updates that cause lag
   const throttledMapUpdate = useCallback(() => {
-    if (!mapRef.current || viewMode !== 'navigating') return;
+    if (!mapRef.current || viewMode !== 'navigating' || !isMapReady) return;
     
     const now = Date.now();
     const timeSinceLastUpdate = now - lastMapUpdateRef.current;
@@ -146,7 +146,7 @@ export default function RouteScreen() {
     if (traveledPath.length > 0) {
       mapRef.current.updateTraveledPath(traveledPath);
     }
-  }, [viewMode, currentLocation, liveRoute, traveledPath]);
+  }, [viewMode, currentLocation, liveRoute, traveledPath, isMapReady]);
 
   // Update map via throttled batch updates
   useEffect(() => {
