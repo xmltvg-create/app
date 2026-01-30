@@ -1272,17 +1272,19 @@ export default function RouteScreen() {
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
-        if (!driverMarker) return;
-        driverMarker.setLngLat([lng, lat]);
-        driverEl.style.transform = 'rotate(' + heading + 'deg)';
+        if (!window.driverMarker) return;
+        window.driverMarker.setLngLat([lng, lat]);
+        window.driverMarker.setRotation(heading);
         
         // Smooth camera follow
-        map.easeTo({
-          center: [lng, lat],
-          bearing: heading,
-          duration: 800,
-          easing: function(t) { return t * (2 - t); }
-        });
+        if (window.map) {
+          window.map.easeTo({
+            center: [lng, lat],
+            bearing: heading,
+            duration: 800,
+            easing: function(t) { return t * (2 - t); }
+          });
+        }
       };
       
       window.updateLiveRoute = function(geometry) {
