@@ -1165,32 +1165,29 @@ export default function RouteScreen() {
     });
     
     map.on('load', () => {
-      // Grey traveled path (where you've been)
-      if (traveledPath && traveledPath.length > 1) {
-        const traveledCoords = traveledPath.map(p => [p.lng, p.lat]);
-        map.addSource('traveled-path', {
-          type: 'geojson',
-          data: { 
-            type: 'Feature', 
-            geometry: { 
-              type: 'LineString', 
-              coordinates: traveledCoords 
-            } 
-          }
-        });
-        map.addLayer({
-          id: 'traveled-path-line',
-          type: 'line',
-          source: 'traveled-path',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 
-            'line-color': '#6b7280', 
-            'line-width': 6, 
-            'line-opacity': 0.8,
-            'line-dasharray': [0.5, 1.5]
-          }
-        });
-      }
+      // Grey traveled path (where you've been) - initially empty, updated via JS injection
+      map.addSource('traveled-path', {
+        type: 'geojson',
+        data: { 
+          type: 'Feature', 
+          geometry: { 
+            type: 'LineString', 
+            coordinates: [] 
+          } 
+        }
+      });
+      map.addLayer({
+        id: 'traveled-path-line',
+        type: 'line',
+        source: 'traveled-path',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 
+          'line-color': '#6b7280', 
+          'line-width': 6, 
+          'line-opacity': 0.8,
+          'line-dasharray': [0.5, 1.5]
+        }
+      });
       
       // Full route (dimmed)
       if (fullRoute && fullRoute.coordinates) {
