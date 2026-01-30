@@ -92,6 +92,7 @@ export default function RouteScreen() {
   const [isDragMode, setIsDragMode] = useState(false);
   const [nightMode, setNightMode] = useState(false);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
+  const [isMapReady, setIsMapReady] = useState(false);
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
