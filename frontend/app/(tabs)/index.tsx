@@ -141,12 +141,15 @@ export default function RouteScreen() {
     
     // Batch all updates into single call
     if (currentLocation) {
+      console.log('[MapUpdate] Updating location:', currentLocation.latitude.toFixed(5), currentLocation.longitude.toFixed(5));
       mapRef.current.updateLocation(currentLocation);
     }
     if (liveRoute?.geometry) {
+      console.log('[MapUpdate] Updating live route with', liveRoute.geometry.coordinates?.length || 0, 'coordinates');
       mapRef.current.updateLiveRoute(liveRoute.geometry);
     }
     if (traveledPath.length > 0) {
+      console.log('[MapUpdate] Updating traveled path with', traveledPath.length, 'points');
       mapRef.current.updateTraveledPath(traveledPath);
     }
   }, [viewMode, currentLocation, liveRoute, traveledPath, isMapReady]);
