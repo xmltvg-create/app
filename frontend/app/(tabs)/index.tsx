@@ -2396,6 +2396,23 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     gap: 10,
   },
+  actionBtnNewRoute: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+  },
+  actionBtnNewRouteText: {
+    color: '#ef4444',
+    fontSize: 13,
+    fontWeight: '500',
+  },
   actionBtnPrimaryText: {
     color: '#fff',
     fontSize: 14,
