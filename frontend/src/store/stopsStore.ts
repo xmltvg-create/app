@@ -56,9 +56,19 @@ export interface StopUpdate {
 
 interface OptimizeResult {
   message: string;
+  algorithm: string;
   reasoning: string;
   total_distance_km: number;
+  stop_count: number;
+  started_from_current_location: boolean;
   stops: Stop[];
+}
+
+interface OptimizeOptions {
+  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright';
+  currentLatitude?: number;
+  currentLongitude?: number;
+  useCurrentLocation?: boolean;
 }
 
 interface StopsStore {
@@ -70,7 +80,7 @@ interface StopsStore {
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
   deleteStop: (id: string) => Promise<void>;
   reorderStops: (stopIds: string[]) => Promise<void>;
-  optimizeRoute: () => Promise<OptimizeResult | null>;
+  optimizeRoute: (options?: OptimizeOptions) => Promise<OptimizeResult | null>;
   completeStop: (id: string) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
