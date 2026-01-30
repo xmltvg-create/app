@@ -57,6 +57,18 @@ class TimeWindow(BaseModel):
     start: Optional[str] = None  # "09:00"
     end: Optional[str] = None    # "17:00"
 
+class GeocodeCacheEntry(BaseModel):
+    """Cached geocode result to avoid repeated API calls"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    address_query: str  # Normalized query string
+    original_address: str  # Original address as entered
+    latitude: float
+    longitude: float
+    place_name: str
+    suburb: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    hit_count: int = 1  # Track how often this cache entry is used
+
 class Stop(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     user_id: str
