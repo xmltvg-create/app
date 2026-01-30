@@ -420,6 +420,12 @@ async def delete_stop(stop_id: str, current_user: User = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Stop not found")
     return {"message": "Stop deleted"}
 
+@api_router.delete("/stops")
+async def delete_all_stops(current_user: User = Depends(get_current_user)):
+    """Delete all stops for the current user - used for 'New Route' functionality"""
+    result = await db.stops.delete_many({"user_id": current_user.user_id})
+    return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
+
 @api_router.post("/stops/{stop_id}/complete")
 async def complete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
     """Mark a stop as completed"""
