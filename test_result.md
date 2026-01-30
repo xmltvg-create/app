@@ -315,6 +315,9 @@ frontend:
       - working: true
         agent: "main"
         comment: "Navigation UI integrated into main screen with collapsible sidebar. Added grey traveled path line, 3D map view (75 degree pitch), Skip Stop, Reroute, and Undo buttons."
+      - working: "NA"
+        agent: "main"
+        comment: "Fixed navigation arrow not moving bug. Changed updateDriverLocation JS function to use window.driverMarker and window.map references instead of local variables. Used Mapbox setRotation() instead of CSS transform for marker rotation. User should test on Android to verify fix."
 
   - task: "Voice guidance"
     implemented: true
