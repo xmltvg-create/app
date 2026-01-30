@@ -163,6 +163,11 @@ export default function RouteScreen() {
     };
   }, [currentLocation, liveRoute, traveledPath, viewMode, throttledMapUpdate]);
 
+  // Reset map ready state when viewMode changes (map HTML is regenerated)
+  useEffect(() => {
+    setIsMapReady(false);
+  }, [viewMode]);
+
   useEffect(() => {
     if (user) {
       fetchStops();
