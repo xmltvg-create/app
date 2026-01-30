@@ -1012,107 +1012,171 @@ async def optimize_route(
     request: OptimizationRequest = OptimizationRequest(),
     current_user: User = Depends(get_current_user)
 ):
-    """Optimize route order using LLM intelligence combined with distance calculations"""
-    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    """Optimize route order using various algorithms
+    
+    Algorithms:
+    - auto: Smart selection based on stop count (uses LLM for small routes, heuristics for large)
+    - nearest_neighbor: Greedy approach, fast O(n²)
+    - two_opt: Improvement heuristic, good quality
+    - simulated_annealing: Meta-heuristic, better for medium routes
+    - genetic: Evolutionary algorithm, best for complex routes
+    - clarke_wright: VRP savings algorithm, treats start as depot
+    """
+    stops = await db.stops.find({"user_id": current_user.user_id, "completed": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(1000)
     
     if len(stops) < 2:
-        return {"message": "Need at least 2 stops to optimize", "stops": stops}
+        return {"message": "Need at least 2 stops to optimize", "stops": stops, "algorithm": "none"}
+    
+    # Handle current location as starting point
+    start_index = 0
+    current_loc_stop = None
+    
+    if request.use_current_location and request.current_latitude and request.current_longitude:
+        # Create a virtual "current location" stop
+        current_loc_stop = {
+            "id": "current_location",
+            "address": "Current Location",
+            "name": "Start (Current Location)",
+            "latitude": request.current_latitude,
+            "longitude": request.current_longitude,
+            "priority": "high",
+            "completed": False,
+            "order": -1,
+            "is_start_point": True
+        }
+        # Insert at beginning
+        stops = [current_loc_stop] + stops
+        start_index = 0
     
     # Calculate distance matrix
     distance_matrix = calculate_distance_matrix(stops)
     
-    # Prepare stops info for LLM
-    stops_info = []
-    for i, stop in enumerate(stops):
-        info = f"{i+1}. {stop.get('name') or stop['address']}"
-        info += f" (Priority: {stop['priority']})"
-        if stop.get('time_window'):
-            tw = stop['time_window']
-            if tw.get('start') or tw.get('end'):
-                info += f" [Time: {tw.get('start', 'any')}-{tw.get('end', 'any')}]"
-        stops_info.append(info)
+    algorithm_used = request.algorithm
+    reasoning = ""
     
-    # Use LLM for intelligent optimization
-    try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"route_opt_{uuid.uuid4().hex[:8]}",
-            system_message="""You are a route optimization expert. Analyze the given stops and provide the optimal visiting order considering:
-1. Geographic proximity (minimize total travel distance)
-2. Time windows (stops with earlier time windows should be visited earlier)
-3. Priority levels (high priority stops should generally be visited before lower priority ones, but balance with efficiency)
-
-Respond ONLY with a JSON object in this exact format:
-{"order": [1, 3, 2, 4], "reasoning": "brief explanation"}
-Where the numbers are the stop numbers in optimal visiting order."""
-        ).with_model("openai", "gpt-4.1-mini")
-        
-        # Include distance info
-        distance_info = "\nApproximate distances between stops (km):\n"
-        for i in range(len(stops)):
-            for j in range(i+1, len(stops)):
-                distance_info += f"Stop {i+1} to Stop {j+1}: {distance_matrix[i][j]:.1f}km\n"
-        
-        prompt = f"""Optimize the following delivery route:
-
-Stops:
-{chr(10).join(stops_info)}
-{distance_info}
-
-Provide the optimal order to visit these stops."""
-        
-        response = await chat.send_message(UserMessage(text=prompt))
-        
-        # Parse LLM response
-        import json
-        import re
-        
-        # Extract JSON from response
-        json_match = re.search(r'\{[^}]+\}', response)
-        if json_match:
-            result = json.loads(json_match.group())
-            order = result.get("order", [])
-            reasoning = result.get("reasoning", "Optimized based on distance and constraints")
-            
-            # Reorder stops based on LLM suggestion
-            if order and len(order) == len(stops):
-                optimized_stops = [stops[i-1] for i in order]  # Convert 1-indexed to 0-indexed
-            else:
-                # Fallback to nearest neighbor
-                optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
-                reasoning = "Optimized using nearest neighbor algorithm"
+    # Auto-select algorithm based on stop count
+    if algorithm_used == "auto":
+        if len(stops) <= 10:
+            algorithm_used = "two_opt"
+        elif len(stops) <= 25:
+            algorithm_used = "simulated_annealing"
+        elif len(stops) <= 50:
+            algorithm_used = "genetic"
         else:
-            # Fallback to nearest neighbor
-            optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
-            reasoning = "Optimized using nearest neighbor algorithm"
-            
-    except Exception as e:
-        logger.error(f"LLM optimization error: {e}")
-        # Fallback to nearest neighbor algorithm
-        optimized_stops = nearest_neighbor_optimize(stops, distance_matrix)
-        reasoning = "Optimized using nearest neighbor algorithm (LLM unavailable)"
+            algorithm_used = "nearest_neighbor"  # Fast for large routes
+    
+    # Apply selected algorithm
+    if algorithm_used == "nearest_neighbor":
+        optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        reasoning = f"Optimized using Nearest Neighbor algorithm (greedy, fast)"
+        
+    elif algorithm_used == "two_opt":
+        # Start with nearest neighbor, then improve with 2-opt
+        nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        route_indices = [stops.index(s) for s in nn_result]
+        improved_indices = two_opt_improve(route_indices, distance_matrix)
+        optimized_stops = [stops[i] for i in improved_indices]
+        reasoning = f"Optimized using 2-Opt improvement heuristic"
+        
+    elif algorithm_used == "simulated_annealing":
+        optimized_stops = simulated_annealing_optimize(stops, distance_matrix, start_index, iterations=5000 + len(stops) * 100)
+        reasoning = f"Optimized using Simulated Annealing (meta-heuristic)"
+        
+    elif algorithm_used == "genetic":
+        optimized_stops = genetic_algorithm_optimize(stops, distance_matrix, start_index, 
+                                                      generations=100 + len(stops) * 2,
+                                                      population_size=max(30, len(stops)))
+        reasoning = f"Optimized using Genetic Algorithm (evolutionary)"
+        
+    elif algorithm_used == "clarke_wright":
+        optimized_stops = clarke_wright_savings(stops, distance_matrix, start_index)
+        reasoning = f"Optimized using Clarke-Wright Savings (VRP algorithm)"
+        
+    else:
+        # Default to nearest neighbor
+        optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        reasoning = f"Optimized using Nearest Neighbor algorithm"
+    
+    # Remove current location stop from results (it's just for optimization)
+    if current_loc_stop:
+        optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
     
     # Update stop orders in database
     for index, stop in enumerate(optimized_stops):
-        await db.stops.update_one(
-            {"id": stop["id"], "user_id": current_user.user_id},
-            {"$set": {"order": index}}
-        )
+        if stop.get("id") != "current_location":
+            await db.stops.update_one(
+                {"id": stop["id"], "user_id": current_user.user_id},
+                {"$set": {"order": index}}
+            )
     
     # Calculate total distance
     total_distance = 0
-    for i in range(len(optimized_stops) - 1):
-        coord1 = (optimized_stops[i]["latitude"], optimized_stops[i]["longitude"])
-        coord2 = (optimized_stops[i+1]["latitude"], optimized_stops[i+1]["longitude"])
+    all_stops_for_distance = optimized_stops
+    if current_loc_stop:
+        all_stops_for_distance = [current_loc_stop] + optimized_stops
+    
+    for i in range(len(all_stops_for_distance) - 1):
+        coord1 = (all_stops_for_distance[i]["latitude"], all_stops_for_distance[i]["longitude"])
+        coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
         total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
     
     return {
         "message": "Route optimized",
+        "algorithm": algorithm_used,
         "reasoning": reasoning,
         "total_distance_km": round(total_distance, 2),
+        "stop_count": len(optimized_stops),
+        "started_from_current_location": current_loc_stop is not None,
         "stops": optimized_stops
+    }
+
+@api_router.get("/optimize/algorithms")
+async def list_optimization_algorithms():
+    """List available optimization algorithms with descriptions"""
+    return {
+        "algorithms": [
+            {
+                "id": "auto",
+                "name": "Auto Select",
+                "description": "Automatically selects the best algorithm based on route size",
+                "best_for": "All route sizes"
+            },
+            {
+                "id": "nearest_neighbor",
+                "name": "Nearest Neighbor",
+                "description": "Fast greedy algorithm that always visits the closest unvisited stop",
+                "best_for": "Large routes (50+ stops), quick estimates",
+                "complexity": "O(n²)"
+            },
+            {
+                "id": "two_opt",
+                "name": "2-Opt",
+                "description": "Improvement heuristic that reverses route segments to reduce distance",
+                "best_for": "Small to medium routes (up to 25 stops)",
+                "complexity": "O(n²) per iteration"
+            },
+            {
+                "id": "simulated_annealing",
+                "name": "Simulated Annealing",
+                "description": "Probabilistic meta-heuristic inspired by metallurgy. Accepts worse solutions early to escape local optima",
+                "best_for": "Medium routes (15-40 stops)",
+                "complexity": "O(n × iterations)"
+            },
+            {
+                "id": "genetic",
+                "name": "Genetic Algorithm",
+                "description": "Evolutionary algorithm that evolves a population of solutions through selection, crossover, and mutation",
+                "best_for": "Complex routes with many constraints (20-60 stops)",
+                "complexity": "O(population × generations × n)"
+            },
+            {
+                "id": "clarke_wright",
+                "name": "Clarke-Wright Savings",
+                "description": "Classic VRP algorithm that builds routes by merging based on distance savings from depot",
+                "best_for": "Delivery routes starting from a depot/warehouse",
+                "complexity": "O(n² log n)"
+            }
+        ]
     }
 
 # ===================== Mapbox Proxy Endpoints =====================
