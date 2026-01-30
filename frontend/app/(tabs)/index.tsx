@@ -113,26 +113,54 @@ export default function RouteScreen() {
   const sidebarAnim = useRef(new Animated.Value(1)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Update map via JS injection when location changes (no WebView reload!)
-  useEffect(() => {
-    if (viewMode === 'navigating' && currentLocation && mapRef.current) {
+  // Throttled map updates - batch location, route, and path updates together
+  // This prevents rapid-fire updates that cause lag
+  const throttledMapUpdate = useCallback(() => {
+    if (!mapRef.current || viewMode !== 'navigating') return;
+    
+    const now = Date.now();
+    const timeSinceLastUpdate = now - lastMapUpdateRef.current;
+    
+    // Minimum 150ms between updates for smooth performance
+    if (timeSinceLastUpdate < 150) {
+      // Schedule update for later if one isn't already pending
+      if (!pendingUpdateRef.current) {
+        pendingUpdateRef.current = setTimeout(() => {
+          pendingUpdateRef.current = null;
+          throttledMapUpdate();
+        }, 150 - timeSinceLastUpdate);
+      }
+      return;
+    }
+    
+    lastMapUpdateRef.current = now;
+    
+    // Batch all updates into single call
+    if (currentLocation) {
       mapRef.current.updateLocation(currentLocation);
     }
-  }, [currentLocation, viewMode]);
-
-  // Update live route via JS injection
-  useEffect(() => {
-    if (viewMode === 'navigating' && liveRoute?.geometry && mapRef.current) {
+    if (liveRoute?.geometry) {
       mapRef.current.updateLiveRoute(liveRoute.geometry);
     }
-  }, [liveRoute, viewMode]);
-
-  // Update traveled path via JS injection  
-  useEffect(() => {
-    if (viewMode === 'navigating' && traveledPath.length > 0 && mapRef.current) {
+    if (traveledPath.length > 0) {
       mapRef.current.updateTraveledPath(traveledPath);
     }
-  }, [traveledPath, viewMode]);
+  }, [viewMode, currentLocation, liveRoute, traveledPath]);
+
+  // Update map via throttled batch updates
+  useEffect(() => {
+    if (viewMode === 'navigating') {
+      throttledMapUpdate();
+    }
+    
+    // Cleanup pending updates on unmount
+    return () => {
+      if (pendingUpdateRef.current) {
+        clearTimeout(pendingUpdateRef.current);
+        pendingUpdateRef.current = null;
+      }
+    };
+  }, [currentLocation, liveRoute, traveledPath, viewMode, throttledMapUpdate]);
 
   useEffect(() => {
     if (user) {
