@@ -400,6 +400,18 @@ frontend:
         agent: "main"
         comment: "Added Call Customer and Share ETA buttons during navigation. Call extracts phone number from stop notes using regex pattern matching. Share ETA uses native Share API to send customized ETA message. Both buttons appear in navigation bottom card below stop info."
 
+  - task: "Clear All Stops / New Route Feature"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Added 'New Route' button to sidebar with confirmation dialog. Calls DELETE /api/stops to clear all stops. Button is disabled when no stops exist. Shows confirmation alert with stop count before deletion. Provides haptic feedback and success/error alerts."
+
 metadata:
   created_by: "main_agent"
   version: "1.0"
