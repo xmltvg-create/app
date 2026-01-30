@@ -213,6 +213,18 @@ backend:
         agent: "main"
         comment: "POST /api/stops/{id}/complete and /uncomplete endpoints implemented"
 
+  - task: "Delete all stops API"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "DELETE /api/stops endpoint tested and working. Successfully creates 3 test stops, verifies via GET, calls DELETE to clear all, and confirms empty array returned. Returns accurate deletion count."
+
 frontend:
   - task: "Login screen with Google Auth"
     implemented: true
