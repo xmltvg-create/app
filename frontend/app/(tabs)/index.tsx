@@ -1061,6 +1061,8 @@ export default function RouteScreen() {
     const markersJson = JSON.stringify(allStopsMarkers);
     const currentLocJson = JSON.stringify(initLoc);
     const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
+    const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
+    const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = initLoc.heading || 0;
     
     return `
