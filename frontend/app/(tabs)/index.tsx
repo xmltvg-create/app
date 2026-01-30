@@ -280,8 +280,24 @@ export default function RouteScreen() {
       }
     }
     
-    const result = await optimizeRoute();
+    // Pass current location to optimization
+    const result = await optimizeRoute({
+      algorithm: 'auto',
+      currentLatitude: userLocation?.latitude,
+      currentLongitude: userLocation?.longitude,
+      useCurrentLocation: !!userLocation,
+    });
+    
     if (result) {
+      // Show optimization result
+      Alert.alert(
+        '🚀 Route Optimized',
+        `Algorithm: ${result.algorithm}\n` +
+        `Total distance: ${result.total_distance_km} km\n` +
+        `${result.reasoning}`,
+        [{ text: 'OK' }]
+      );
+      
       // Check if there's a nearby stop that's not first in the optimized route
       if (userLocation && stops.length > 0) {
         const NEARBY_THRESHOLD = 500; // 500 meters
