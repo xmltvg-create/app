@@ -463,10 +463,32 @@ async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(ge
 # ===================== XLS Import Endpoints =====================
 
 async def geocode_address_async(address: str) -> Optional[Dict[str, float]]:
-    """Geocode a single address using Mapbox API"""
+    """Geocode a single address using Mapbox API with database caching"""
     if not MAPBOX_TOKEN:
         return None
     
+    # Normalize address for consistent cache lookup
+    normalized_address = address.strip().lower()
+    
+    # Check cache first
+    try:
+        cached = await db.geocode_cache.find_one({"address_query": normalized_address})
+        if cached:
+            # Update hit count
+            await db.geocode_cache.update_one(
+                {"_id": cached["_id"]},
+                {"$inc": {"hit_count": 1}}
+            )
+            logger.info(f"Geocode cache HIT for: {address[:50]}...")
+            return {
+                "latitude": cached["latitude"],
+                "longitude": cached["longitude"],
+                "place_name": cached["place_name"]
+            }
+    except Exception as e:
+        logger.error(f"Cache lookup error: {e}")
+    
+    # Cache miss - call Mapbox API
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
@@ -483,11 +505,30 @@ async def geocode_address_async(address: str) -> Optional[Dict[str, float]]:
                 data = response.json()
                 if data.get("features") and len(data["features"]) > 0:
                     feature = data["features"][0]
-                    return {
+                    result = {
                         "latitude": feature["center"][1],
                         "longitude": feature["center"][0],
                         "place_name": feature["place_name"]
                     }
+                    
+                    # Save to cache
+                    try:
+                        cache_entry = {
+                            "id": str(uuid.uuid4()),
+                            "address_query": normalized_address,
+                            "original_address": address,
+                            "latitude": result["latitude"],
+                            "longitude": result["longitude"],
+                            "place_name": result["place_name"],
+                            "created_at": datetime.now(timezone.utc),
+                            "hit_count": 1
+                        }
+                        await db.geocode_cache.insert_one(cache_entry)
+                        logger.info(f"Geocode cached: {address[:50]}...")
+                    except Exception as e:
+                        logger.error(f"Cache save error: {e}")
+                    
+                    return result
     except Exception as e:
         logger.error(f"Geocoding error for '{address}': {e}")
     
