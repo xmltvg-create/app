@@ -1765,6 +1765,74 @@ export default function RouteScreen() {
           </View>
         )}
       </Animated.View>
+
+      {/* Algorithm Picker Modal */}
+      <Modal
+        visible={showAlgorithmPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAlgorithmPicker(false)}
+      >
+        <TouchableOpacity 
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowAlgorithmPicker(false)}
+        >
+          <View style={styles.algorithmModal}>
+            <View style={styles.algorithmModalHeader}>
+              <Text style={styles.algorithmModalTitle}>Select Algorithm</Text>
+              <TouchableOpacity onPress={() => setShowAlgorithmPicker(false)}>
+                <Ionicons name="close" size={24} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+            
+            <Text style={styles.algorithmModalSubtitle}>
+              Choose optimization strategy for your route
+            </Text>
+            
+            <ScrollView style={styles.algorithmList}>
+              {algorithms.map((algo) => (
+                <TouchableOpacity
+                  key={algo.id}
+                  style={[
+                    styles.algorithmOption,
+                    selectedAlgorithm === algo.id && styles.algorithmOptionSelected
+                  ]}
+                  onPress={() => {
+                    setSelectedAlgorithm(algo.id as any);
+                    setShowAlgorithmPicker(false);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                >
+                  <View style={styles.algorithmOptionContent}>
+                    <Text style={[
+                      styles.algorithmOptionName,
+                      selectedAlgorithm === algo.id && styles.algorithmOptionNameSelected
+                    ]}>
+                      {algo.name}
+                    </Text>
+                    <Text style={styles.algorithmOptionDesc}>{algo.desc}</Text>
+                  </View>
+                  {selectedAlgorithm === algo.id && (
+                    <Ionicons name="checkmark-circle" size={24} color="#3b82f6" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            
+            <TouchableOpacity
+              style={styles.algorithmApplyBtn}
+              onPress={() => {
+                setShowAlgorithmPicker(false);
+                handleOptimize();
+              }}
+            >
+              <Ionicons name="sparkles" size={20} color="#fff" />
+              <Text style={styles.algorithmApplyText}>Optimize with {algorithms.find(a => a.id === selectedAlgorithm)?.name.split(' ').slice(1).join(' ')}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
