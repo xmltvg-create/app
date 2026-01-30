@@ -1390,7 +1390,11 @@ export default function RouteScreen() {
           <MapViewComponent 
             ref={mapRef}
             html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
-            style={styles.map} 
+            style={styles.map}
+            onMapReady={() => {
+              console.log('Map ready for updates');
+              setIsMapReady(true);
+            }}
           />
         ) : (
           <View style={styles.mapPlaceholder}>
