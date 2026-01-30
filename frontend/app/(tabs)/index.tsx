@@ -2529,4 +2529,106 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
+  
+  // Optimize Button Container
+  optimizeButtonContainer: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  optimizeMainBtn: {
+    flex: 1,
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255,255,255,0.2)',
+  },
+  algorithmPickerBtn: {
+    backgroundColor: '#3b82f6',
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  
+  // Algorithm Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  algorithmModal: {
+    backgroundColor: '#1e293b',
+    borderRadius: 20,
+    padding: 20,
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
+  },
+  algorithmModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  algorithmModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#f1f5f9',
+  },
+  algorithmModalSubtitle: {
+    fontSize: 14,
+    color: '#94a3b8',
+    marginBottom: 16,
+  },
+  algorithmList: {
+    maxHeight: 350,
+  },
+  algorithmOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  algorithmOptionSelected: {
+    borderColor: '#3b82f6',
+    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+  },
+  algorithmOptionContent: {
+    flex: 1,
+  },
+  algorithmOptionName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#e2e8f0',
+    marginBottom: 4,
+  },
+  algorithmOptionNameSelected: {
+    color: '#3b82f6',
+  },
+  algorithmOptionDesc: {
+    fontSize: 13,
+    color: '#94a3b8',
+  },
+  algorithmApplyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#3b82f6',
+    borderRadius: 12,
+    paddingVertical: 14,
+    marginTop: 16,
+    gap: 8,
+  },
+  algorithmApplyText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+  },
 });
