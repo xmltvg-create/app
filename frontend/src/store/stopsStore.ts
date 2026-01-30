@@ -84,6 +84,7 @@ interface StopsStore {
   completeStop: (id: string) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
+  deleteAllStops: () => Promise<boolean>;
 }
 
 const getAuthHeaders = async (): Promise<HeadersInit> => {
