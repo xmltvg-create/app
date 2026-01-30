@@ -220,6 +220,107 @@ def test_stops_crud():
         log_test("Stops CRUD operations", "FAIL", f"Exception: {str(e)}")
         return False
 
+def test_delete_all_stops():
+    """Test DELETE /api/stops endpoint that clears all stops for a user"""
+    headers = {"Authorization": f"Bearer {TEST_SESSION_TOKEN}", "Content-Type": "application/json"}
+    
+    try:
+        # Step 1: Create 3 test stops
+        test_stops = [
+            {
+                "address": "Downtown Office, Brisbane QLD",
+                "name": "Downtown Office",
+                "latitude": -27.4698,
+                "longitude": 153.0251,
+                "priority": "high",
+                "notes": "Main office location"
+            },
+            {
+                "address": "Warehouse District, Brisbane QLD", 
+                "name": "Warehouse",
+                "latitude": -27.4710,
+                "longitude": 153.0234,
+                "priority": "medium",
+                "notes": "Storage facility"
+            },
+            {
+                "address": "Customer Site, Brisbane QLD",
+                "name": "Customer Site",
+                "latitude": -27.4685,
+                "longitude": 153.0267,
+                "priority": "low",
+                "notes": "Client meeting location"
+            }
+        ]
+        
+        created_stops = []
+        for i, stop_data in enumerate(test_stops):
+            response = requests.post(f"{BACKEND_URL}/stops", 
+                                   headers=headers, 
+                                   json=stop_data, 
+                                   timeout=10)
+            
+            if response.status_code == 200:
+                stop = response.json()
+                created_stops.append(stop)
+                log_test(f"Create test stop {i+1}", "PASS", f"Created: {stop['name']}")
+            else:
+                log_test(f"Create test stop {i+1}", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+                return False
+        
+        if len(created_stops) != 3:
+            log_test("Create test stops", "FAIL", f"Expected 3 stops, created {len(created_stops)}")
+            return False
+        
+        # Step 2: Verify stops exist via GET /api/stops
+        response = requests.get(f"{BACKEND_URL}/stops", headers=headers, timeout=10)
+        
+        if response.status_code == 200:
+            stops_before = response.json()
+            if len(stops_before) >= 3:
+                log_test("Verify stops exist before deletion", "PASS", f"Found {len(stops_before)} stops")
+            else:
+                log_test("Verify stops exist before deletion", "FAIL", f"Expected at least 3 stops, found {len(stops_before)}")
+                return False
+        else:
+            log_test("Verify stops exist before deletion", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+            return False
+        
+        # Step 3: Call DELETE /api/stops to delete all stops
+        response = requests.delete(f"{BACKEND_URL}/stops", headers=headers, timeout=10)
+        
+        if response.status_code == 200:
+            delete_result = response.json()
+            deleted_count = delete_result.get("deleted_count", 0)
+            
+            if deleted_count >= 3:
+                log_test("DELETE /api/stops endpoint", "PASS", f"Deleted {deleted_count} stops")
+            else:
+                log_test("DELETE /api/stops endpoint", "FAIL", f"Expected to delete at least 3 stops, deleted {deleted_count}")
+                return False
+        else:
+            log_test("DELETE /api/stops endpoint", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+            return False
+        
+        # Step 4: Verify all stops are deleted via GET /api/stops (should return empty array)
+        response = requests.get(f"{BACKEND_URL}/stops", headers=headers, timeout=10)
+        
+        if response.status_code == 200:
+            stops_after = response.json()
+            if len(stops_after) == 0:
+                log_test("Verify all stops deleted", "PASS", "All stops successfully deleted (empty array)")
+                return True
+            else:
+                log_test("Verify all stops deleted", "FAIL", f"Expected 0 stops after deletion, found {len(stops_after)}")
+                return False
+        else:
+            log_test("Verify all stops deleted", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+            return False
+        
+    except Exception as e:
+        log_test("DELETE /api/stops endpoint test", "FAIL", f"Exception: {str(e)}")
+        return False
+
 def test_route_optimization():
     """Test LLM-powered route optimization"""
     headers = {"Authorization": f"Bearer {TEST_SESSION_TOKEN}"}
