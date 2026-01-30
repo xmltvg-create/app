@@ -73,6 +73,10 @@ export default function RouteScreen() {
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('planning');
   
+  // Algorithm selection
+  const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
+  const [selectedAlgorithm, setSelectedAlgorithm] = useState<'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright'>('auto');
+  
   // Navigation state
   const [navigationData, setNavigationData] = useState<NavigationData | null>(null);
   const [currentLegIndex, setCurrentLegIndex] = useState(0);
@@ -91,6 +95,16 @@ export default function RouteScreen() {
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  
+  // Algorithm info
+  const algorithms = [
+    { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
+    { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
+    { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
+    { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
+    { id: 'genetic', name: '🧬 Genetic Algorithm', desc: 'Evolutionary - complex routes' },
+    { id: 'clarke_wright', name: '🏭 Clarke-Wright', desc: 'VRP savings - depot routes' },
+  ];
   
   // Animation values
   const sidebarAnim = useRef(new Animated.Value(1)).current;
