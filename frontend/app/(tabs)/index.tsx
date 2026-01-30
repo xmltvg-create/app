@@ -1182,11 +1182,17 @@ export default function RouteScreen() {
       map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.2 });
     });
     
-    const navEl = document.createElement('div');
-    navEl.className = 'nav-arrow';
-    new mapboxgl.Marker(navEl)
+    // Create driver marker - store in global scope for updates
+    const driverEl = document.createElement('div');
+    driverEl.className = 'nav-arrow';
+    const driverMarker = new mapboxgl.Marker(driverEl)
       .setLngLat([currentLoc.longitude, currentLoc.latitude])
       .addTo(map);
+    
+    // Store references globally for JS injection updates
+    window.driverMarker = driverMarker;
+    window.driverEl = driverEl;
+    window.map = map;
     
     markers.forEach((m) => {
       const el = document.createElement('div');
