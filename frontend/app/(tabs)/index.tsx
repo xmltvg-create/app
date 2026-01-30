@@ -1124,9 +1124,11 @@ export default function RouteScreen() {
     
     const currentLoc = ${currentLocJson};
     const markers = ${markersJson};
-    const liveRoute = ${liveRouteJson};
     const fullRoute = ${fullRouteJson};
-    const traveledPath = ${traveledPathJson};
+    
+    // These will be updated via JS injection (no WebView reload needed)
+    let liveRouteData = null;
+    let traveledPathData = [];
     
     const map = new mapboxgl.Map({
       container: 'map',
