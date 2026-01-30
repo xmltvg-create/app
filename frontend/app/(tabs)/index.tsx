@@ -1307,7 +1307,7 @@ export default function RouteScreen() {
 </body>
 </html>
     `;
-  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, traveledPath]);
+  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, liveRoute, traveledPath]);
 
   return (
     <View style={styles.container}>
