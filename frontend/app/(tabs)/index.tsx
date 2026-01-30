@@ -1307,34 +1307,34 @@ export default function RouteScreen() {
         });
       }
       
-      // Live route (bright blue)
-      if (liveRoute && liveRoute.coordinates) {
-        map.addSource('live-route', {
-          type: 'geojson',
-          data: { type: 'Feature', geometry: liveRoute }
-        });
-        map.addLayer({
-          id: 'live-route-glow',
-          type: 'line',
-          source: 'live-route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#3b82f6', 'line-width': 16, 'line-opacity': 0.25 }
-        });
-        map.addLayer({
-          id: 'live-route-border',
-          type: 'line',
-          source: 'live-route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#1e40af', 'line-width': 10 }
-        });
-        map.addLayer({
-          id: 'live-route-line',
-          type: 'line',
-          source: 'live-route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#60a5fa', 'line-width': 6 }
-        });
-      }
+      // Live route (bright blue) - always create source for dynamic updates
+      map.addSource('live-route', {
+        type: 'geojson',
+        data: liveRoute && liveRoute.coordinates 
+          ? { type: 'Feature', geometry: liveRoute }
+          : { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } }
+      });
+      map.addLayer({
+        id: 'live-route-glow',
+        type: 'line',
+        source: 'live-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#3b82f6', 'line-width': 16, 'line-opacity': 0.25 }
+      });
+      map.addLayer({
+        id: 'live-route-border',
+        type: 'line',
+        source: 'live-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#1e40af', 'line-width': 10 }
+      });
+      map.addLayer({
+        id: 'live-route-line',
+        type: 'line',
+        source: 'live-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#60a5fa', 'line-width': 6 }
+      });
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
