@@ -96,6 +96,8 @@ export default function RouteScreen() {
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  const lastMapUpdateRef = useRef<number>(0);
+  const pendingUpdateRef = useRef<NodeJS.Timeout | null>(null);
   
   // Algorithm info
   const algorithms = [
