@@ -190,13 +190,21 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     }
   },
 
-  optimizeRoute: async () => {
+  optimizeRoute: async (options?: OptimizeOptions) => {
     set({ optimizing: true });
     try {
       const headers = await getAuthHeaders();
+      const body = {
+        algorithm: options?.algorithm || 'auto',
+        current_latitude: options?.currentLatitude,
+        current_longitude: options?.currentLongitude,
+        use_current_location: options?.useCurrentLocation ?? true,
+      };
+      
       const response = await fetch(`${BACKEND_URL}/api/optimize`, {
         method: 'POST',
         headers,
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {
