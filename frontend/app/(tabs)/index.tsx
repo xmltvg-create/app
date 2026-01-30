@@ -1590,20 +1590,30 @@ export default function RouteScreen() {
                   <Text style={styles.actionBtnText}>Import</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={[styles.actionBtnPrimary, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
-                  onPress={handleOptimize}
-                  disabled={stops.length < 2 || optimizing}
-                >
-                  {optimizing ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Ionicons name="sparkles" size={20} color="#fff" />
-                  )}
-                  <Text style={styles.actionBtnPrimaryText}>
-                    {optimizing ? 'Optimizing...' : 'Optimize'}
-                  </Text>
-                </TouchableOpacity>
+                {/* Optimize Button with Algorithm Selector */}
+                <View style={styles.optimizeButtonContainer}>
+                  <TouchableOpacity
+                    style={[styles.actionBtnPrimary, styles.optimizeMainBtn, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
+                    onPress={handleOptimize}
+                    disabled={stops.length < 2 || optimizing}
+                  >
+                    {optimizing ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Ionicons name="sparkles" size={20} color="#fff" />
+                    )}
+                    <Text style={styles.actionBtnPrimaryText}>
+                      {optimizing ? 'Optimizing...' : 'Optimize'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.algorithmPickerBtn, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
+                    onPress={() => setShowAlgorithmPicker(true)}
+                    disabled={stops.length < 2 || optimizing}
+                  >
+                    <Ionicons name="chevron-down" size={16} color="#fff" />
+                  </TouchableOpacity>
+                </View>
 
                 <TouchableOpacity
                   style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}
