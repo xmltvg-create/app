@@ -229,8 +229,10 @@ export default function RouteScreen() {
 
   const fetchMapboxToken = async () => {
     try {
+      console.log('Fetching mapbox token from:', `${BACKEND_URL}/api/mapbox-token`);
       const response = await fetch(`${BACKEND_URL}/api/mapbox-token`);
       const data = await response.json();
+      console.log('Mapbox token received:', data.token ? 'Yes' : 'No');
       setMapboxToken(data.token);
     } catch (error) {
       console.error('Failed to fetch Mapbox token:', error);
