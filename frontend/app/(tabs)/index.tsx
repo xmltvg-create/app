@@ -1385,7 +1385,10 @@ export default function RouteScreen() {
 </body>
 </html>
     `;
-  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, liveRoute, traveledPath]);
+  // CRITICAL: Do NOT include liveRoute or traveledPath in dependencies!
+  // These are updated via JavaScript injection (updateLiveRoute/updateTraveledPath)
+  // Including them would cause the entire map to reload on every location update
+  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry]);
 
   return (
     <View style={styles.container}>
