@@ -1942,330 +1942,261 @@ const styles = StyleSheet.create({
   },
   
   // Circuit-style Navigation UI
-  circuitTopBar: {
+  // ============================================
+  // MOBILE-OPTIMIZED NAVIGATION STYLES
+  // ============================================
+  
+  // Top Navigation Bar
+  navTopBar: {
     position: 'absolute',
     top: 0,
-    left: COLLAPSED_WIDTH,
+    left: 0,
     right: 0,
-    backgroundColor: '#0f172a',
-    zIndex: 20,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    overflow: 'hidden',
-  },
-  circuitInstruction: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    alignItems: 'flex-start',
+    paddingHorizontal: 12,
+    paddingBottom: 16,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    zIndex: 20,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
   },
-  circuitManeuverBox: {
-    width: 72,
-    height: 72,
-    borderRadius: 16,
-    backgroundColor: '#2563eb',
+  navExitButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 14,
+    marginRight: 12,
+    marginTop: 4,
   },
-  circuitManeuverDistance: {
-    color: '#93c5fd',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 2,
+  navTurnCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e40af',
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 4,
   },
-  circuitInstructionText: {
+  navManeuverIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  navTurnInfo: {
     flex: 1,
   },
-  circuitMainInstruction: {
-    color: '#f8fafc',
+  navTurnDistance: {
+    color: '#93c5fd',
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  navTurnInstruction: {
+    color: '#fff',
     fontSize: 18,
     fontWeight: '600',
-    lineHeight: 24,
+    lineHeight: 22,
   },
-  circuitStreetName: {
-    color: '#94a3b8',
+  navStreetName: {
+    color: 'rgba(255,255,255,0.7)',
     fontSize: 14,
     marginTop: 4,
   },
-  circuitNextTurn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 8,
-  },
-  circuitNextLabel: {
-    color: '#64748b',
-    fontSize: 13,
-  },
-  circuitNextDistance: {
-    color: '#94a3b8',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  
-  // Stats Bar
-  circuitStatsBar: {
-    position: 'absolute',
-    top: 170,
-    left: COLLAPSED_WIDTH + 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    zIndex: 15,
-  },
-  circuitSpeedBox: {
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  circuitSpeedValue: {
-    color: '#f8fafc',
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  circuitSpeedUnit: {
-    color: '#64748b',
-    fontSize: 11,
-  },
-  circuitStatsDivider: {
-    width: 1,
-    height: 30,
-    backgroundColor: '#334155',
-    marginHorizontal: 12,
-  },
-  circuitETABox: {
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  circuitETALabel: {
-    color: '#64748b',
-    fontSize: 11,
-  },
-  circuitETAValue: {
-    color: '#10b981',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  circuitDistanceBox: {
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  circuitDistanceLabel: {
-    color: '#64748b',
-    fontSize: 11,
-  },
-  circuitDistanceValue: {
-    color: '#f8fafc',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  
-  // Bottom Stop Card
-  circuitBottomCard: {
-    position: 'absolute',
-    bottom: 0,
-    left: COLLAPSED_WIDTH,
-    right: 0,
-    backgroundColor: '#0f172a',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 16,
-    paddingHorizontal: 16,
-    zIndex: 20,
-  },
-  circuitStopHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  circuitStopBadge: {
-    backgroundColor: '#2563eb',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  circuitStopBadgeText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  circuitStopInfo: {
-    flex: 1,
-  },
-  circuitStopName: {
-    color: '#f8fafc',
-    fontSize: 17,
-    fontWeight: '600',
-  },
-  circuitStopAddress: {
-    color: '#64748b',
-    fontSize: 13,
-    marginTop: 2,
-  },
-  circuitVoiceBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  navVoiceButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: '#1e293b',
     justifyContent: 'center',
     alignItems: 'center',
+    marginLeft: 12,
+    marginTop: 4,
+  },
+  navVoiceButtonActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
   },
   
-  // Contact Actions (Call & Share ETA)
-  circuitContactActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
-  },
-  circuitCallBtn: {
-    flex: 1,
+  // Floating Stats Pill
+  navStatsPill: {
+    position: 'absolute',
+    top: 180,
+    left: 16,
+    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    justifyContent: 'space-around',
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderRadius: 16,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-    gap: 6,
+    paddingHorizontal: 8,
+    zIndex: 15,
   },
-  circuitCallText: {
+  navStatItem: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  navStatValue: {
+    color: '#f8fafc',
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  navStatValueETA: {
     color: '#10b981',
-    fontSize: 14,
-    fontWeight: '600',
   },
-  circuitShareBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
-    gap: 6,
+  navStatLabel: {
+    color: '#64748b',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
   },
-  circuitShareText: {
-    color: '#3b82f6',
-    fontSize: 14,
-    fontWeight: '600',
+  navStatDivider: {
+    width: 1,
+    height: 32,
+    backgroundColor: '#334155',
   },
   
-  // Action Buttons
-  circuitActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
+  // Bottom Action Panel
+  navBottomPanel: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#0f172a',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingTop: 20,
+    paddingHorizontal: 16,
+    zIndex: 20,
   },
-  circuitActionSkip: {
+  navStopCard: {
     flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+  },
+  navStopBadge: {
+    backgroundColor: '#2563eb',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  navStopBadgeText: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  navStopBadgeOf: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  navStopDetails: {
+    flex: 1,
+  },
+  navStopName: {
+    color: '#f8fafc',
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  navStopAddress: {
+    color: '#64748b',
+    fontSize: 14,
+    marginTop: 4,
+  },
+  
+  // Quick Actions Row
+  navQuickActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 16,
+  },
+  navQuickBtn: {
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    minWidth: 70,
+  },
+  navQuickBtnDisabled: {
+    opacity: 0.4,
+  },
+  navQuickBtnText: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 4,
+  },
+  navQuickBtnTextDisabled: {
+    color: '#475569',
+  },
+  
+  // Main Action Buttons - Large Touch Targets (48px+ height)
+  navMainActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12,
+  },
+  navActionSkip: {
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    borderWidth: 2,
     borderColor: 'rgba(245, 158, 11, 0.3)',
-    gap: 6,
+    minHeight: 72,
   },
-  circuitActionSkipText: {
+  navActionSkipText: {
     color: '#f59e0b',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
+    marginTop: 4,
   },
-  circuitActionFailed: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    gap: 6,
-  },
-  circuitActionFailedText: {
-    color: '#ef4444',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  circuitActionDelivered: {
+  navActionDelivered: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#10b981',
-    paddingVertical: 16,
-    borderRadius: 14,
-    gap: 8,
+    paddingVertical: 18,
+    borderRadius: 16,
+    minHeight: 72,
+    gap: 10,
   },
-  circuitActionDeliveredText: {
+  navActionDeliveredText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
   },
-  
-  // Bottom Controls
-  circuitBottomControls: {
-    flexDirection: 'row',
+  navActionFailed: {
+    flexDirection: 'column',
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 24,
-    paddingTop: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+    minHeight: 72,
   },
-  circuitRerouteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  circuitRerouteBtnActive: {
-    opacity: 0.6,
-  },
-  circuitRerouteText: {
-    color: '#3b82f6',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  circuitExitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  circuitExitText: {
+  navActionFailedText: {
     color: '#ef4444',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  circuitUndoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  circuitUndoBtnDisabled: {
-    opacity: 0.5,
-  },
-  circuitUndoText: {
-    color: '#8b5cf6',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  circuitUndoTextDisabled: {
-    color: '#475569',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
   },
   
   // Sidebar styles
