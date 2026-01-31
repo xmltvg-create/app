@@ -1007,8 +1007,124 @@ def clarke_wright_savings(stops: List[dict], distance_matrix: List[List[float]],
     
     return [stops[i] for i in final_route]
 
+async def mapbox_optimize(stops: List[dict], current_latitude: float = None, current_longitude: float = None) -> List[dict]:
+    """Use Mapbox Optimization API for route optimization
+    
+    Mapbox Optimization API handles up to 12 coordinates per request.
+    For larger routes, we'll batch them.
+    """
+    if not MAPBOX_TOKEN:
+        raise ValueError("Mapbox token not configured")
+    
+    if len(stops) < 2:
+        return stops
+    
+    # Build coordinates string - Mapbox wants lon,lat format
+    all_coords = []
+    
+    # Add current location as first point if provided
+    if current_latitude and current_longitude:
+        all_coords.append(f"{current_longitude},{current_latitude}")
+    
+    for stop in stops:
+        all_coords.append(f"{stop['longitude']},{stop['latitude']}")
+    
+    # Mapbox Optimization API has a limit of 12 coordinates
+    # For larger routes, we batch optimize
+    if len(all_coords) <= 12:
+        coordinates = ";".join(all_coords)
+        
+        # Determine source/destination indices
+        source_idx = 0 if current_latitude else "any"
+        
+        params = {
+            "access_token": MAPBOX_TOKEN,
+            "source": "first",
+            "destination": "last",
+            "roundtrip": "false",
+            "geometries": "geojson",
+            "overview": "full"
+        }
+        
+        url = f"https://api.mapbox.com/optimized-trips/v1/mapbox/driving/{coordinates}"
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.get(url, params=params, timeout=30)
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                if data.get("code") == "Ok" and data.get("waypoints"):
+                    # Extract optimized order from waypoints
+                    waypoints = data["waypoints"]
+                    
+                    # Build reordered stops based on waypoint_index
+                    ordered_waypoints = sorted(waypoints, key=lambda w: w["waypoint_index"])
+                    
+                    # Map back to original stops (skip current location if added)
+                    offset = 1 if current_latitude else 0
+                    optimized_stops = []
+                    
+                    for wp in ordered_waypoints:
+                        original_idx = wp["waypoint_index"] - offset
+                        if original_idx >= 0 and original_idx < len(stops):
+                            optimized_stops.append(stops[original_idx])
+                    
+                    return optimized_stops
+            
+            # If Mapbox fails, fall back to nearest neighbor
+            print(f"Mapbox Optimization API error: {response.status_code} - {response.text[:200]}")
+    
+    else:
+        # For routes with more than 12 stops, batch optimize
+        # Split into chunks of 10 (leaving room for start/end)
+        chunk_size = 10
+        optimized_chunks = []
+        
+        for i in range(0, len(stops), chunk_size):
+            chunk = stops[i:i + chunk_size]
+            
+            if len(chunk) >= 2:
+                coords = ";".join([f"{s['longitude']},{s['latitude']}" for s in chunk])
+                
+                params = {
+                    "access_token": MAPBOX_TOKEN,
+                    "roundtrip": "false",
+                    "geometries": "geojson"
+                }
+                
+                url = f"https://api.mapbox.com/optimized-trips/v1/mapbox/driving/{coords}"
+                
+                async with httpx.AsyncClient() as client:
+                    response = await client.get(url, params=params, timeout=30)
+                    
+                    if response.status_code == 200:
+                        data = response.json()
+                        
+                        if data.get("code") == "Ok" and data.get("waypoints"):
+                            waypoints = data["waypoints"]
+                            ordered_waypoints = sorted(waypoints, key=lambda w: w["waypoint_index"])
+                            
+                            chunk_optimized = []
+                            for wp in ordered_waypoints:
+                                if wp["waypoint_index"] < len(chunk):
+                                    chunk_optimized.append(chunk[wp["waypoint_index"]])
+                            
+                            optimized_chunks.extend(chunk_optimized)
+                        else:
+                            optimized_chunks.extend(chunk)
+                    else:
+                        optimized_chunks.extend(chunk)
+            else:
+                optimized_chunks.extend(chunk)
+        
+        return optimized_chunks
+    
+    # Fallback: return original order
+    return stops
+
 class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright
+    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
