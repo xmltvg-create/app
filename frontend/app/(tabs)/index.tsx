@@ -1418,168 +1418,141 @@ export default function RouteScreen() {
         )}
       </View>
 
-      {/* Circuit-Style Navigation UI */}
+      {/* Mobile-Optimized Full-Screen Navigation UI */}
       {viewMode === 'navigating' && (
         <>
-          {/* Top Instruction Bar */}
-          <View style={[styles.circuitTopBar, { paddingTop: insets.top }]}>
-            {/* Main Turn Instruction */}
-            <View style={styles.circuitInstruction}>
-              <View style={styles.circuitManeuverBox}>
+          {/* Top Navigation Header - Full Width */}
+          <View style={[styles.navTopBar, { paddingTop: insets.top + 8 }]}>
+            {/* Exit Button */}
+            <TouchableOpacity 
+              style={styles.navExitButton}
+              onPress={stopNavigation}
+            >
+              <Ionicons name="close" size={28} color="#fff" />
+            </TouchableOpacity>
+            
+            {/* Main Turn Card */}
+            <View style={styles.navTurnCard}>
+              <View style={styles.navManeuverIcon}>
                 <Ionicons 
                   name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
-                  size={36} 
+                  size={44} 
                   color="#fff" 
                 />
-                {currentStep?.distance && (
-                  <Text style={styles.circuitManeuverDistance}>
-                    {formatDistance(currentStep.distance)}
-                  </Text>
-                )}
               </View>
-              <View style={styles.circuitInstructionText}>
-                <Text style={styles.circuitMainInstruction} numberOfLines={2}>
+              <View style={styles.navTurnInfo}>
+                <Text style={styles.navTurnDistance}>
+                  {currentStep?.distance ? formatDistance(currentStep.distance) : '--'}
+                </Text>
+                <Text style={styles.navTurnInstruction} numberOfLines={2}>
                   {currentStep?.instruction || 'Continue on route'}
                 </Text>
                 {currentStep?.name && (
-                  <Text style={styles.circuitStreetName} numberOfLines={1}>
+                  <Text style={styles.navStreetName} numberOfLines={1}>
                     {currentStep.name}
                   </Text>
                 )}
               </View>
             </View>
             
-            {/* Next Turn Preview */}
-            {nextStep && (
-              <View style={styles.circuitNextTurn}>
-                <Text style={styles.circuitNextLabel}>Then</Text>
-                <Ionicons 
-                  name={getManeuverIcon(nextStep.type, nextStep.modifier) as any} 
-                  size={18} 
-                  color="#94a3b8" 
-                />
-                <Text style={styles.circuitNextDistance}>
-                  {formatDistance(nextStep.distance)}
-                </Text>
-              </View>
-            )}
+            {/* Voice Toggle */}
+            <TouchableOpacity 
+              style={[styles.navVoiceButton, voiceEnabled && styles.navVoiceButtonActive]}
+              onPress={() => setVoiceEnabled(!voiceEnabled)}
+            >
+              <Ionicons 
+                name={voiceEnabled ? "volume-high" : "volume-mute"} 
+                size={24} 
+                color={voiceEnabled ? "#3b82f6" : "#64748b"} 
+              />
+            </TouchableOpacity>
           </View>
 
-          {/* Speed & Stats Bar */}
-          <View style={styles.circuitStatsBar}>
-            <View style={styles.circuitSpeedBox}>
-              <Text style={styles.circuitSpeedValue}>{currentSpeed}</Text>
-              <Text style={styles.circuitSpeedUnit}>km/h</Text>
+          {/* Floating Stats Pill */}
+          <View style={styles.navStatsPill}>
+            <View style={styles.navStatItem}>
+              <Text style={styles.navStatValue}>{currentSpeed}</Text>
+              <Text style={styles.navStatLabel}>km/h</Text>
             </View>
-            <View style={styles.circuitStatsDivider} />
-            <View style={styles.circuitETABox}>
-              <Text style={styles.circuitETALabel}>ETA</Text>
-              <Text style={styles.circuitETAValue}>{getETA()}</Text>
+            <View style={styles.navStatDivider} />
+            <View style={styles.navStatItem}>
+              <Text style={[styles.navStatValue, styles.navStatValueETA]}>{getETA()}</Text>
+              <Text style={styles.navStatLabel}>ETA</Text>
             </View>
-            <View style={styles.circuitStatsDivider} />
-            <View style={styles.circuitDistanceBox}>
-              <Text style={styles.circuitDistanceLabel}>Distance</Text>
-              <Text style={styles.circuitDistanceValue}>
+            <View style={styles.navStatDivider} />
+            <View style={styles.navStatItem}>
+              <Text style={styles.navStatValue}>
                 {liveRoute ? formatDistance(liveRoute.distance) : '--'}
               </Text>
+              <Text style={styles.navStatLabel}>Left</Text>
             </View>
           </View>
 
-          {/* Bottom Stop Card */}
-          <View style={[styles.circuitBottomCard, { paddingBottom: insets.bottom + 8 }]}>
-            {/* Stop Info Header */}
-            <View style={styles.circuitStopHeader}>
-              <View style={styles.circuitStopBadge}>
-                <Text style={styles.circuitStopBadgeText}>{currentStopNumber}/{totalStops}</Text>
+          {/* Bottom Action Panel - Full Width, Large Touch Targets */}
+          <View style={[styles.navBottomPanel, { paddingBottom: insets.bottom + 12 }]}>
+            {/* Current Stop Info */}
+            <View style={styles.navStopCard}>
+              <View style={styles.navStopBadge}>
+                <Text style={styles.navStopBadgeText}>{currentStopNumber}</Text>
+                <Text style={styles.navStopBadgeOf}>of {totalStops}</Text>
               </View>
-              <View style={styles.circuitStopInfo}>
-                <Text style={styles.circuitStopName} numberOfLines={1}>
-                  {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address || 'Next Stop'}
+              <View style={styles.navStopDetails}>
+                <Text style={styles.navStopName} numberOfLines={1}>
+                  {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
                 </Text>
-                <Text style={styles.circuitStopAddress} numberOfLines={1}>
+                <Text style={styles.navStopAddress} numberOfLines={1}>
                   {currentLeg?.to_stop?.address || ''}
                 </Text>
               </View>
-              <TouchableOpacity 
-                style={styles.circuitVoiceBtn}
-                onPress={() => setVoiceEnabled(!voiceEnabled)}
-              >
-                <Ionicons 
-                  name={voiceEnabled ? "volume-high" : "volume-mute"} 
-                  size={22} 
-                  color={voiceEnabled ? "#3b82f6" : "#64748b"} 
-                />
-              </TouchableOpacity>
             </View>
 
-            {/* Quick Contact Actions */}
-            <View style={styles.circuitContactActions}>
+            {/* Quick Actions Row */}
+            <View style={styles.navQuickActions}>
+              <TouchableOpacity style={styles.navQuickBtn} onPress={handleCallCustomer}>
+                <Ionicons name="call" size={22} color="#10b981" />
+                <Text style={styles.navQuickBtnText}>Call</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.navQuickBtn} onPress={handleShareETA}>
+                <Ionicons name="share-outline" size={22} color="#3b82f6" />
+                <Text style={styles.navQuickBtnText}>Share</Text>
+              </TouchableOpacity>
               <TouchableOpacity 
-                style={styles.circuitCallBtn}
-                onPress={handleCallCustomer}
-              >
-                <Ionicons name="call" size={18} color="#10b981" />
-                <Text style={styles.circuitCallText}>Call</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.circuitShareBtn}
-                onPress={handleShareETA}
-              >
-                <Ionicons name="share-outline" size={18} color="#3b82f6" />
-                <Text style={styles.circuitShareText}>Share ETA</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Action Buttons Row */}
-            <View style={styles.circuitActions}>
-              <TouchableOpacity style={styles.circuitActionSkip} onPress={handleSkipStop}>
-                <Ionicons name="play-skip-forward" size={20} color="#f59e0b" />
-                <Text style={styles.circuitActionSkipText}>Skip</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.circuitActionFailed} onPress={handleMarkFailed}>
-                <Ionicons name="close" size={22} color="#ef4444" />
-                <Text style={styles.circuitActionFailedText}>Failed</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.circuitActionDelivered} onPress={handleMarkDelivered}>
-                <Ionicons name="checkmark" size={26} color="#fff" />
-                <Text style={styles.circuitActionDeliveredText}>Delivered</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Bottom Controls */}
-            <View style={styles.circuitBottomControls}>
-              <TouchableOpacity 
-                style={[styles.circuitUndoBtn, undoHistory.length === 0 && styles.circuitUndoBtnDisabled]} 
+                style={[styles.navQuickBtn, undoHistory.length === 0 && styles.navQuickBtnDisabled]} 
                 onPress={handleUndo}
                 disabled={undoHistory.length === 0}
               >
-                <Ionicons name="arrow-undo" size={18} color={undoHistory.length > 0 ? "#8b5cf6" : "#475569"} />
-                <Text style={[styles.circuitUndoText, undoHistory.length === 0 && styles.circuitUndoTextDisabled]}>
-                  Undo
-                </Text>
+                <Ionicons name="arrow-undo" size={22} color={undoHistory.length > 0 ? "#8b5cf6" : "#475569"} />
+                <Text style={[styles.navQuickBtnText, undoHistory.length === 0 && styles.navQuickBtnTextDisabled]}>Undo</Text>
               </TouchableOpacity>
-              
               <TouchableOpacity 
-                style={[styles.circuitRerouteBtn, isRerouting && styles.circuitRerouteBtnActive]} 
+                style={styles.navQuickBtn} 
                 onPress={handleReroute}
                 disabled={isRerouting}
               >
                 {isRerouting ? (
-                  <ActivityIndicator size="small" color="#3b82f6" />
+                  <ActivityIndicator size="small" color="#f59e0b" />
                 ) : (
-                  <Ionicons name="refresh" size={18} color="#3b82f6" />
+                  <Ionicons name="navigate" size={22} color="#f59e0b" />
                 )}
-                <Text style={styles.circuitRerouteText}>
-                  {isRerouting ? 'Rerouting...' : 'Reroute'}
-                </Text>
+                <Text style={styles.navQuickBtnText}>Reroute</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Main Action Buttons - Large Touch Targets */}
+            <View style={styles.navMainActions}>
+              <TouchableOpacity style={styles.navActionSkip} onPress={handleSkipStop}>
+                <Ionicons name="play-skip-forward" size={26} color="#f59e0b" />
+                <Text style={styles.navActionSkipText}>Skip</Text>
               </TouchableOpacity>
               
-              <TouchableOpacity style={styles.circuitExitBtn} onPress={stopNavigation}>
-                <Ionicons name="close-circle" size={18} color="#ef4444" />
-                <Text style={styles.circuitExitText}>Exit</Text>
+              <TouchableOpacity style={styles.navActionDelivered} onPress={handleMarkDelivered}>
+                <Ionicons name="checkmark-circle" size={32} color="#fff" />
+                <Text style={styles.navActionDeliveredText}>Delivered</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity style={styles.navActionFailed} onPress={handleMarkFailed}>
+                <Ionicons name="close-circle" size={26} color="#ef4444" />
+                <Text style={styles.navActionFailedText}>Failed</Text>
               </TouchableOpacity>
             </View>
           </View>
