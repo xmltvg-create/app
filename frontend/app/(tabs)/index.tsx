@@ -2008,258 +2008,245 @@ const styles = StyleSheet.create({
   
   // Circuit-style Navigation UI
   // ============================================
-  // IMMERSIVE NAVIGATION STYLES
+  // IMMERSIVE NAVIGATION STYLES - Maximum Map View
   // ============================================
   
-  // Compact Top Navigation Bar - Minimal footprint
-  navTopBar: {
+  // Floating Turn Banner - Minimal top bar
+  immersiveTurnBanner: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    left: 12,
+    right: 12,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    backgroundColor: 'rgba(30, 64, 175, 0.95)',
+    borderRadius: 16,
+    paddingVertical: 10,
     paddingHorizontal: 12,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
     zIndex: 20,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
   },
-  navExitButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-    marginTop: 4,
-  },
-  navTurnCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e40af',
-    borderRadius: 14,
-    padding: 10,
-    marginTop: 4,
-  },
-  navManeuverIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 10,
+  immersiveManeuver: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     backgroundColor: 'rgba(255,255,255,0.15)',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
   },
-  navTurnInfo: {
+  immersiveTurnInfo: {
     flex: 1,
   },
-  navTurnDistance: {
+  immersiveTurnDistance: {
     color: '#93c5fd',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
-    marginBottom: 2,
   },
-  navTurnInstruction: {
+  immersiveTurnText: {
     color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  immersiveExitBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  
+  // Floating Speed Display - Left side
+  immersiveSpeedDisplay: {
+    position: 'absolute',
+    left: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    zIndex: 15,
+  },
+  immersiveSpeedValue: {
+    color: '#f8fafc',
+    fontSize: 28,
+    fontWeight: '800',
+  },
+  immersiveSpeedUnit: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  
+  // Stats Row - Right side (ETA + Distance)
+  immersiveStatsRow: {
+    position: 'absolute',
+    right: 12,
+    flexDirection: 'row',
+    gap: 8,
+    zIndex: 15,
+  },
+  immersiveStatChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    gap: 4,
+  },
+  immersiveStatText: {
+    color: '#f8fafc',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  
+  // Full Bottom Panel
+  immersiveBottomFull: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 16,
+    paddingHorizontal: 16,
+    zIndex: 20,
+  },
+  immersiveStopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  immersiveStopBadge: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    backgroundColor: '#2563eb',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginRight: 12,
+  },
+  immersiveStopNum: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  immersiveStopOf: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  immersiveStopInfo: {
+    flex: 1,
+  },
+  immersiveStopName: {
+    color: '#f8fafc',
     fontSize: 16,
     fontWeight: '600',
-    lineHeight: 20,
   },
-  navStreetName: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 13,
-    marginTop: 2,
+  immersiveVoiceBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#1e293b',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  navVoiceButton: {
+  
+  // Quick Actions Row
+  immersiveQuickRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    marginBottom: 12,
+  },
+  immersiveQuickBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
     backgroundColor: '#1e293b',
     justifyContent: 'center',
     alignItems: 'center',
-    marginLeft: 10,
-    marginTop: 4,
-  },
-  navVoiceButtonActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
   },
   
-  // Floating Stats Pill - Compact & translucent
-  navStatsPill: {
-    position: 'absolute',
-    top: 145,
-    left: 12,
+  // Main Action Buttons
+  immersiveMainActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    zIndex: 15,
-    gap: 16,
-  },
-  navStatItem: {
-    alignItems: 'center',
-  },
-  navStatValue: {
-    color: '#f8fafc',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  navStatValueETA: {
-    color: '#10b981',
-  },
-  navStatLabel: {
-    color: '#64748b',
-    fontSize: 10,
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  navStatDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#334155',
-  },
-  
-  // Compact Bottom Action Panel
-  navBottomPanel: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 14,
-    paddingHorizontal: 14,
-    zIndex: 20,
-  },
-  navStopCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e293b',
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
-  },
-  navStopBadge: {
-    backgroundColor: '#2563eb',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  navStopBadgeText: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  navStopBadgeOf: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 10,
-    fontWeight: '500',
-  },
-  navStopDetails: {
-    flex: 1,
-  },
-  navStopName: {
-    color: '#f8fafc',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  navStopAddress: {
-    color: '#64748b',
-    fontSize: 13,
-    marginTop: 2,
-  },
-  
-  // Compact Quick Actions Row
-  navQuickActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 12,
-    paddingHorizontal: 8,
-  },
-  navQuickBtn: {
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-  },
-  navQuickBtnDisabled: {
-    opacity: 0.4,
-  },
-  navQuickBtnText: {
-    color: '#94a3b8',
-    fontSize: 11,
-    fontWeight: '500',
-    marginTop: 3,
-  },
-  navQuickBtnTextDisabled: {
-    color: '#475569',
-  },
-  
-  // Main Action Buttons - Large Touch Targets (48px+ height)
-  navMainActions: {
-    flexDirection: 'row',
     gap: 10,
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  navActionSkip: {
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
+  immersiveSkipBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
     backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: 'rgba(245, 158, 11, 0.3)',
-    minHeight: 64,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  navActionSkipText: {
-    color: '#f59e0b',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 3,
-  },
-  navActionDelivered: {
+  immersiveDeliveredBtn: {
     flex: 1,
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#10b981',
-    paddingVertical: 16,
-    borderRadius: 14,
-    minHeight: 64,
+    borderRadius: 16,
     gap: 8,
   },
-  navActionDeliveredText: {
+  immersiveDeliveredText: {
     color: '#fff',
     fontSize: 17,
     fontWeight: '700',
   },
-  navActionFailed: {
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
+  immersiveFailedBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
     backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: 'rgba(239, 68, 68, 0.3)',
-    minHeight: 64,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  navActionFailedText: {
-    color: '#ef4444',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 3,
+  
+  // Minimal Bottom Bar (Immersive Mode)
+  immersiveBottomMinimal: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    zIndex: 20,
+  },
+  immersiveMinimalInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  immersiveMinimalStop: {
+    color: '#94a3b8',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  immersiveMinimalDelivered: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#10b981',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   
   // Sidebar styles
