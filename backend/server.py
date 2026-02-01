@@ -1151,82 +1151,75 @@ async def aws_route_optimize(stops: List[dict], current_latitude: float = None, 
             retries={'max_attempts': 3, 'mode': 'standard'}
         )
         
-        # Create Location Service client
-        location_client = boto3.client(
+        # Create Location Service Routes client (geo-routes)
+        routes_client = boto3.client(
             'geo-routes',
             aws_access_key_id=AWS_ACCESS_KEY_ID,
             aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
             config=config
         )
         
-        # Build waypoints for AWS - format: [longitude, latitude]
-        waypoints = []
-        
-        # Add current location as origin if provided
+        # Build origins and destinations
         if current_latitude and current_longitude:
             origin = [current_longitude, current_latitude]
         else:
-            # Use first stop as origin
             origin = [stops[0]['longitude'], stops[0]['latitude']]
-            stops = stops[1:]  # Remove first stop from waypoints
+            stops = stops[1:]
         
-        # Build intermediate waypoints (max 23 for AWS)
-        for stop in stops[:-1]:  # All except last
-            waypoints.append({
+        # Build destinations list
+        destinations = []
+        for stop in stops:
+            destinations.append({
                 'Position': [stop['longitude'], stop['latitude']]
             })
         
-        # Last stop is destination
-        destination = [stops[-1]['longitude'], stops[-1]['latitude']]
+        # Calculate bounding box for routing boundary
+        all_lons = [origin[0]] + [s['longitude'] for s in stops]
+        all_lats = [origin[1]] + [s['latitude'] for s in stops]
         
-        # Call AWS Routes API with optimization
-        response = location_client.calculate_route_matrix(
-            DeparturePositions=[origin],
-            DestinationPositions=[[s['longitude'], s['latitude']] for s in stops],
-            TravelMode='Car',
-            DistanceUnit='Kilometers'
+        min_lon, max_lon = min(all_lons) - 0.1, max(all_lons) + 0.1
+        min_lat, max_lat = min(all_lats) - 0.1, max(all_lats) + 0.1
+        
+        # Call Route Matrix API with correct parameters
+        response = routes_client.calculate_route_matrix(
+            Origins=[{'Position': origin}],
+            Destinations=destinations,
+            RoutingBoundary={
+                'Geometry': {
+                    'BoundingBox': [min_lon, min_lat, max_lon, max_lat]
+                }
+            },
+            TravelMode='Car'
         )
         
         # Get distance matrix from response
         if response and 'RouteMatrix' in response:
             route_matrix = response['RouteMatrix'][0]  # First row (from origin)
             
-            # Create distance-based ordering
-            indexed_distances = []
-            for i, route in enumerate(route_matrix):
-                if route and 'Distance' in route:
-                    indexed_distances.append((i, route['Distance']))
-                else:
-                    indexed_distances.append((i, float('inf')))
-            
-            # Sort by distance (nearest first - greedy approach)
-            indexed_distances.sort(key=lambda x: x[1])
-            
-            # Build optimized route using nearest neighbor with AWS distances
+            # Create distance-based ordering using greedy nearest neighbor
+            remaining = list(range(len(stops)))
             optimized_stops = []
-            visited = set()
-            current_pos = origin
             
-            remaining_stops = list(range(len(stops)))
-            
-            while remaining_stops:
-                # Find nearest unvisited stop
+            while remaining:
                 best_idx = None
                 best_dist = float('inf')
                 
-                for idx in remaining_stops:
-                    if idx not in visited:
-                        # Get distance from AWS matrix
-                        dist = indexed_distances[idx][1] if idx < len(indexed_distances) else float('inf')
-                        if dist < best_dist:
-                            best_dist = dist
-                            best_idx = idx
+                for idx in remaining:
+                    if idx < len(route_matrix):
+                        route_info = route_matrix[idx]
+                        if route_info and 'Distance' in route_info:
+                            dist = route_info['Distance']
+                            if dist < best_dist:
+                                best_dist = dist
+                                best_idx = idx
                 
                 if best_idx is not None:
                     optimized_stops.append(stops[best_idx])
-                    visited.add(best_idx)
-                    remaining_stops.remove(best_idx)
+                    remaining.remove(best_idx)
                 else:
+                    # Add remaining stops in original order
+                    for idx in remaining:
+                        optimized_stops.append(stops[idx])
                     break
             
             return optimized_stops
