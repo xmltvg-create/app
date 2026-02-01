@@ -93,6 +93,7 @@ export default function RouteScreen() {
   const [nightMode, setNightMode] = useState(false);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
+  const [immersiveMode, setImmersiveMode] = useState(false); // For hiding UI during navigation
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
