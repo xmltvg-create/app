@@ -1159,41 +1159,69 @@ export default function RouteScreen() {
     .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
     
     .nav-arrow {
-      width: 0;
-      height: 0;
-      border-left: 16px solid transparent;
-      border-right: 16px solid transparent;
-      border-bottom: 36px solid #2563eb;
-      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.5));
+      width: 48px;
+      height: 48px;
       position: relative;
     }
     .nav-arrow::before {
       content: '';
       position: absolute;
-      top: 12px;
+      top: 0;
       left: 50%;
       transform: translateX(-50%);
-      width: 12px;
-      height: 12px;
-      background: white;
-      border-radius: 50%;
+      width: 0;
+      height: 0;
+      border-left: 20px solid transparent;
+      border-right: 20px solid transparent;
+      border-bottom: 40px solid #2563eb;
+      filter: drop-shadow(0 4px 12px rgba(37, 99, 235, 0.6));
     }
     .nav-arrow::after {
       content: '';
       position: absolute;
-      bottom: -36px;
+      top: 14px;
       left: 50%;
       transform: translateX(-50%);
-      width: 32px;
-      height: 32px;
-      background: rgba(37, 99, 235, 0.4);
+      width: 14px;
+      height: 14px;
+      background: radial-gradient(circle, #fff 0%, #93c5fd 100%);
       border-radius: 50%;
-      animation: pulse-ring 1.5s infinite;
+      box-shadow: 0 0 12px rgba(255,255,255,0.8);
     }
     
-    @keyframes pulse-ring {
-      0% { transform: translateX(-50%) scale(0.8); opacity: 1; }
-      100% { transform: translateX(-50%) scale(2.5); opacity: 0; }
+    /* 3D glow effect under arrow */
+    .nav-glow {
+      position: absolute;
+      top: 36px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 60px;
+      height: 30px;
+      background: radial-gradient(ellipse, rgba(37, 99, 235, 0.5) 0%, transparent 70%);
+      border-radius: 50%;
+      animation: glow-pulse 2s ease-in-out infinite;
+    }
+    
+    @keyframes glow-pulse {
+      0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.7; }
+      50% { transform: translateX(-50%) scale(1.3); opacity: 0.4; }
+    }
+    
+    .nav-ring {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 80px;
+      height: 80px;
+      border: 3px solid rgba(37, 99, 235, 0.4);
+      border-radius: 50%;
+      animation: ring-expand 2s ease-out infinite;
+    }
+    
+    @keyframes ring-expand {
+      0% { transform: translate(-50%, -50%) scale(0.6); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
     }
     
     .stop-marker {
