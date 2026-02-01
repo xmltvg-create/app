@@ -1482,144 +1482,145 @@ export default function RouteScreen() {
         )}
       </View>
 
-      {/* Mobile-Optimized Full-Screen Navigation UI */}
+      {/* IMMERSIVE Full-Screen Navigation UI */}
       {viewMode === 'navigating' && (
         <>
-          {/* Top Navigation Header - Full Width */}
-          <View style={[styles.navTopBar, { paddingTop: insets.top + 8 }]}>
-            {/* Exit Button */}
-            <TouchableOpacity 
-              style={styles.navExitButton}
-              onPress={stopNavigation}
-            >
-              <Ionicons name="close" size={28} color="#fff" />
-            </TouchableOpacity>
-            
-            {/* Main Turn Card */}
-            <View style={styles.navTurnCard}>
-              <View style={styles.navManeuverIcon}>
-                <Ionicons 
-                  name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
-                  size={44} 
-                  color="#fff" 
-                />
-              </View>
-              <View style={styles.navTurnInfo}>
-                <Text style={styles.navTurnDistance}>
-                  {currentStep?.distance ? formatDistance(currentStep.distance) : '--'}
-                </Text>
-                <Text style={styles.navTurnInstruction} numberOfLines={2}>
-                  {currentStep?.instruction || 'Continue on route'}
-                </Text>
-                {currentStep?.name && (
-                  <Text style={styles.navStreetName} numberOfLines={1}>
-                    {currentStep.name}
-                  </Text>
-                )}
-              </View>
-            </View>
-            
-            {/* Voice Toggle */}
-            <TouchableOpacity 
-              style={[styles.navVoiceButton, voiceEnabled && styles.navVoiceButtonActive]}
-              onPress={() => setVoiceEnabled(!voiceEnabled)}
-            >
+          {/* Minimal Floating Turn Instruction - Tap map to toggle full UI */}
+          <TouchableOpacity 
+            style={[styles.immersiveTurnBanner, { top: insets.top + 8 }]}
+            onPress={() => setImmersiveMode(!immersiveMode)}
+            activeOpacity={0.9}
+          >
+            <View style={styles.immersiveManeuver}>
               <Ionicons 
-                name={voiceEnabled ? "volume-high" : "volume-mute"} 
-                size={24} 
-                color={voiceEnabled ? "#3b82f6" : "#64748b"} 
+                name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
+                size={32} 
+                color="#fff" 
               />
-            </TouchableOpacity>
-          </View>
-
-          {/* Floating Stats Pill */}
-          <View style={styles.navStatsPill}>
-            <View style={styles.navStatItem}>
-              <Text style={styles.navStatValue}>{currentSpeed}</Text>
-              <Text style={styles.navStatLabel}>km/h</Text>
             </View>
-            <View style={styles.navStatDivider} />
-            <View style={styles.navStatItem}>
-              <Text style={[styles.navStatValue, styles.navStatValueETA]}>{getETA()}</Text>
-              <Text style={styles.navStatLabel}>ETA</Text>
-            </View>
-            <View style={styles.navStatDivider} />
-            <View style={styles.navStatItem}>
-              <Text style={styles.navStatValue}>
-                {liveRoute ? formatDistance(liveRoute.distance) : '--'}
+            <View style={styles.immersiveTurnInfo}>
+              <Text style={styles.immersiveTurnDistance}>
+                {currentStep?.distance ? formatDistance(currentStep.distance) : '--'}
               </Text>
-              <Text style={styles.navStatLabel}>Left</Text>
+              <Text style={styles.immersiveTurnText} numberOfLines={1}>
+                {currentStep?.instruction || 'Continue'}
+              </Text>
             </View>
+            <TouchableOpacity style={styles.immersiveExitBtn} onPress={stopNavigation}>
+              <Ionicons name="close" size={22} color="#ef4444" />
+            </TouchableOpacity>
+          </TouchableOpacity>
+
+          {/* Floating Speed Display - Always visible */}
+          <View style={[styles.immersiveSpeedDisplay, { top: insets.top + 80 }]}>
+            <Text style={styles.immersiveSpeedValue}>{currentSpeed}</Text>
+            <Text style={styles.immersiveSpeedUnit}>km/h</Text>
           </View>
 
-          {/* Bottom Action Panel - Full Width, Large Touch Targets */}
-          <View style={[styles.navBottomPanel, { paddingBottom: insets.bottom + 12 }]}>
-            {/* Current Stop Info */}
-            <View style={styles.navStopCard}>
-              <View style={styles.navStopBadge}>
-                <Text style={styles.navStopBadgeText}>{currentStopNumber}</Text>
-                <Text style={styles.navStopBadgeOf}>of {totalStops}</Text>
+          {/* Compact Stats Row - Only when not in immersive mode */}
+          {!immersiveMode && (
+            <View style={[styles.immersiveStatsRow, { top: insets.top + 80 }]}>
+              <View style={styles.immersiveStatChip}>
+                <Ionicons name="time-outline" size={14} color="#10b981" />
+                <Text style={styles.immersiveStatText}>{getETA()}</Text>
               </View>
-              <View style={styles.navStopDetails}>
-                <Text style={styles.navStopName} numberOfLines={1}>
-                  {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
-                </Text>
-                <Text style={styles.navStopAddress} numberOfLines={1}>
-                  {currentLeg?.to_stop?.address || ''}
+              <View style={styles.immersiveStatChip}>
+                <Ionicons name="navigate-outline" size={14} color="#3b82f6" />
+                <Text style={styles.immersiveStatText}>
+                  {liveRoute ? formatDistance(liveRoute.distance) : '--'}
                 </Text>
               </View>
             </View>
+          )}
 
-            {/* Quick Actions Row */}
-            <View style={styles.navQuickActions}>
-              <TouchableOpacity style={styles.navQuickBtn} onPress={handleCallCustomer}>
-                <Ionicons name="call" size={22} color="#10b981" />
-                <Text style={styles.navQuickBtnText}>Call</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.navQuickBtn} onPress={handleShareETA}>
-                <Ionicons name="share-outline" size={22} color="#3b82f6" />
-                <Text style={styles.navQuickBtnText}>Share</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.navQuickBtn, undoHistory.length === 0 && styles.navQuickBtnDisabled]} 
-                onPress={handleUndo}
-                disabled={undoHistory.length === 0}
-              >
-                <Ionicons name="arrow-undo" size={22} color={undoHistory.length > 0 ? "#8b5cf6" : "#475569"} />
-                <Text style={[styles.navQuickBtnText, undoHistory.length === 0 && styles.navQuickBtnTextDisabled]}>Undo</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.navQuickBtn} 
-                onPress={handleReroute}
-                disabled={isRerouting}
-              >
-                {isRerouting ? (
-                  <ActivityIndicator size="small" color="#f59e0b" />
-                ) : (
-                  <Ionicons name="navigate" size={22} color="#f59e0b" />
-                )}
-                <Text style={styles.navQuickBtnText}>Reroute</Text>
-              </TouchableOpacity>
+          {/* Expandable Bottom Panel - Tap to expand */}
+          {!immersiveMode ? (
+            <View style={[styles.immersiveBottomFull, { paddingBottom: insets.bottom + 8 }]}>
+              {/* Stop Info */}
+              <View style={styles.immersiveStopRow}>
+                <View style={styles.immersiveStopBadge}>
+                  <Text style={styles.immersiveStopNum}>{currentStopNumber}</Text>
+                  <Text style={styles.immersiveStopOf}>/{totalStops}</Text>
+                </View>
+                <View style={styles.immersiveStopInfo}>
+                  <Text style={styles.immersiveStopName} numberOfLines={1}>
+                    {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
+                  </Text>
+                </View>
+                <TouchableOpacity 
+                  style={styles.immersiveVoiceBtn}
+                  onPress={() => setVoiceEnabled(!voiceEnabled)}
+                >
+                  <Ionicons 
+                    name={voiceEnabled ? "volume-high" : "volume-mute"} 
+                    size={20} 
+                    color={voiceEnabled ? "#3b82f6" : "#64748b"} 
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {/* Quick Actions */}
+              <View style={styles.immersiveQuickRow}>
+                <TouchableOpacity style={styles.immersiveQuickBtn} onPress={handleCallCustomer}>
+                  <Ionicons name="call" size={20} color="#10b981" />
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.immersiveQuickBtn} onPress={handleShareETA}>
+                  <Ionicons name="share-outline" size={20} color="#3b82f6" />
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={styles.immersiveQuickBtn} 
+                  onPress={handleReroute}
+                  disabled={isRerouting}
+                >
+                  {isRerouting ? (
+                    <ActivityIndicator size="small" color="#f59e0b" />
+                  ) : (
+                    <Ionicons name="refresh" size={20} color="#f59e0b" />
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.immersiveQuickBtn, undoHistory.length === 0 && { opacity: 0.4 }]} 
+                  onPress={handleUndo}
+                  disabled={undoHistory.length === 0}
+                >
+                  <Ionicons name="arrow-undo" size={20} color="#8b5cf6" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Main Actions - Large buttons */}
+              <View style={styles.immersiveMainActions}>
+                <TouchableOpacity style={styles.immersiveSkipBtn} onPress={handleSkipStop}>
+                  <Ionicons name="play-skip-forward" size={24} color="#f59e0b" />
+                </TouchableOpacity>
+                
+                <TouchableOpacity style={styles.immersiveDeliveredBtn} onPress={handleMarkDelivered}>
+                  <Ionicons name="checkmark" size={28} color="#fff" />
+                  <Text style={styles.immersiveDeliveredText}>Delivered</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity style={styles.immersiveFailedBtn} onPress={handleMarkFailed}>
+                  <Ionicons name="close" size={24} color="#ef4444" />
+                </TouchableOpacity>
+              </View>
             </View>
-
-            {/* Main Action Buttons - Large Touch Targets */}
-            <View style={styles.navMainActions}>
-              <TouchableOpacity style={styles.navActionSkip} onPress={handleSkipStop}>
-                <Ionicons name="play-skip-forward" size={26} color="#f59e0b" />
-                <Text style={styles.navActionSkipText}>Skip</Text>
+          ) : (
+            /* Minimal Bottom Bar - Just main action */
+            <View style={[styles.immersiveBottomMinimal, { paddingBottom: insets.bottom + 8 }]}>
+              <TouchableOpacity 
+                style={styles.immersiveMinimalInfo} 
+                onPress={() => setImmersiveMode(false)}
+              >
+                <Text style={styles.immersiveMinimalStop}>
+                  Stop {currentStopNumber}/{totalStops}
+                </Text>
+                <Ionicons name="chevron-up" size={18} color="#64748b" />
               </TouchableOpacity>
               
-              <TouchableOpacity style={styles.navActionDelivered} onPress={handleMarkDelivered}>
-                <Ionicons name="checkmark-circle" size={32} color="#fff" />
-                <Text style={styles.navActionDeliveredText}>Delivered</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.navActionFailed} onPress={handleMarkFailed}>
-                <Ionicons name="close-circle" size={26} color="#ef4444" />
-                <Text style={styles.navActionFailedText}>Failed</Text>
+              <TouchableOpacity style={styles.immersiveMinimalDelivered} onPress={handleMarkDelivered}>
+                <Ionicons name="checkmark" size={26} color="#fff" />
               </TouchableOpacity>
             </View>
-          </View>
+          )}
         </>
       )}
 
