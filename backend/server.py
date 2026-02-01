@@ -1306,7 +1306,25 @@ async def optimize_route(
             algorithm_used = "nearest_neighbor"  # Fast for large routes
     
     # Apply selected algorithm
-    if algorithm_used == "mapbox":
+    if algorithm_used == "aws":
+        try:
+            optimized_stops = await aws_route_optimize(
+                stops if not current_loc_stop else stops[1:],
+                current_latitude=request.current_latitude,
+                current_longitude=request.current_longitude
+            )
+            reasoning = f"Optimized using AWS Location Service (road-based matrix)"
+        except Exception as e:
+            print(f"AWS optimization failed: {e}, falling back to 2-opt")
+            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            route_indices = [stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized_stops = [stops[i] for i in improved_indices]
+            if current_loc_stop:
+                optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
+            reasoning = f"AWS failed ({str(e)[:50]}), used 2-Opt fallback"
+    
+    elif algorithm_used == "mapbox":
         try:
             optimized_stops = await mapbox_optimize(
                 stops if not current_loc_stop else stops[1:],  # Exclude current location from optimization
