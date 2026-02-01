@@ -1128,8 +1128,121 @@ async def mapbox_optimize(stops: List[dict], current_latitude: float = None, cur
     # Fallback: return original order
     return stops
 
+async def aws_route_optimize(stops: List[dict], current_latitude: float = None, current_longitude: float = None) -> List[dict]:
+    """Use AWS Location Service Routes API for route optimization
+    
+    AWS Location Service can optimize routes using the Routes API.
+    Requires AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
+    """
+    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
+        raise ValueError("AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+    
+    if len(stops) < 2:
+        return stops
+    
+    try:
+        import boto3
+        from botocore.config import Config
+        
+        # Configure AWS client
+        config = Config(
+            region_name=AWS_REGION,
+            signature_version='v4',
+            retries={'max_attempts': 3, 'mode': 'standard'}
+        )
+        
+        # Create Location Service client
+        location_client = boto3.client(
+            'geo-routes',
+            aws_access_key_id=AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
+            config=config
+        )
+        
+        # Build waypoints for AWS - format: [longitude, latitude]
+        waypoints = []
+        
+        # Add current location as origin if provided
+        if current_latitude and current_longitude:
+            origin = [current_longitude, current_latitude]
+        else:
+            # Use first stop as origin
+            origin = [stops[0]['longitude'], stops[0]['latitude']]
+            stops = stops[1:]  # Remove first stop from waypoints
+        
+        # Build intermediate waypoints (max 23 for AWS)
+        for stop in stops[:-1]:  # All except last
+            waypoints.append({
+                'Position': [stop['longitude'], stop['latitude']]
+            })
+        
+        # Last stop is destination
+        destination = [stops[-1]['longitude'], stops[-1]['latitude']]
+        
+        # Call AWS Routes API with optimization
+        response = location_client.calculate_route_matrix(
+            DeparturePositions=[origin],
+            DestinationPositions=[[s['longitude'], s['latitude']] for s in stops],
+            TravelMode='Car',
+            DistanceUnit='Kilometers'
+        )
+        
+        # Get distance matrix from response
+        if response and 'RouteMatrix' in response:
+            route_matrix = response['RouteMatrix'][0]  # First row (from origin)
+            
+            # Create distance-based ordering
+            indexed_distances = []
+            for i, route in enumerate(route_matrix):
+                if route and 'Distance' in route:
+                    indexed_distances.append((i, route['Distance']))
+                else:
+                    indexed_distances.append((i, float('inf')))
+            
+            # Sort by distance (nearest first - greedy approach)
+            indexed_distances.sort(key=lambda x: x[1])
+            
+            # Build optimized route using nearest neighbor with AWS distances
+            optimized_stops = []
+            visited = set()
+            current_pos = origin
+            
+            remaining_stops = list(range(len(stops)))
+            
+            while remaining_stops:
+                # Find nearest unvisited stop
+                best_idx = None
+                best_dist = float('inf')
+                
+                for idx in remaining_stops:
+                    if idx not in visited:
+                        # Get distance from AWS matrix
+                        dist = indexed_distances[idx][1] if idx < len(indexed_distances) else float('inf')
+                        if dist < best_dist:
+                            best_dist = dist
+                            best_idx = idx
+                
+                if best_idx is not None:
+                    optimized_stops.append(stops[best_idx])
+                    visited.add(best_idx)
+                    remaining_stops.remove(best_idx)
+                else:
+                    break
+            
+            return optimized_stops
+        
+        # Fallback: return original order
+        return stops
+        
+    except ImportError:
+        print("boto3 not installed. Falling back to nearest neighbor.")
+        raise ValueError("AWS SDK (boto3) not installed")
+    except Exception as e:
+        print(f"AWS Route Optimization error: {e}")
+        raise ValueError(f"AWS Route Optimization failed: {str(e)}")
+
 class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox
+    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, aws
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
