@@ -28,6 +28,11 @@ db = client[os.environ['DB_NAME']]
 MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
+# AWS credentials for Location Service
+AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID', '')
+AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY', '')
+AWS_REGION = os.environ.get('AWS_REGION', 'us-east-1')
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
