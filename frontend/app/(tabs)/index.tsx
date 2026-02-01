@@ -1244,21 +1244,53 @@ export default function RouteScreen() {
       container: 'map',
       style: 'mapbox://styles/mapbox/navigation-night-v1',
       center: [currentLoc.longitude, currentLoc.latitude],
-      zoom: 18,
-      pitch: 75,
+      zoom: 17.5,
+      pitch: 70,
       bearing: ${bearing},
-      antialias: true
+      antialias: true,
+      maxPitch: 85
     });
     
-    // Enable 3D terrain
+    // Enable 3D terrain and sky for immersive view
     map.on('style.load', () => {
+      // Add 3D terrain
       map.addSource('mapbox-dem', {
         type: 'raster-dem',
         url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
         tileSize: 512,
         maxzoom: 14
       });
-      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.2 });
+      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 });
+      
+      // Add atmospheric sky for 3D effect
+      map.setFog({
+        color: 'rgb(20, 30, 50)',
+        'high-color': 'rgb(40, 60, 100)',
+        'horizon-blend': 0.08,
+        'space-color': 'rgb(10, 15, 30)',
+        'star-intensity': 0.5
+      });
+      
+      // Add 3D buildings
+      const layers = map.getStyle().layers;
+      const labelLayerId = layers.find(
+        (layer) => layer.type === 'symbol' && layer.layout['text-field']
+      )?.id;
+      
+      map.addLayer({
+        'id': '3d-buildings',
+        'source': 'composite',
+        'source-layer': 'building',
+        'filter': ['==', 'extrude', 'true'],
+        'type': 'fill-extrusion',
+        'minzoom': 15,
+        'paint': {
+          'fill-extrusion-color': '#1e293b',
+          'fill-extrusion-height': ['get', 'height'],
+          'fill-extrusion-base': ['get', 'min_height'],
+          'fill-extrusion-opacity': 0.7
+        }
+      }, labelLayerId);
     });
     
     // Create driver marker - store in global scope for updates
