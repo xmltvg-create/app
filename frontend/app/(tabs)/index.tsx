@@ -1321,10 +1321,11 @@ export default function RouteScreen() {
       }, labelLayerId);
     });
     
-    // Create driver marker - store in global scope for updates
+    // Create 3D driver marker with glow effects
     const driverEl = document.createElement('div');
     driverEl.className = 'nav-arrow';
-    const driverMarker = new mapboxgl.Marker(driverEl)
+    driverEl.innerHTML = '<div class="nav-glow"></div><div class="nav-ring"></div>';
+    const driverMarker = new mapboxgl.Marker({ element: driverEl, rotationAlignment: 'map', pitchAlignment: 'map' })
       .setLngLat([currentLoc.longitude, currentLoc.latitude])
       .addTo(map);
     
