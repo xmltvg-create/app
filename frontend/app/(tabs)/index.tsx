@@ -1069,7 +1069,7 @@ export default function RouteScreen() {
     
     const map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/dark-v11',
+      style: 'mapbox://styles/mapbox/light-v11',
       center: [${center[0]}, ${center[1]}],
       zoom: 11
     });
