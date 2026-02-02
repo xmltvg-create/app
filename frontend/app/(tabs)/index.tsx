@@ -2392,11 +2392,13 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 10,
     gap: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   actionBtnText: {
     color: '#e2e8f0',
