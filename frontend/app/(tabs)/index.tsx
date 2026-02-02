@@ -2505,10 +2505,12 @@ const styles = StyleSheet.create({
   stopItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     borderRadius: 10,
     padding: 10,
     marginBottom: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   stopItemCompleted: {
     backgroundColor: 'rgba(16, 185, 129, 0.1)',
