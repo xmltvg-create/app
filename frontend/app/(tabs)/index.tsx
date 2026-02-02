@@ -2401,9 +2401,9 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
   },
   actionBtnText: {
-    color: '#e2e8f0',
+    color: '#0f172a',
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '700',
   },
   actionBtnPrimary: {
     flexDirection: 'row',
