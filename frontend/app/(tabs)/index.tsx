@@ -490,6 +490,7 @@ export default function RouteScreen() {
     }
     
     await fetchNavigationData();
+    setShowAlgorithmPicker(false);
     setViewMode('navigating');
     setSidebarExpanded(false);
     
@@ -1290,7 +1291,7 @@ export default function RouteScreen() {
     
     const map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/navigation-night-v1',
+      style: 'mapbox://styles/mapbox/navigation-day-v1',
       center: [currentLoc.longitude, currentLoc.latitude],
       zoom: 17.5,
       pitch: 70,
@@ -1652,17 +1653,18 @@ export default function RouteScreen() {
         </>
       )}
 
-      {/* Collapsible Left Sidebar */}
-      <Animated.View 
-        style={[
-          styles.sidebar,
-          { 
-            width: sidebarWidth,
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 8,
-          }
-        ]}
-      >
+      {/* Collapsible Left Sidebar (planning only) */}
+      {viewMode === 'planning' && (
+        <Animated.View 
+          style={[
+            styles.sidebar,
+            { 
+              width: sidebarWidth,
+              paddingTop: insets.top + 8,
+              paddingBottom: insets.bottom + 8,
+            }
+          ]}
+        >
         {/* Sidebar Header */}
         <View style={styles.sidebarHeader}>
           <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
@@ -1933,9 +1935,10 @@ export default function RouteScreen() {
             )}
           </View>
         )}
-      </Animated.View>
+        </Animated.View>
+      )}
 
-      {/* Algorithm Picker Modal */}
+      {/* Algorithm Picker Modal */
       <Modal
         visible={showAlgorithmPicker}
         transparent
