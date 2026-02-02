@@ -1526,7 +1526,7 @@ export default function RouteScreen() {
               <Ionicons 
                 name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
                 size={32} 
-                color="#fff" 
+                color="#1d4ed8" 
               />
             </View>
             <View style={styles.immersiveTurnInfo}>
