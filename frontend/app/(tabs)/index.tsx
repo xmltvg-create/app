@@ -2550,9 +2550,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stopName: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '700',
   },
   stopNameCompleted: {
     color: '#64748b',
