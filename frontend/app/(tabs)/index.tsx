@@ -2649,9 +2649,9 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   stopItemDragging: {
-    backgroundColor: '#334155',
-    borderColor: '#3b82f6',
-    borderWidth: 1,
+    backgroundColor: '#f1f5f9',
+    borderColor: '#2563eb',
+    borderWidth: 2,
     transform: [{ scale: 1.02 }],
   },
   stopSuburb: {
