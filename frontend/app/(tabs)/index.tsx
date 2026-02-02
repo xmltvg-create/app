@@ -1938,7 +1938,7 @@ export default function RouteScreen() {
         </Animated.View>
       )}
 
-      {/* Algorithm Picker Modal */
+      {/* Algorithm Picker Modal */}
       <Modal
         visible={showAlgorithmPicker}
         transparent
