@@ -2655,42 +2655,23 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   
-  // Optimize Button Container
-  optimizeButtonContainer: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  optimizeMainBtn: {
-    flex: 1,
-    borderTopRightRadius: 0,
-    borderBottomRightRadius: 0,
-    borderRightWidth: 1,
-    borderRightColor: 'rgba(255,255,255,0.2)',
-  },
-  algorithmPickerBtn: {
-    backgroundColor: '#3b82f6',
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  
   // Algorithm Modal Styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
   algorithmModal: {
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     borderRadius: 20,
     padding: 20,
     width: '100%',
     maxWidth: 400,
     maxHeight: '80%',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   algorithmModalHeader: {
     flexDirection: 'row',
@@ -2700,13 +2681,14 @@ const styles = StyleSheet.create({
   },
   algorithmModalTitle: {
     fontSize: 20,
-    fontWeight: '700',
-    color: '#f1f5f9',
+    fontWeight: '800',
+    color: '#0f172a',
   },
   algorithmModalSubtitle: {
     fontSize: 14,
-    color: '#94a3b8',
+    color: '#475569',
     marginBottom: 16,
+    fontWeight: '600',
   },
   algorithmList: {
     maxHeight: 350,
@@ -2714,38 +2696,39 @@ const styles = StyleSheet.create({
   algorithmOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
     borderRadius: 12,
     padding: 14,
     marginBottom: 10,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   algorithmOptionSelected: {
-    borderColor: '#3b82f6',
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    borderColor: '#2563eb',
+    backgroundColor: 'rgba(37, 99, 235, 0.08)',
   },
   algorithmOptionContent: {
     flex: 1,
   },
   algorithmOptionName: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#e2e8f0',
+    fontWeight: '700',
+    color: '#0f172a',
     marginBottom: 4,
   },
   algorithmOptionNameSelected: {
-    color: '#3b82f6',
+    color: '#2563eb',
   },
   algorithmOptionDesc: {
     fontSize: 13,
-    color: '#94a3b8',
+    color: '#475569',
+    fontWeight: '600',
   },
   algorithmApplyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#3b82f6',
+    backgroundColor: '#2563eb',
     borderRadius: 12,
     paddingVertical: 14,
     marginTop: 16,
@@ -2753,7 +2736,7 @@ const styles = StyleSheet.create({
   },
   algorithmApplyText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#fff',
   },
 });
