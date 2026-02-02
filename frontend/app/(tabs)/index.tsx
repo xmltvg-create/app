@@ -576,17 +576,27 @@ export default function RouteScreen() {
   };
 
   const updateLiveRoute = async (location: { latitude: number; longitude: number }) => {
-    if (!navigationData || !mapboxToken) return;
+    if (!navigationData || !mapboxToken) {
+      console.log('[LiveRoute] Skipped: navData=', !!navigationData, 'token=', !!mapboxToken);
+      return;
+    }
     
     const currentLeg = navigationData.legs[currentLegIndex];
-    if (!currentLeg?.to_stop) return;
+    if (!currentLeg?.to_stop) {
+      console.log('[LiveRoute] No current leg or to_stop');
+      return;
+    }
     
     try {
       const coordinates = `${location.longitude},${location.latitude};${currentLeg.to_stop.longitude},${currentLeg.to_stop.latitude}`;
+      console.log('[LiveRoute] Fetching from API:', coordinates);
       
       const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
+      console.log('[LiveRoute] Response status:', response.status);
+      
       if (response.ok) {
         const data = await response.json();
+        console.log('[LiveRoute] Got data, geometry coords:', data.geometry?.coordinates?.length || 0);
         setLiveRoute(data);
         
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
