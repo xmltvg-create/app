@@ -76,7 +76,9 @@ export default function RouteScreen() {
   
   // Algorithm selection
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
-  const [selectedAlgorithm, setSelectedAlgorithm] = useState<'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright'>('auto');
+  const [selectedAlgorithm, setSelectedAlgorithm] = useState<
+    'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'aws'
+  >('auto');
   
   // Navigation state
   const [navigationData, setNavigationData] = useState<NavigationData | null>(null);
@@ -2012,7 +2014,7 @@ export default function RouteScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
     flexDirection: 'row',
   },
   mapContainer: {
@@ -2030,10 +2032,10 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#f1f5f9',
   },
   mapPlaceholderText: {
-    color: '#94a3b8',
+    color: '#475569',
     marginTop: 12,
   },
   
@@ -2049,17 +2051,19 @@ const styles = StyleSheet.create({
     right: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(30, 64, 175, 0.95)',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: 16,
     paddingVertical: 10,
     paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
     zIndex: 20,
   },
   immersiveManeuver: {
     width: 48,
     height: 48,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(59, 130, 246, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -2068,12 +2072,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   immersiveTurnDistance: {
-    color: '#93c5fd',
+    color: '#1d4ed8',
     fontSize: 13,
     fontWeight: '700',
   },
   immersiveTurnText: {
-    color: '#fff',
+    color: '#0f172a',
     fontSize: 15,
     fontWeight: '600',
   },
@@ -2081,7 +2085,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
@@ -2091,22 +2095,24 @@ const styles = StyleSheet.create({
   immersiveSpeedDisplay: {
     position: 'absolute',
     left: 12,
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: 12,
     paddingVertical: 8,
     paddingHorizontal: 12,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
     zIndex: 15,
   },
   immersiveSpeedValue: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 28,
     fontWeight: '800',
   },
   immersiveSpeedUnit: {
-    color: '#64748b',
+    color: '#475569',
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   
   // Stats Row - Right side (ETA + Distance)
@@ -2120,16 +2126,18 @@ const styles = StyleSheet.create({
   immersiveStatChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: 10,
     paddingVertical: 6,
     paddingHorizontal: 10,
     gap: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
   },
   immersiveStatText: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   
   // Full Bottom Panel
@@ -2138,11 +2146,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingTop: 16,
     paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
     zIndex: 20,
   },
   immersiveStopRow: {
@@ -2173,15 +2183,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   immersiveStopName: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   immersiveVoiceBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2197,7 +2209,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2254,11 +2268,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 12,
     paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
     zIndex: 20,
   },
   immersiveMinimalInfo: {
@@ -2267,9 +2283,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   immersiveMinimalStop: {
-    color: '#94a3b8',
+    color: '#334155',
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   immersiveMinimalDelivered: {
     width: 56,
@@ -2282,9 +2298,9 @@ const styles = StyleSheet.create({
   
   // Sidebar styles
   sidebar: {
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: 'rgba(255, 255, 255, 0.97)',
     borderRightWidth: 1,
-    borderRightColor: '#1e293b',
+    borderRightColor: '#e2e8f0',
     zIndex: 10,
   },
   sidebarHeader: {
@@ -2293,10 +2309,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e2e8f0',
   },
   sidebarTitle: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 20,
     fontWeight: '800',
     letterSpacing: -0.5,
@@ -2305,7 +2321,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2323,7 +2341,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e2e8f0',
   },
   statCompactItem: {
     flexDirection: 'row',
@@ -2338,9 +2356,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statCompactValue: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   expandedContent: {
     flex: 1,
@@ -2351,7 +2369,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e2e8f0',
   },
   routeStatRow: {
     flexDirection: 'row',
@@ -2359,8 +2377,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   routeStatText: {
-    color: '#94a3b8',
+    color: '#475569',
     fontSize: 13,
+    fontWeight: '600',
   },
   sidebarActions: {
     padding: 12,
