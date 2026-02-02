@@ -1448,8 +1448,18 @@ export default function RouteScreen() {
       };
       
       window.updateLiveRoute = function(geometry) {
-        if (!geometry || !window.map || !window.map.getSource('live-route')) return;
-        window.map.getSource('live-route').setData({
+        console.log('updateLiveRoute called:', geometry ? 'has data' : 'no data');
+        if (!geometry || !window.map) {
+          console.log('Missing geometry or map');
+          return;
+        }
+        var source = window.map.getSource('live-route');
+        if (!source) {
+          console.log('live-route source not found');
+          return;
+        }
+        console.log('Updating live-route with', geometry.coordinates ? geometry.coordinates.length : 0, 'coords');
+        source.setData({
           type: 'Feature',
           geometry: geometry
         });
