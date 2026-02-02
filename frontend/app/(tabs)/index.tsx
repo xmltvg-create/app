@@ -177,6 +177,14 @@ export default function RouteScreen() {
     setIsMapReady(false);
   }, [viewMode]);
 
+  // Fetch initial route when map becomes ready during navigation
+  useEffect(() => {
+    if (isMapReady && viewMode === 'navigating' && currentLocation && navigationData) {
+      console.log('[Init] Map ready, fetching initial route...');
+      updateLiveRoute(currentLocation);
+    }
+  }, [isMapReady, viewMode, navigationData]);
+
   useEffect(() => {
     if (user) {
       fetchStops();
