@@ -1490,7 +1490,7 @@ async def aws_route_optimize(stops: List[dict], current_latitude: float = None, 
                                 for new_idx, orig_idx in enumerate(remaining):
                                     temp_matrix[orig_idx] = new_matrix['matrix'][0][new_idx]
                                 route_matrix = temp_matrix
-                        except:
+                        except Exception:
                             pass  # Continue with existing matrix
                 else:
                     # Add remaining stops in original order
