@@ -1323,10 +1323,7 @@ export default function RouteScreen() {
       box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5);
       animation: marker-pulse 1.5s infinite;
     }
-    .stop-marker.completed { background: #059669 !important; opacity: 0.7; }
-    .stop-marker.high { background: #dc2626; }
-    .stop-marker.medium { background: #2563eb; }
-    .stop-marker.low { background: #6b7280; }
+    .stop-marker.completed { opacity: 0.5 !important; }
     
     @keyframes marker-pulse {
       0%, 100% { box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5); }
