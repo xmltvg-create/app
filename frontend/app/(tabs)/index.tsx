@@ -1065,7 +1065,8 @@ export default function RouteScreen() {
       lat: stop.latitude,
       label: (index + 1).toString(),
       name: stop.name || stop.address,
-      priority: stop.priority,
+      suburb: stop.suburb || null,
+      suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed,
     })));
     
