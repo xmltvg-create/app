@@ -1124,7 +1124,11 @@ export default function RouteScreen() {
         const bounds = new mapboxgl.LngLatBounds();
         markers.forEach(m => bounds.extend([m.lng, m.lat]));
         if (currentLoc) bounds.extend([currentLoc.longitude, currentLoc.latitude]);
-        map.fitBounds(bounds, { padding: 60 });
+        map.fitBounds(bounds, { 
+          padding: 60,
+          duration: 1000,
+          easing: function(t) { return t * (2 - t); }
+        });
       }
     });
   </script>
