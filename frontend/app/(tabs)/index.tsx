@@ -1138,7 +1138,8 @@ export default function RouteScreen() {
     
     markers.forEach((m, i) => {
       const el = document.createElement('div');
-      el.className = 'marker marker-' + m.priority + (m.completed ? ' marker-completed' : '');
+      el.className = 'marker' + (m.completed ? ' marker-completed' : '');
+      el.style.backgroundColor = m.suburbColor;
       el.textContent = m.label;
       new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
