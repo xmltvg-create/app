@@ -16,7 +16,7 @@ export interface MapViewRef {
 }
 
 export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
-  ({ html, style, onMapReady }, ref) => {
+  ({ html, style, onMapReady, onMessage }, ref) => {
     const webViewRef = useRef<any>(null);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const isReadyRef = useRef(false);
