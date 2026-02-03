@@ -70,6 +70,8 @@ export default function RouteScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState<{ distance: number; duration: number } | null>(null);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  const [stopsCollapsed, setStopsCollapsed] = useState(false);
+  const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
   
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('planning');
