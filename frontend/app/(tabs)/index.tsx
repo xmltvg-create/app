@@ -1307,114 +1307,53 @@ export default function RouteScreen() {
       antialias: true,
       maxPitch: 85,
       fadeDuration: 0,
-      renderWorldCopies: false,
-      trackResize: true,
-      refreshExpiredTiles: false,
-      interactive: false
+      renderWorldCopies: false
     });
     
-    // Ultra-smooth interpolation with GPS buffer
-    let currentPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
-    let targetPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
-    let displayPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
-    let currentHeading = ${bearing};
-    let targetHeading = ${bearing};
+    // Simple smooth position tracking
+    let displayLng = currentLoc.longitude;
+    let displayLat = currentLoc.latitude;
     let displayHeading = ${bearing};
-    let animating = false;
-    let lastFrameTime = performance.now();
+    let targetLng = currentLoc.longitude;
+    let targetLat = currentLoc.latitude;
+    let targetHeading = ${bearing};
     
-    // Buffer to store GPS updates and smooth them
-    const gpsBuffer = [];
-    const MAX_BUFFER_SIZE = 5;
-    
-    function lerp(start, end, t) {
-      return start + (end - start) * t;
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function lerpAngle(a, b, t) {
+      let d = b - a;
+      while (d > 180) d -= 360;
+      while (d < -180) d += 360;
+      return a + d * t;
     }
     
-    function lerpAngle(start, end, t) {
-      let diff = end - start;
-      while (diff > 180) diff -= 360;
-      while (diff < -180) diff += 360;
-      return start + diff * t;
-    }
-    
-    // Cubic easing for extra smoothness
-    function easeOutCubic(t) {
-      return 1 - Math.pow(1 - t, 3);
-    }
-    
-    function smoothAnimate() {
-      if (!animating) return;
+    // Smooth animation loop
+    function animate() {
+      // Ultra smooth - 2% movement per frame
+      displayLng = lerp(displayLng, targetLng, 0.02);
+      displayLat = lerp(displayLat, targetLat, 0.02);
+      displayHeading = lerpAngle(displayHeading, targetHeading, 0.03);
       
-      const now = performance.now();
-      const deltaMs = now - lastFrameTime;
-      lastFrameTime = now;
-      
-      // Normalize to 60fps (16.67ms per frame)
-      const deltaFactor = Math.min(deltaMs / 16.67, 3);
-      
-      // Very smooth interpolation - lower values = smoother
-      const posSmooth = 0.02 * deltaFactor;  // Ultra slow position smoothing
-      const headSmooth = 0.03 * deltaFactor; // Ultra slow heading smoothing
-      
-      // First interpolate target toward buffered average
-      if (gpsBuffer.length > 0) {
-        let avgLng = 0, avgLat = 0, avgHead = 0;
-        let headCount = 0;
-        
-        for (const pt of gpsBuffer) {
-          avgLng += pt.lng;
-          avgLat += pt.lat;
-          if (pt.heading !== undefined) {
-            avgHead += pt.heading;
-            headCount++;
-          }
-        }
-        avgLng /= gpsBuffer.length;
-        avgLat /= gpsBuffer.length;
-        if (headCount > 0) avgHead /= headCount;
-        
-        targetPos.lng = avgLng;
-        targetPos.lat = avgLat;
-        if (headCount > 0) targetHeading = avgHead;
-      }
-      
-      // Smoothly move current position toward target
-      currentPos.lng = lerp(currentPos.lng, targetPos.lng, posSmooth * 2);
-      currentPos.lat = lerp(currentPos.lat, targetPos.lat, posSmooth * 2);
-      currentHeading = lerpAngle(currentHeading, targetHeading, headSmooth * 2);
-      
-      // Then smoothly move display position toward current (double buffered)
-      displayPos.lng = lerp(displayPos.lng, currentPos.lng, posSmooth);
-      displayPos.lat = lerp(displayPos.lat, currentPos.lat, posSmooth);
-      displayHeading = lerpAngle(displayHeading, currentHeading, headSmooth);
-      
-      // Normalize heading
-      while (displayHeading > 360) displayHeading -= 360;
-      while (displayHeading < 0) displayHeading += 360;
-      
-      // Update marker position
       if (window.driverMarker) {
-        window.driverMarker.setLngLat([displayPos.lng, displayPos.lat]);
+        window.driverMarker.setLngLat([displayLng, displayLat]);
         window.driverMarker.setRotation(displayHeading);
       }
       
-      // Update camera with smooth easing
       if (window.map) {
         window.map.easeTo({
-          center: [displayPos.lng, displayPos.lat],
+          center: [displayLng, displayLat],
           bearing: displayHeading,
-          duration: 50,
-          easing: easeOutCubic
+          duration: 100,
+          easing: function(t) { return t; }
         });
       }
       
-      requestAnimationFrame(smoothAnimate);
+      requestAnimationFrame(animate);
     }
     
-    // Start animation loop immediately
-    animating = true;
-    smoothAnimate();
+    // Start animation after map loads
+    map.on('load', function() {
+      animate();
+    });
     
     // Enable 3D terrain and sky for immersive view
     map.on('style.load', () => {
