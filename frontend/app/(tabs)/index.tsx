@@ -1522,9 +1522,10 @@ export default function RouteScreen() {
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
-        targetLng = lng;
-        targetLat = lat;
-        targetHeading = heading;
+        // Just update the GPS target - smooth system will handle interpolation
+        gpsLng = lng;
+        gpsLat = lat;
+        gpsHeading = heading;
       };
       
       window.updateLiveRoute = function(geometry) {
