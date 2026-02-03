@@ -1872,12 +1872,26 @@ export default function RouteScreen() {
 
               {/* Stops List - Draggable */}
               <View style={styles.stopsSection}>
-                <View style={styles.stopsSectionHeader}>
+                <TouchableOpacity 
+                  style={styles.stopsSectionHeader}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setStopsCollapsed(!stopsCollapsed);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons 
+                    name={stopsCollapsed ? "chevron-forward" : "chevron-down"} 
+                    size={16} 
+                    color="#64748b" 
+                  />
                   <Text style={styles.stopsSectionTitle}>Stops</Text>
                   <Text style={styles.stopsCount}>{stops.length}</Text>
+                  <View style={{ flex: 1 }} />
                   <TouchableOpacity 
                     style={[styles.reorderToggle, isDragMode && styles.reorderToggleActive]}
-                    onPress={() => {
+                    onPress={(e) => {
+                      e.stopPropagation();
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                       setIsDragMode(!isDragMode);
                     }}
@@ -1888,8 +1902,9 @@ export default function RouteScreen() {
                       color={isDragMode ? "#10b981" : "#64748b"} 
                     />
                   </TouchableOpacity>
-                </View>
+                </TouchableOpacity>
                 
+                {!stopsCollapsed && (
                 {stops.length === 0 ? (
                   <View style={styles.emptyState}>
                     <Ionicons name="location-outline" size={32} color="#475569" />
