@@ -1918,7 +1918,6 @@ export default function RouteScreen() {
                   </TouchableOpacity>
                 </TouchableOpacity>
                 
-                {!stopsCollapsed && (
                 {stops.length === 0 ? (
                   <View style={styles.emptyState}>
                     <Ionicons name="location-outline" size={32} color="#475569" />
