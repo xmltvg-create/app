@@ -1493,150 +1493,23 @@ export default function RouteScreen() {
         targetHeading = heading;
       };
       
-      // Store current route coordinates for smooth morphing
-      let currentRouteCoords = [];
-      let targetRouteCoords = [];
-      let routeAnimating = false;
-      
-      function lerpCoord(start, end, t) {
-        return [
-          start[0] + (end[0] - start[0]) * t,
-          start[1] + (end[1] - start[1]) * t
-        ];
-      }
-      
-      function interpolateRoute(from, to, t) {
-        // If arrays are very different sizes, blend more gradually
-        if (from.length === 0) return to;
-        
-        const result = [];
-        const maxLen = Math.max(from.length, to.length);
-        const minLen = Math.min(from.length, to.length);
-        
-        // Interpolate common points
-        for (let i = 0; i < minLen; i++) {
-          const fromRatio = i / (from.length - 1 || 1);
-          const toRatio = i / (to.length - 1 || 1);
-          const fromIdx = Math.floor(fromRatio * (from.length - 1));
-          const toIdx = Math.floor(toRatio * (to.length - 1));
-          result.push(lerpCoord(from[fromIdx], to[toIdx], t));
-        }
-        
-        // If target has more points, gradually add them
-        if (to.length > from.length) {
-          const extraPoints = to.length - from.length;
-          const pointsToAdd = Math.ceil(extraPoints * t);
-          for (let i = 0; i < pointsToAdd; i++) {
-            result.push(to[from.length + i]);
-          }
-        }
-        
-        return result;
-      }
-      
-      function animateRoute() {
-        if (!routeAnimating) return;
-        
-        const smoothing = 0.08; // Lower = smoother
-        
-        // Interpolate current coords toward target
-        if (currentRouteCoords.length === 0) {
-          currentRouteCoords = targetRouteCoords.slice();
-        } else {
-          currentRouteCoords = interpolateRoute(currentRouteCoords, targetRouteCoords, smoothing);
-        }
-        
-        // Update the map source
-        const source = window.map && window.map.getSource('live-route');
-        if (source && currentRouteCoords.length > 0) {
-          source.setData({
-            type: 'Feature',
-            geometry: { type: 'LineString', coordinates: currentRouteCoords }
-          });
-        }
-        
-        // Check if we're close enough to stop
-        let maxDiff = 0;
-        const checkLen = Math.min(currentRouteCoords.length, targetRouteCoords.length, 20);
-        for (let i = 0; i < checkLen; i++) {
-          if (currentRouteCoords[i] && targetRouteCoords[i]) {
-            const diff = Math.abs(currentRouteCoords[i][0] - targetRouteCoords[i][0]) + 
-                         Math.abs(currentRouteCoords[i][1] - targetRouteCoords[i][1]);
-            maxDiff = Math.max(maxDiff, diff);
-          }
-        }
-        
-        if (maxDiff > 0.0000001 || currentRouteCoords.length !== targetRouteCoords.length) {
-          requestAnimationFrame(animateRoute);
-        } else {
-          routeAnimating = false;
-        }
-      }
-      
       window.updateLiveRoute = function(geometry) {
         if (!geometry || !geometry.coordinates || !window.map) return;
-        
-        targetRouteCoords = geometry.coordinates;
-        
-        if (!routeAnimating) {
-          routeAnimating = true;
-          animateRoute();
-        }
+        var source = window.map.getSource('live-route');
+        if (!source) return;
+        source.setData({
+          type: 'Feature',
+          geometry: geometry
+        });
       };
       
-      // Store current traveled path for smooth updates
-      let currentTraveledCoords = [];
-      let targetTraveledCoords = [];
-      let traveledAnimating = false;
-      
-      function animateTraveledPath() {
-        if (!traveledAnimating) return;
-        
-        const smoothing = 0.12;
-        
-        if (currentTraveledCoords.length === 0) {
-          currentTraveledCoords = targetTraveledCoords.slice();
-        } else {
-          // For traveled path, we mainly add new points smoothly
-          const newPoints = targetTraveledCoords.length - currentTraveledCoords.length;
-          if (newPoints > 0) {
-            // Add new points one at a time smoothly
-            const pointsToAdd = Math.max(1, Math.ceil(newPoints * smoothing));
-            for (let i = 0; i < pointsToAdd && currentTraveledCoords.length < targetTraveledCoords.length; i++) {
-              currentTraveledCoords.push(targetTraveledCoords[currentTraveledCoords.length]);
-            }
-          }
-          // Also smooth existing points positions
-          for (let i = Math.max(0, currentTraveledCoords.length - 10); i < currentTraveledCoords.length; i++) {
-            if (targetTraveledCoords[i]) {
-              currentTraveledCoords[i] = lerpCoord(currentTraveledCoords[i], targetTraveledCoords[i], smoothing);
-            }
-          }
-        }
-        
-        const source = window.map && window.map.getSource('traveled-path');
-        if (source && currentTraveledCoords.length > 0) {
-          source.setData({
-            type: 'Feature',
-            geometry: { type: 'LineString', coordinates: currentTraveledCoords }
-          });
-        }
-        
-        if (currentTraveledCoords.length < targetTraveledCoords.length) {
-          requestAnimationFrame(animateTraveledPath);
-        } else {
-          traveledAnimating = false;
-        }
-      }
-      
       window.updateTraveledPath = function(path) {
-        if (!window.map || !path) return;
-        targetTraveledCoords = path.map(function(p) { return [p.lng, p.lat]; });
-        
-        if (!traveledAnimating) {
-          traveledAnimating = true;
-          animateTraveledPath();
-        }
+        if (!window.map || !window.map.getSource('traveled-path') || !path) return;
+        const coords = path.map(function(p) { return [p.lng, p.lat]; });
+        window.map.getSource('traveled-path').setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: coords }
+        });
       };
       
       // Signal map is ready
