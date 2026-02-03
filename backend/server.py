@@ -542,6 +542,37 @@ async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(ge
         )
     return {"message": "Stops reordered"}
 
+@api_router.post("/stops/refresh-suburbs")
+async def refresh_suburbs(current_user: User = Depends(get_current_user)):
+    """Refresh/update suburbs for all stops that don't have one"""
+    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).to_list(1000)
+    
+    updated_count = 0
+    for stop in stops:
+        # Skip if already has suburb
+        if stop.get("suburb"):
+            continue
+        
+        # Try to extract suburb from address first
+        suburb = extract_suburb_from_address(stop.get("address", ""))
+        
+        # If not found, try reverse geocoding
+        if not suburb and stop.get("latitude") and stop.get("longitude"):
+            suburb = await reverse_geocode_suburb(stop["latitude"], stop["longitude"])
+        
+        # Update if we found a suburb
+        if suburb:
+            await db.stops.update_one(
+                {"id": stop["id"]},
+                {"$set": {"suburb": suburb}}
+            )
+            updated_count += 1
+        
+        # Small delay to avoid rate limiting
+        await asyncio.sleep(0.05)
+    
+    return {"message": f"Updated suburbs for {updated_count} stops", "updated_count": updated_count}
+
 # ===================== XLS Import Endpoints =====================
 
 async def geocode_address_async(address: str) -> Optional[Dict[str, float]]:
