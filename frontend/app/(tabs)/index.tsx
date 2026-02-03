@@ -1301,24 +1301,38 @@ export default function RouteScreen() {
       container: 'map',
       style: 'mapbox://styles/mapbox/navigation-day-v1',
       center: [currentLoc.longitude, currentLoc.latitude],
-      zoom: 17.5,
-      pitch: 70,
+      zoom: 17,
+      pitch: 60,
       bearing: ${bearing},
       antialias: true,
-      maxPitch: 85,
+      maxPitch: 75,
       fadeDuration: 0,
       renderWorldCopies: false
     });
     
-    // Simple smooth position tracking
-    let displayLng = currentLoc.longitude;
-    let displayLat = currentLoc.latitude;
-    let displayHeading = ${bearing};
-    let targetLng = currentLoc.longitude;
-    let targetLat = currentLoc.latitude;
-    let targetHeading = ${bearing};
+    // ========== ULTRA-SMOOTH NAVIGATION SYSTEM ==========
+    // Inspired by professional delivery apps like Beans Route
     
-    function lerp(a, b, t) { return a + (b - a) * t; }
+    // Current actual position (from GPS)
+    let gpsLng = currentLoc.longitude;
+    let gpsLat = currentLoc.latitude;
+    let gpsHeading = ${bearing};
+    
+    // Smoothed display position (what we show)
+    let smoothLng = currentLoc.longitude;
+    let smoothLat = currentLoc.latitude;
+    let smoothHeading = ${bearing};
+    
+    // Camera is currently animating
+    let isAnimating = false;
+    let lastUpdateTime = 0;
+    const UPDATE_INTERVAL = 500; // Only update camera every 500ms
+    
+    // Smooth interpolation with easing
+    function lerp(a, b, t) { 
+      return a + (b - a) * t; 
+    }
+    
     function lerpAngle(a, b, t) {
       let d = b - a;
       while (d > 180) d -= 360;
@@ -1326,33 +1340,53 @@ export default function RouteScreen() {
       return a + d * t;
     }
     
-    // Smooth animation loop
-    function animate() {
-      // Ultra smooth - 2% movement per frame
-      displayLng = lerp(displayLng, targetLng, 0.02);
-      displayLat = lerp(displayLat, targetLat, 0.02);
-      displayHeading = lerpAngle(displayHeading, targetHeading, 0.03);
+    // Ease out cubic for smooth deceleration
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+    
+    // Smooth camera update - called at regular intervals
+    function updateCamera() {
+      const now = Date.now();
       
-      if (window.driverMarker) {
-        window.driverMarker.setLngLat([displayLng, displayLat]);
-        window.driverMarker.setRotation(displayHeading);
+      // Only update at fixed intervals for smoothness
+      if (now - lastUpdateTime < UPDATE_INTERVAL && isAnimating) {
+        requestAnimationFrame(updateCamera);
+        return;
       }
       
-      if (window.map) {
+      lastUpdateTime = now;
+      
+      // Smoothly interpolate toward GPS position
+      const smoothFactor = 0.15; // How fast to catch up
+      smoothLng = lerp(smoothLng, gpsLng, smoothFactor);
+      smoothLat = lerp(smoothLat, gpsLat, smoothFactor);
+      smoothHeading = lerpAngle(smoothHeading, gpsHeading, smoothFactor);
+      
+      // Update marker position instantly (marker follows smooth position)
+      if (window.driverMarker) {
+        window.driverMarker.setLngLat([smoothLng, smoothLat]);
+        window.driverMarker.setRotation(smoothHeading);
+      }
+      
+      // Animate camera smoothly over 400ms
+      if (window.map && !window.map.isMoving()) {
         window.map.easeTo({
-          center: [displayLng, displayLat],
-          bearing: displayHeading,
-          duration: 100,
-          easing: function(t) { return t; }
+          center: [smoothLng, smoothLat],
+          bearing: smoothHeading,
+          duration: 400,
+          easing: easeOutCubic,
+          essential: true
         });
       }
       
-      requestAnimationFrame(animate);
+      requestAnimationFrame(updateCamera);
     }
     
-    // Start animation after map loads
+    // Start the smooth update loop after map loads
     map.on('load', function() {
-      animate();
+      isAnimating = true;
+      updateCamera();
     });
     
     // Enable 3D terrain and sky for immersive view
