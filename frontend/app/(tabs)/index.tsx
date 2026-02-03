@@ -1144,6 +1144,22 @@ export default function RouteScreen() {
       el.className = 'marker' + (m.completed ? ' marker-completed' : '');
       el.style.backgroundColor = m.suburbColor;
       el.textContent = m.label;
+      el.style.cursor = 'pointer';
+      el.onclick = () => {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({ 
+            type: 'MARKER_CLICKED', 
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
+          }));
+        } else {
+          window.parent.postMessage({ 
+            type: 'MARKER_CLICKED', 
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
+          }, '*');
+        }
+      };
       new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
