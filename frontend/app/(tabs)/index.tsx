@@ -72,6 +72,7 @@ export default function RouteScreen() {
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [stopsCollapsed, setStopsCollapsed] = useState(false);
   const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
+  const [selectedStopModal, setSelectedStopModal] = useState<any>(null);
   
   // Toggle suburb collapse/expand
   const toggleSuburbCollapse = (suburb: string) => {
