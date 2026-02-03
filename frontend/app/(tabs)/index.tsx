@@ -1491,7 +1491,8 @@ export default function RouteScreen() {
     
     markers.forEach((m) => {
       const el = document.createElement('div');
-      el.className = 'stop-marker ' + m.priority + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
+      el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
+      el.style.backgroundColor = m.suburbColor;
       el.textContent = m.label;
       new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
