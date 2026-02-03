@@ -426,7 +426,7 @@ export default function ImportScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
   },
   header: {
     flexDirection: 'row',
@@ -435,16 +435,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e2e8f0',
   },
   headerTitle: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 18,
     fontWeight: '600',
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    backgroundColor: 'rgba(248, 250, 252, 0.9)',
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
@@ -465,14 +465,14 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   stepTitle: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 24,
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 12,
   },
   stepDescription: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 16,
     textAlign: 'center',
     lineHeight: 24,
@@ -497,11 +497,13 @@ const styles = StyleSheet.create({
   formatInfo: {
     marginTop: 40,
     padding: 20,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   formatTitle: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 16,
     fontWeight: '600',
     marginBottom: 16,
@@ -515,23 +517,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   formatText: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 14,
   },
   fileInfo: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     padding: 16,
     borderRadius: 12,
     marginBottom: 24,
     gap: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   fileDetails: {
     flex: 1,
   },
   fileName: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 16,
     fontWeight: '500',
   },
@@ -541,13 +545,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   sectionTitle: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 18,
     fontWeight: '600',
     marginBottom: 8,
   },
   sectionDescription: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 14,
     marginBottom: 20,
   },
@@ -561,7 +565,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   mappingLabelText: {
-    color: '#e2e8f0',
+    color: '#334155',
     fontSize: 14,
     fontWeight: '500',
   },
@@ -574,17 +578,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   columnChip: {
-    backgroundColor: '#1e293b',
+    backgroundColor: '#f1f5f9',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
     marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   columnChipSelected: {
     backgroundColor: '#3b82f6',
+    borderColor: '#3b82f6',
   },
   columnChipText: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 14,
   },
   columnChipTextSelected: {
@@ -596,12 +603,12 @@ const styles = StyleSheet.create({
   },
   previewHeader: {
     flexDirection: 'row',
-    backgroundColor: '#334155',
+    backgroundColor: '#e2e8f0',
     borderTopLeftRadius: 8,
     borderTopRightRadius: 8,
   },
   previewHeaderCell: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 12,
     fontWeight: '600',
     padding: 10,
@@ -610,12 +617,12 @@ const styles = StyleSheet.create({
   },
   previewRow: {
     flexDirection: 'row',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     borderBottomWidth: 1,
-    borderBottomColor: '#334155',
+    borderBottomColor: '#e2e8f0',
   },
   previewCell: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 12,
     padding: 10,
     minWidth: 120,
@@ -640,7 +647,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   processingText: {
-    color: '#f8fafc',
+    color: '#0f172a',
     fontSize: 18,
     textAlign: 'center',
     marginTop: 24,
@@ -655,10 +662,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 24,
     marginVertical: 24,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   resultItem: {
     alignItems: 'center',
@@ -667,7 +676,7 @@ const styles = StyleSheet.create({
   resultDivider: {
     width: 1,
     height: 40,
-    backgroundColor: '#334155',
+    backgroundColor: '#e2e8f0',
   },
   resultNumber: {
     color: '#10b981',
@@ -675,15 +684,17 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   resultLabel: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 14,
     marginTop: 4,
   },
   failedList: {
-    backgroundColor: '#1e293b',
+    backgroundColor: '#fef2f2',
     borderRadius: 12,
     padding: 16,
     marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#fecaca',
   },
   failedTitle: {
     color: '#ef4444',
@@ -692,7 +703,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   failedAddress: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 13,
     marginBottom: 6,
   },
