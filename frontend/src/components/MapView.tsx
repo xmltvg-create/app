@@ -5,6 +5,7 @@ interface MapViewProps {
   html: string;
   style?: any;
   onMapReady?: () => void;
+  onMessage?: (message: any) => void;
 }
 
 export interface MapViewRef {
