@@ -112,7 +112,7 @@ export default function LoginScreen() {
 
   return (
     <LinearGradient
-      colors={['#0f172a', '#1e293b', '#0f172a']}
+      colors={['#f8fafc', '#e2e8f0', '#f8fafc']}
       style={styles.container}
     >
       <View style={styles.content}>
@@ -164,10 +164,10 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
   },
   loadingText: {
-    color: '#94a3b8',
+    color: '#64748b',
     marginTop: 16,
     fontSize: 16,
   },
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 36,
     fontWeight: 'bold',
-    color: '#f8fafc',
+    color: '#0f172a',
     textAlign: 'center',
   },
   subtitle: {
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   },
   description: {
     fontSize: 16,
-    color: '#94a3b8',
+    color: '#475569',
     textAlign: 'center',
     lineHeight: 24,
     marginBottom: 32,
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   featureText: {
-    color: '#e2e8f0',
+    color: '#1e293b',
     fontSize: 16,
     marginLeft: 12,
   },
