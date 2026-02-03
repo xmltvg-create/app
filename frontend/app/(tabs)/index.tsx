@@ -933,9 +933,9 @@ export default function RouteScreen() {
           <View style={styles.stopInfo}>
             <Text 
               style={[styles.stopName, item.completed && styles.stopNameCompleted]} 
-              numberOfLines={1}
+              numberOfLines={2}
             >
-              {item.name || item.address.split(',')[0]}
+              {item.address}
             </Text>
             {item.suburb && (
               <Text style={styles.stopSuburb} numberOfLines={1}>
