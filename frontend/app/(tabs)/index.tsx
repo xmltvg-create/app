@@ -1549,12 +1549,12 @@ export default function RouteScreen() {
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
-        targetPos = { lat, lng };
-        targetHeading = heading;
+        // Add to GPS buffer for smoothing
+        gpsBuffer.push({ lat, lng, heading });
         
-        if (!animating) {
-          animating = true;
-          smoothAnimate();
+        // Keep buffer at max size (rolling window)
+        while (gpsBuffer.length > MAX_BUFFER_SIZE) {
+          gpsBuffer.shift();
         }
       };
       
