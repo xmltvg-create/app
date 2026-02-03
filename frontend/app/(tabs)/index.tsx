@@ -73,6 +73,20 @@ export default function RouteScreen() {
   const [stopsCollapsed, setStopsCollapsed] = useState(false);
   const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
   
+  // Toggle suburb collapse/expand
+  const toggleSuburbCollapse = (suburb: string) => {
+    setCollapsedSuburbs(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(suburb)) {
+        newSet.delete(suburb);
+      } else {
+        newSet.add(suburb);
+      }
+      return newSet;
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+  
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('planning');
   
