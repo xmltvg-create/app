@@ -1069,6 +1069,8 @@ export default function RouteScreen() {
       suburb: stop.suburb || null,
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed,
+      stopId: stop._id,
+      stopIndex: index,
     })));
     
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
