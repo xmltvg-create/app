@@ -108,6 +108,8 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
             if (data.type === 'MAP_READY') {
               isReadyRef.current = true;
               onMapReady?.();
+            } else if (data.type && onMessage) {
+              onMessage(data);
             }
           } catch (e) {}
         }}
