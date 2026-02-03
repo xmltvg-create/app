@@ -2387,7 +2387,7 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e2e8f0',
   },
   actionBtn: {
     flexDirection: 'row',
@@ -2525,7 +2525,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.2)',
   },
   stopItemPressed: {
-    backgroundColor: '#334155',
+    backgroundColor: '#e2e8f0',
   },
   stopIndex: {
     width: 26,
