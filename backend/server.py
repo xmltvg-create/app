@@ -1734,48 +1734,6 @@ async def optimize_route(
     algorithm_used = request.algorithm
     reasoning = ""
     
-    # If group_by_suburb is enabled, use suburb-based optimization
-    if request.group_by_suburb:
-        # Check if stops have suburb data
-        stops_with_suburbs = [s for s in stops if s.get('suburb')]
-        if len(stops_with_suburbs) >= len(stops) * 0.5:  # At least 50% have suburbs
-            optimized_stops = optimize_within_suburb_groups(stops, distance_matrix, start_index)
-            algorithm_used = "suburb_grouped"
-            reasoning = "Optimized by grouping stops within suburbs, then visiting nearest suburb first"
-            
-            # Remove current location stop from results
-            if current_loc_stop:
-                optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
-            
-            # Update stop orders in database
-            for index, stop in enumerate(optimized_stops):
-                if stop.get("id") != "current_location":
-                    await db.stops.update_one(
-                        {"id": stop["id"], "user_id": current_user.user_id},
-                        {"$set": {"order": index}}
-                    )
-            
-            # Calculate total distance
-            total_distance = 0
-            all_stops_for_distance = optimized_stops
-            if current_loc_stop:
-                all_stops_for_distance = [current_loc_stop] + optimized_stops
-            
-            for i in range(len(all_stops_for_distance) - 1):
-                coord1 = (all_stops_for_distance[i]["latitude"], all_stops_for_distance[i]["longitude"])
-                coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
-                total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
-            
-            return {
-                "message": "Route optimized",
-                "algorithm": algorithm_used,
-                "reasoning": reasoning,
-                "total_distance_km": round(total_distance, 2),
-                "stop_count": len(optimized_stops),
-                "started_from_current_location": current_loc_stop is not None,
-                "stops": optimized_stops
-            }
-    
     # Auto-select algorithm based on stop count
     if algorithm_used == "auto":
         if len(stops) <= 10:
