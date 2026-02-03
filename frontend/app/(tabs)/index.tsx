@@ -992,20 +992,28 @@ export default function RouteScreen() {
   const getSuburbColor = (suburb: string | null | undefined): string => {
     if (!suburb) return '#6b7280'; // Gray for no suburb
     
-    // Vibrant color palette
+    // Highly distinct color palette - maximized for visual differentiation
     const colors = [
-      '#ef4444', // Red
-      '#f59e0b', // Orange
-      '#10b981', // Green
-      '#3b82f6', // Blue
-      '#8b5cf6', // Purple
-      '#ec4899', // Pink
+      '#e11d48', // Bright Red
+      '#f97316', // Vivid Orange  
+      '#eab308', // Golden Yellow
+      '#22c55e', // Lime Green
+      '#10b981', // Emerald
       '#14b8a6', // Teal
-      '#f97316', // Dark Orange
       '#06b6d4', // Cyan
+      '#3b82f6', // Bright Blue
       '#6366f1', // Indigo
-      '#84cc16', // Lime
+      '#8b5cf6', // Purple
+      '#a855f7', // Violet
+      '#d946ef', // Fuchsia
+      '#ec4899', // Pink
       '#f43f5e', // Rose
+      '#fb923c', // Coral
+      '#4ade80', // Light Green
+      '#2dd4bf', // Aqua
+      '#60a5fa', // Sky Blue
+      '#c084fc', // Lavender
+      '#fb7185', // Salmon
     ];
     
     // Simple hash function for consistent color assignment
