@@ -3036,4 +3036,94 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#fff',
   },
+  // Stop Modal Styles
+  stopModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  stopModalBackdrop: {
+    flex: 1,
+  },
+  stopModalContent: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    paddingBottom: 32,
+  },
+  stopModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+  },
+  stopModalBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stopModalBadgeText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  stopModalClose: {
+    padding: 8,
+  },
+  stopModalBody: {
+    marginBottom: 24,
+  },
+  stopModalAddress: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 12,
+    lineHeight: 24,
+  },
+  stopModalSuburbContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 16,
+  },
+  stopModalSuburb: {
+    fontSize: 14,
+    color: '#64748b',
+    fontWeight: '500',
+  },
+  stopModalStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stopModalStatusText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  stopModalActions: {
+    gap: 12,
+  },
+  stopModalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    gap: 8,
+  },
+  stopModalBtnComplete: {
+    backgroundColor: '#10b981',
+  },
+  stopModalBtnNavigate: {
+    backgroundColor: '#3b82f6',
+  },
+  stopModalBtnText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+  },
 });
