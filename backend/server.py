@@ -1616,7 +1616,6 @@ class OptimizationRequest(BaseModel):
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
-    group_by_suburb: bool = True  # Group stops by suburb before optimizing
 
 
 def optimize_within_suburb_groups(stops: List[dict], distance_matrix: List[List[float]], start_index: int = 0) -> List[dict]:
