@@ -724,11 +724,12 @@ async def process_import(
             if pd.notna(name_val):
                 name = str(name_val).strip()
         
-        priority = "medium"
-        if field_mapping.priority and field_mapping.priority in df.columns:
-            priority_val = str(row.get(field_mapping.priority, '')).strip().lower()
-            if priority_val in ['high', 'medium', 'low']:
-                priority = priority_val
+        # Get mobile number if mapped
+        mobile_number = None
+        if field_mapping.mobile_number and field_mapping.mobile_number in df.columns:
+            mobile_val = row.get(field_mapping.mobile_number)
+            if pd.notna(mobile_val):
+                mobile_number = str(mobile_val).strip()
         
         notes = None
         if field_mapping.notes and field_mapping.notes in df.columns:
@@ -754,29 +755,16 @@ async def process_import(
                 except (ValueError, TypeError):
                     pass
         
-        time_window = None
-        if field_mapping.time_start and field_mapping.time_start in df.columns:
-            time_start_val = row.get(field_mapping.time_start)
-            time_end_val = None
-            if field_mapping.time_end and field_mapping.time_end in df.columns:
-                time_end_val = row.get(field_mapping.time_end)
-            
-            if pd.notna(time_start_val) or pd.notna(time_end_val):
-                time_window = TimeWindow(
-                    start=str(time_start_val).strip() if pd.notna(time_start_val) else None,
-                    end=str(time_end_val).strip() if pd.notna(time_end_val) else None
-                )
-        
         # Create stop
         max_order += 1
         stop = Stop(
             user_id=current_user.user_id,
             address=geo_result.get("place_name", address),
             name=name,
+            mobile_number=mobile_number,
             latitude=geo_result["latitude"],
             longitude=geo_result["longitude"],
-            priority=priority,
-            time_window=time_window,
+            priority="medium",  # Default priority
             notes=notes,
             weight=weight,
             quantity=quantity,
