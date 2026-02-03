@@ -119,16 +119,44 @@ export default function ImportScreen() {
       const data = await response.json();
       setPreviewData(data);
       
-      // Auto-detect address column
-      const addressColumn = data.columns.find((col: string) => 
-        col.toLowerCase().includes('address') || 
-        col.toLowerCase().includes('location') ||
-        col.toLowerCase().includes('destination')
-      );
+      // Auto-detect and match all columns
+      const columns = data.columns as string[];
+      const newMapping: FieldMapping = { address: '' };
       
-      if (addressColumn) {
-        setMapping(prev => ({ ...prev, address: addressColumn }));
-      }
+      // Helper function to find matching column
+      const findColumn = (patterns: string[]): string | undefined => {
+        return columns.find((col: string) => {
+          const colLower = col.toLowerCase().replace(/[_\s-]/g, '');
+          return patterns.some(pattern => colLower.includes(pattern));
+        });
+      };
+      
+      // Address patterns
+      const addressCol = findColumn(['address', 'location', 'destination', 'deliveryaddress', 'streetaddress', 'fulladdress', 'addr']);
+      if (addressCol) newMapping.address = addressCol;
+      
+      // Name patterns
+      const nameCol = findColumn(['name', 'customer', 'recipient', 'client', 'contact', 'customername', 'recipientname', 'contactname']);
+      if (nameCol) newMapping.name = nameCol;
+      
+      // Mobile/Phone patterns
+      const mobileCol = findColumn(['mobile', 'phone', 'cell', 'telephone', 'tel', 'phonenumber', 'mobilenumber', 'cellphone', 'contact']);
+      // Make sure we don't match 'contact' if it was already used for name
+      if (mobileCol && mobileCol !== nameCol) newMapping.mobile_number = mobileCol;
+      
+      // Notes patterns
+      const notesCol = findColumn(['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
+      if (notesCol) newMapping.notes = notesCol;
+      
+      // Weight patterns
+      const weightCol = findColumn(['weight', 'wt', 'kg', 'mass', 'parcelweight', 'packageweight']);
+      if (weightCol) newMapping.weight = weightCol;
+      
+      // Quantity patterns
+      const quantityCol = findColumn(['quantity', 'qty', 'count', 'amount', 'items', 'parcels', 'packages', 'units', 'pcs', 'pieces']);
+      if (quantityCol) newMapping.quantity = quantityCol;
+      
+      setMapping(newMapping);
       
       setStep('mapping');
     } catch (error: any) {
