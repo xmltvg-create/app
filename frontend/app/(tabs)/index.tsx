@@ -1548,29 +1548,38 @@ export default function RouteScreen() {
       }
       
       function interpolateRoute(from, to, t) {
-        // If arrays are very different sizes, just return target
-        if (Math.abs(from.length - to.length) > 50) return to;
+        // If arrays are very different sizes, blend more gradually
+        if (from.length === 0) return to;
         
         const result = [];
         const maxLen = Math.max(from.length, to.length);
+        const minLen = Math.min(from.length, to.length);
         
-        for (let i = 0; i < maxLen; i++) {
-          const fromIdx = Math.min(i, from.length - 1);
-          const toIdx = Math.min(i, to.length - 1);
-          
-          if (from[fromIdx] && to[toIdx]) {
-            result.push(lerpCoord(from[fromIdx], to[toIdx], t));
-          } else if (to[toIdx]) {
-            result.push(to[toIdx]);
+        // Interpolate common points
+        for (let i = 0; i < minLen; i++) {
+          const fromRatio = i / (from.length - 1 || 1);
+          const toRatio = i / (to.length - 1 || 1);
+          const fromIdx = Math.floor(fromRatio * (from.length - 1));
+          const toIdx = Math.floor(toRatio * (to.length - 1));
+          result.push(lerpCoord(from[fromIdx], to[toIdx], t));
+        }
+        
+        // If target has more points, gradually add them
+        if (to.length > from.length) {
+          const extraPoints = to.length - from.length;
+          const pointsToAdd = Math.ceil(extraPoints * t);
+          for (let i = 0; i < pointsToAdd; i++) {
+            result.push(to[from.length + i]);
           }
         }
+        
         return result;
       }
       
       function animateRoute() {
         if (!routeAnimating) return;
         
-        const smoothing = 0.15; // Adjust for smoothness (lower = smoother)
+        const smoothing = 0.08; // Lower = smoother
         
         // Interpolate current coords toward target
         if (currentRouteCoords.length === 0) {
@@ -1590,13 +1599,16 @@ export default function RouteScreen() {
         
         // Check if we're close enough to stop
         let maxDiff = 0;
-        for (let i = 0; i < Math.min(currentRouteCoords.length, targetRouteCoords.length); i++) {
-          const diff = Math.abs(currentRouteCoords[i][0] - targetRouteCoords[i][0]) + 
-                       Math.abs(currentRouteCoords[i][1] - targetRouteCoords[i][1]);
-          maxDiff = Math.max(maxDiff, diff);
+        const checkLen = Math.min(currentRouteCoords.length, targetRouteCoords.length, 20);
+        for (let i = 0; i < checkLen; i++) {
+          if (currentRouteCoords[i] && targetRouteCoords[i]) {
+            const diff = Math.abs(currentRouteCoords[i][0] - targetRouteCoords[i][0]) + 
+                         Math.abs(currentRouteCoords[i][1] - targetRouteCoords[i][1]);
+            maxDiff = Math.max(maxDiff, diff);
+          }
         }
         
-        if (maxDiff > 0.000001) {
+        if (maxDiff > 0.0000001 || currentRouteCoords.length !== targetRouteCoords.length) {
           requestAnimationFrame(animateRoute);
         } else {
           routeAnimating = false;
@@ -1622,7 +1634,7 @@ export default function RouteScreen() {
       function animateTraveledPath() {
         if (!traveledAnimating) return;
         
-        const smoothing = 0.2;
+        const smoothing = 0.12;
         
         if (currentTraveledCoords.length === 0) {
           currentTraveledCoords = targetTraveledCoords.slice();
@@ -1630,15 +1642,17 @@ export default function RouteScreen() {
           // For traveled path, we mainly add new points smoothly
           const newPoints = targetTraveledCoords.length - currentTraveledCoords.length;
           if (newPoints > 0) {
-            // Add new points gradually
+            // Add new points one at a time smoothly
             const pointsToAdd = Math.max(1, Math.ceil(newPoints * smoothing));
             for (let i = 0; i < pointsToAdd && currentTraveledCoords.length < targetTraveledCoords.length; i++) {
               currentTraveledCoords.push(targetTraveledCoords[currentTraveledCoords.length]);
             }
           }
-          // Also smooth existing points
-          for (let i = 0; i < Math.min(currentTraveledCoords.length, targetTraveledCoords.length); i++) {
-            currentTraveledCoords[i] = lerpCoord(currentTraveledCoords[i], targetTraveledCoords[i], smoothing);
+          // Also smooth existing points positions
+          for (let i = Math.max(0, currentTraveledCoords.length - 10); i < currentTraveledCoords.length; i++) {
+            if (targetTraveledCoords[i]) {
+              currentTraveledCoords[i] = lerpCoord(currentTraveledCoords[i], targetTraveledCoords[i], smoothing);
+            }
           }
         }
         
