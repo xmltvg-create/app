@@ -27,9 +27,7 @@ interface PreviewData {
 interface FieldMapping {
   address: string;
   name?: string;
-  priority?: string;
-  time_start?: string;
-  time_end?: string;
+  mobile_number?: string;
   notes?: string;
   weight?: string;
   quantity?: string;
