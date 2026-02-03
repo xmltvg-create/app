@@ -1310,24 +1310,22 @@ export default function RouteScreen() {
       renderWorldCopies: false,
       trackResize: true,
       refreshExpiredTiles: false,
-      interactive: false  // Disable user interaction for smoother camera
+      interactive: false
     });
     
-    // Ultra-smooth interpolation system with velocity damping
+    // Ultra-smooth interpolation with GPS buffer
     let currentPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
     let targetPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
-    let velocityPos = { lng: 0, lat: 0 };
+    let displayPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
     let currentHeading = ${bearing};
     let targetHeading = ${bearing};
-    let velocityHeading = 0;
+    let displayHeading = ${bearing};
     let animating = false;
-    let lastTime = performance.now();
+    let lastFrameTime = performance.now();
     
-    // Smoothing parameters - lower = smoother
-    const positionSmoothing = 0.04;  // Position lerp factor
-    const headingSmoothing = 0.06;   // Heading lerp factor
-    const velocityDamping = 0.92;    // Velocity decay
-    const velocityInfluence = 0.3;   // How much velocity affects movement
+    // Buffer to store GPS updates and smooth them
+    const gpsBuffer = [];
+    const MAX_BUFFER_SIZE = 5;
     
     function lerp(start, end, t) {
       return start + (end - start) * t;
@@ -1340,58 +1338,83 @@ export default function RouteScreen() {
       return start + diff * t;
     }
     
-    // Easing function for extra smoothness
-    function easeOutQuad(t) {
-      return t * (2 - t);
+    // Cubic easing for extra smoothness
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
     }
     
     function smoothAnimate() {
       if (!animating) return;
       
       const now = performance.now();
-      const deltaTime = Math.min((now - lastTime) / 16.67, 2); // Normalize to 60fps, cap at 2x
-      lastTime = now;
+      const deltaMs = now - lastFrameTime;
+      lastFrameTime = now;
       
-      // Calculate target deltas
-      const deltaLng = targetPos.lng - currentPos.lng;
-      const deltaLat = targetPos.lat - currentPos.lat;
+      // Normalize to 60fps (16.67ms per frame)
+      const deltaFactor = Math.min(deltaMs / 16.67, 3);
       
-      // Update velocity with damping
-      velocityPos.lng = velocityPos.lng * velocityDamping + deltaLng * (1 - velocityDamping);
-      velocityPos.lat = velocityPos.lat * velocityDamping + deltaLat * (1 - velocityDamping);
+      // Very smooth interpolation - lower values = smoother
+      const posSmooth = 0.02 * deltaFactor;  // Ultra slow position smoothing
+      const headSmooth = 0.03 * deltaFactor; // Ultra slow heading smoothing
       
-      // Apply smoothed position with velocity influence
-      const smoothFactor = easeOutQuad(positionSmoothing * deltaTime);
-      currentPos.lng += deltaLng * smoothFactor + velocityPos.lng * velocityInfluence;
-      currentPos.lat += deltaLat * smoothFactor + velocityPos.lat * velocityInfluence;
+      // First interpolate target toward buffered average
+      if (gpsBuffer.length > 0) {
+        let avgLng = 0, avgLat = 0, avgHead = 0;
+        let headCount = 0;
+        
+        for (const pt of gpsBuffer) {
+          avgLng += pt.lng;
+          avgLat += pt.lat;
+          if (pt.heading !== undefined) {
+            avgHead += pt.heading;
+            headCount++;
+          }
+        }
+        avgLng /= gpsBuffer.length;
+        avgLat /= gpsBuffer.length;
+        if (headCount > 0) avgHead /= headCount;
+        
+        targetPos.lng = avgLng;
+        targetPos.lat = avgLat;
+        if (headCount > 0) targetHeading = avgHead;
+      }
       
-      // Smooth heading with velocity
-      let headingDiff = targetHeading - currentHeading;
-      while (headingDiff > 180) headingDiff -= 360;
-      while (headingDiff < -180) headingDiff += 360;
-      velocityHeading = velocityHeading * velocityDamping + headingDiff * (1 - velocityDamping);
-      currentHeading += headingDiff * (headingSmoothing * deltaTime) + velocityHeading * velocityInfluence;
+      // Smoothly move current position toward target
+      currentPos.lng = lerp(currentPos.lng, targetPos.lng, posSmooth * 2);
+      currentPos.lat = lerp(currentPos.lat, targetPos.lat, posSmooth * 2);
+      currentHeading = lerpAngle(currentHeading, targetHeading, headSmooth * 2);
+      
+      // Then smoothly move display position toward current (double buffered)
+      displayPos.lng = lerp(displayPos.lng, currentPos.lng, posSmooth);
+      displayPos.lat = lerp(displayPos.lat, currentPos.lat, posSmooth);
+      displayHeading = lerpAngle(displayHeading, currentHeading, headSmooth);
       
       // Normalize heading
-      while (currentHeading > 360) currentHeading -= 360;
-      while (currentHeading < 0) currentHeading += 360;
+      while (displayHeading > 360) displayHeading -= 360;
+      while (displayHeading < 0) displayHeading += 360;
       
       // Update marker position
       if (window.driverMarker) {
-        window.driverMarker.setLngLat([currentPos.lng, currentPos.lat]);
-        window.driverMarker.setRotation(currentHeading);
+        window.driverMarker.setLngLat([displayPos.lng, displayPos.lat]);
+        window.driverMarker.setRotation(displayHeading);
       }
       
-      // Update camera smoothly
+      // Update camera with smooth easing
       if (window.map) {
-        window.map.jumpTo({
-          center: [currentPos.lng, currentPos.lat],
-          bearing: currentHeading
+        window.map.easeTo({
+          center: [displayPos.lng, displayPos.lat],
+          bearing: displayHeading,
+          duration: 50,
+          easing: easeOutCubic
         });
       }
       
       requestAnimationFrame(smoothAnimate);
     }
+    
+    // Start animation loop immediately
+    animating = true;
+    smoothAnimate();
     
     // Enable 3D terrain and sky for immersive view
     map.on('style.load', () => {
