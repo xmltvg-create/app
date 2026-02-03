@@ -1890,9 +1890,9 @@ export default function RouteScreen() {
                             <View style={styles.stopInfo}>
                               <Text 
                                 style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
-                                numberOfLines={1}
+                                numberOfLines={2}
                               >
-                                {stop.name || stop.address.split(',')[0]}
+                                {stop.address}
                               </Text>
                             </View>
                           </Pressable>
