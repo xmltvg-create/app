@@ -1497,31 +1497,136 @@ export default function RouteScreen() {
         }
       };
       
+      // Store current route coordinates for smooth morphing
+      let currentRouteCoords = [];
+      let targetRouteCoords = [];
+      let routeAnimating = false;
+      
+      function lerpCoord(start, end, t) {
+        return [
+          start[0] + (end[0] - start[0]) * t,
+          start[1] + (end[1] - start[1]) * t
+        ];
+      }
+      
+      function interpolateRoute(from, to, t) {
+        // If arrays are very different sizes, just return target
+        if (Math.abs(from.length - to.length) > 50) return to;
+        
+        const result = [];
+        const maxLen = Math.max(from.length, to.length);
+        
+        for (let i = 0; i < maxLen; i++) {
+          const fromIdx = Math.min(i, from.length - 1);
+          const toIdx = Math.min(i, to.length - 1);
+          
+          if (from[fromIdx] && to[toIdx]) {
+            result.push(lerpCoord(from[fromIdx], to[toIdx], t));
+          } else if (to[toIdx]) {
+            result.push(to[toIdx]);
+          }
+        }
+        return result;
+      }
+      
+      function animateRoute() {
+        if (!routeAnimating) return;
+        
+        const smoothing = 0.15; // Adjust for smoothness (lower = smoother)
+        
+        // Interpolate current coords toward target
+        if (currentRouteCoords.length === 0) {
+          currentRouteCoords = targetRouteCoords.slice();
+        } else {
+          currentRouteCoords = interpolateRoute(currentRouteCoords, targetRouteCoords, smoothing);
+        }
+        
+        // Update the map source
+        const source = window.map && window.map.getSource('live-route');
+        if (source && currentRouteCoords.length > 0) {
+          source.setData({
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: currentRouteCoords }
+          });
+        }
+        
+        // Check if we're close enough to stop
+        let maxDiff = 0;
+        for (let i = 0; i < Math.min(currentRouteCoords.length, targetRouteCoords.length); i++) {
+          const diff = Math.abs(currentRouteCoords[i][0] - targetRouteCoords[i][0]) + 
+                       Math.abs(currentRouteCoords[i][1] - targetRouteCoords[i][1]);
+          maxDiff = Math.max(maxDiff, diff);
+        }
+        
+        if (maxDiff > 0.000001) {
+          requestAnimationFrame(animateRoute);
+        } else {
+          routeAnimating = false;
+        }
+      }
+      
       window.updateLiveRoute = function(geometry) {
-        console.log('updateLiveRoute called:', geometry ? 'has data' : 'no data');
-        if (!geometry || !window.map) {
-          console.log('Missing geometry or map');
-          return;
+        if (!geometry || !geometry.coordinates || !window.map) return;
+        
+        targetRouteCoords = geometry.coordinates;
+        
+        if (!routeAnimating) {
+          routeAnimating = true;
+          animateRoute();
         }
-        var source = window.map.getSource('live-route');
-        if (!source) {
-          console.log('live-route source not found');
-          return;
-        }
-        console.log('Updating live-route with', geometry.coordinates ? geometry.coordinates.length : 0, 'coords');
-        source.setData({
-          type: 'Feature',
-          geometry: geometry
-        });
       };
       
+      // Store current traveled path for smooth updates
+      let currentTraveledCoords = [];
+      let targetTraveledCoords = [];
+      let traveledAnimating = false;
+      
+      function animateTraveledPath() {
+        if (!traveledAnimating) return;
+        
+        const smoothing = 0.2;
+        
+        if (currentTraveledCoords.length === 0) {
+          currentTraveledCoords = targetTraveledCoords.slice();
+        } else {
+          // For traveled path, we mainly add new points smoothly
+          const newPoints = targetTraveledCoords.length - currentTraveledCoords.length;
+          if (newPoints > 0) {
+            // Add new points gradually
+            const pointsToAdd = Math.max(1, Math.ceil(newPoints * smoothing));
+            for (let i = 0; i < pointsToAdd && currentTraveledCoords.length < targetTraveledCoords.length; i++) {
+              currentTraveledCoords.push(targetTraveledCoords[currentTraveledCoords.length]);
+            }
+          }
+          // Also smooth existing points
+          for (let i = 0; i < Math.min(currentTraveledCoords.length, targetTraveledCoords.length); i++) {
+            currentTraveledCoords[i] = lerpCoord(currentTraveledCoords[i], targetTraveledCoords[i], smoothing);
+          }
+        }
+        
+        const source = window.map && window.map.getSource('traveled-path');
+        if (source && currentTraveledCoords.length > 0) {
+          source.setData({
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: currentTraveledCoords }
+          });
+        }
+        
+        if (currentTraveledCoords.length < targetTraveledCoords.length) {
+          requestAnimationFrame(animateTraveledPath);
+        } else {
+          traveledAnimating = false;
+        }
+      }
+      
       window.updateTraveledPath = function(path) {
-        if (!window.map || !window.map.getSource('traveled-path')) return;
-        const coords = path.map(function(p) { return [p.lng, p.lat]; });
-        window.map.getSource('traveled-path').setData({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: coords }
-        });
+        if (!window.map || !path) return;
+        targetTraveledCoords = path.map(function(p) { return [p.lng, p.lat]; });
+        
+        if (!traveledAnimating) {
+          traveledAnimating = true;
+          animateTraveledPath();
+        }
       };
       
       // Signal map is ready
