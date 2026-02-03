@@ -1959,14 +1959,26 @@ export default function RouteScreen() {
                         groups[suburb].push({ ...stop, _originalIndex: index });
                         return groups;
                       }, {})
-                    ).map(([suburb, suburbStops]) => (
+                    ).map(([suburb, suburbStops]) => {
+                      const isCollapsed = collapsedSuburbs.has(suburb);
+                      return (
                       <View key={suburb} style={styles.suburbGroup}>
-                        <View style={styles.suburbHeader}>
+                        <TouchableOpacity 
+                          style={styles.suburbHeader}
+                          onPress={() => toggleSuburbCollapse(suburb)}
+                          activeOpacity={0.7}
+                        >
                           <Ionicons name="business" size={14} color="#8b5cf6" />
                           <Text style={styles.suburbTitle}>{suburb}</Text>
                           <Text style={styles.suburbCount}>{suburbStops.length}</Text>
-                        </View>
-                        {(suburbStops as any[]).map((stop: any) => (
+                          <Ionicons 
+                            name={isCollapsed ? "chevron-forward" : "chevron-down"} 
+                            size={16} 
+                            color="#94a3b8" 
+                            style={{ marginLeft: 'auto' }}
+                          />
+                        </TouchableOpacity>
+                        {!isCollapsed && (suburbStops as any[]).map((stop: any) => (
                           <Pressable
                             key={stop.id}
                             style={({ pressed }) => [
