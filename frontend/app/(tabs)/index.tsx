@@ -2194,6 +2194,103 @@ export default function RouteScreen() {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {/* Stop Details Modal */}
+      <Modal
+        visible={!!selectedStopModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedStopModal(null)}
+      >
+        <View style={styles.stopModalOverlay}>
+          <TouchableOpacity 
+            style={styles.stopModalBackdrop} 
+            activeOpacity={1} 
+            onPress={() => setSelectedStopModal(null)}
+          />
+          <View style={styles.stopModalContent}>
+            {selectedStopModal && (
+              <>
+                <View style={styles.stopModalHeader}>
+                  <View style={[
+                    styles.stopModalBadge,
+                    { backgroundColor: getSuburbColor(selectedStopModal.suburb) }
+                  ]}>
+                    <Text style={styles.stopModalBadgeText}>
+                      #{stops.findIndex(s => s._id === selectedStopModal._id) + 1}
+                    </Text>
+                  </View>
+                  <TouchableOpacity 
+                    onPress={() => setSelectedStopModal(null)}
+                    style={styles.stopModalClose}
+                  >
+                    <Ionicons name="close" size={24} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.stopModalBody}>
+                  <Text style={styles.stopModalAddress}>{selectedStopModal.address}</Text>
+                  {selectedStopModal.suburb && (
+                    <View style={styles.stopModalSuburbContainer}>
+                      <Ionicons name="business" size={14} color="#8b5cf6" />
+                      <Text style={styles.stopModalSuburb}>{selectedStopModal.suburb}</Text>
+                    </View>
+                  )}
+                  
+                  <View style={styles.stopModalStatus}>
+                    {selectedStopModal.completed ? (
+                      <>
+                        <Ionicons name="checkmark-circle" size={18} color="#10b981" />
+                        <Text style={[styles.stopModalStatusText, { color: '#10b981' }]}>
+                          Completed
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Ionicons name="time-outline" size={18} color="#f59e0b" />
+                        <Text style={[styles.stopModalStatusText, { color: '#f59e0b' }]}>
+                          Pending
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                </View>
+
+                <View style={styles.stopModalActions}>
+                  {!selectedStopModal.completed && (
+                    <TouchableOpacity
+                      style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
+                      onPress={async () => {
+                        await markStopComplete(selectedStopModal._id);
+                        setSelectedStopModal(null);
+                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      }}
+                    >
+                      <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
+                      <Text style={styles.stopModalBtnText}>Mark Complete</Text>
+                    </TouchableOpacity>
+                  )}
+                  
+                  <TouchableOpacity
+                    style={[styles.stopModalBtn, styles.stopModalBtnNavigate]}
+                    onPress={() => {
+                      const url = Platform.select({
+                        ios: `maps:?q=${selectedStopModal.latitude},${selectedStopModal.longitude}`,
+                        android: `geo:${selectedStopModal.latitude},${selectedStopModal.longitude}?q=${selectedStopModal.latitude},${selectedStopModal.longitude}`,
+                      });
+                      if (url) Linking.openURL(url);
+                      setSelectedStopModal(null);
+                    }}
+                  >
+                    <Ionicons name="navigate-outline" size={20} color="#fff" />
+                    <Text style={styles.stopModalBtnText}>Open in Maps</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
