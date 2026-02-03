@@ -1893,13 +1893,6 @@ async def list_optimization_algorithms():
                 "best_for": "Delivery routes starting from a depot/warehouse",
                 "complexity": "O(n² log n)"
             },
-            {
-                "id": "suburb_grouped",
-                "name": "Suburb Grouped",
-                "description": "Groups stops by suburb, visits nearest suburb first, then optimizes within each suburb",
-                "best_for": "Delivery routes spanning multiple suburbs/neighborhoods",
-                "complexity": "O(n²)"
-            }
         ]
     }
 
