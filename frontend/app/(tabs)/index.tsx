@@ -1074,7 +1074,9 @@ export default function RouteScreen() {
       container: 'map',
       style: 'mapbox://styles/mapbox/light-v11',
       center: [${center[0]}, ${center[1]}],
-      zoom: 11
+      zoom: 11,
+      fadeDuration: 0,
+      antialias: true
     });
     
     const markers = ${markersJson};
