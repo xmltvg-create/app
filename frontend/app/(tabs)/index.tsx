@@ -1309,15 +1309,25 @@ export default function RouteScreen() {
       fadeDuration: 0,
       renderWorldCopies: false,
       trackResize: true,
-      refreshExpiredTiles: false
+      refreshExpiredTiles: false,
+      interactive: false  // Disable user interaction for smoother camera
     });
     
-    // Smooth interpolation for marker movement
+    // Ultra-smooth interpolation system with velocity damping
     let currentPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
     let targetPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
+    let velocityPos = { lng: 0, lat: 0 };
     let currentHeading = ${bearing};
     let targetHeading = ${bearing};
+    let velocityHeading = 0;
     let animating = false;
+    let lastTime = performance.now();
+    
+    // Smoothing parameters - lower = smoother
+    const positionSmoothing = 0.04;  // Position lerp factor
+    const headingSmoothing = 0.06;   // Heading lerp factor
+    const velocityDamping = 0.92;    // Velocity decay
+    const velocityInfluence = 0.3;   // How much velocity affects movement
     
     function lerp(start, end, t) {
       return start + (end - start) * t;
@@ -1330,22 +1340,50 @@ export default function RouteScreen() {
       return start + diff * t;
     }
     
+    // Easing function for extra smoothness
+    function easeOutQuad(t) {
+      return t * (2 - t);
+    }
+    
     function smoothAnimate() {
       if (!animating) return;
       
-      const smoothing = 0.08;
-      currentPos.lng = lerp(currentPos.lng, targetPos.lng, smoothing);
-      currentPos.lat = lerp(currentPos.lat, targetPos.lat, smoothing);
-      currentHeading = lerpAngle(currentHeading, targetHeading, smoothing);
+      const now = performance.now();
+      const deltaTime = Math.min((now - lastTime) / 16.67, 2); // Normalize to 60fps, cap at 2x
+      lastTime = now;
       
+      // Calculate target deltas
+      const deltaLng = targetPos.lng - currentPos.lng;
+      const deltaLat = targetPos.lat - currentPos.lat;
+      
+      // Update velocity with damping
+      velocityPos.lng = velocityPos.lng * velocityDamping + deltaLng * (1 - velocityDamping);
+      velocityPos.lat = velocityPos.lat * velocityDamping + deltaLat * (1 - velocityDamping);
+      
+      // Apply smoothed position with velocity influence
+      const smoothFactor = easeOutQuad(positionSmoothing * deltaTime);
+      currentPos.lng += deltaLng * smoothFactor + velocityPos.lng * velocityInfluence;
+      currentPos.lat += deltaLat * smoothFactor + velocityPos.lat * velocityInfluence;
+      
+      // Smooth heading with velocity
+      let headingDiff = targetHeading - currentHeading;
+      while (headingDiff > 180) headingDiff -= 360;
+      while (headingDiff < -180) headingDiff += 360;
+      velocityHeading = velocityHeading * velocityDamping + headingDiff * (1 - velocityDamping);
+      currentHeading += headingDiff * (headingSmoothing * deltaTime) + velocityHeading * velocityInfluence;
+      
+      // Normalize heading
+      while (currentHeading > 360) currentHeading -= 360;
+      while (currentHeading < 0) currentHeading += 360;
+      
+      // Update marker position
       if (window.driverMarker) {
         window.driverMarker.setLngLat([currentPos.lng, currentPos.lat]);
         window.driverMarker.setRotation(currentHeading);
       }
       
-      // Only update camera if significant movement
-      const dist = Math.abs(currentPos.lng - targetPos.lng) + Math.abs(currentPos.lat - targetPos.lat);
-      if (dist > 0.00001 && window.map) {
+      // Update camera smoothly
+      if (window.map) {
         window.map.jumpTo({
           center: [currentPos.lng, currentPos.lat],
           bearing: currentHeading
