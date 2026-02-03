@@ -2010,7 +2010,8 @@ export default function RouteScreen() {
                           </Pressable>
                         ))}
                       </View>
-                    ))}
+                    );
+                    })}
                   </ScrollView>
                 )}
               </View>
