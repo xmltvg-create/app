@@ -38,9 +38,7 @@ interface FieldMapping {
 const FIELD_OPTIONS = [
   { key: 'address', label: 'Address', required: true },
   { key: 'name', label: 'Name', required: false },
-  { key: 'priority', label: 'Priority', required: false },
-  { key: 'time_start', label: 'Time Start', required: false },
-  { key: 'time_end', label: 'Time End', required: false },
+  { key: 'mobile_number', label: 'Mobile Number', required: false },
   { key: 'notes', label: 'Notes', required: false },
   { key: 'weight', label: 'Weight', required: false },
   { key: 'quantity', label: 'Quantity', required: false },
