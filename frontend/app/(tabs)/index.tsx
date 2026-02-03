@@ -987,6 +987,36 @@ export default function RouteScreen() {
     return eta.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
+  // Generate consistent color for each suburb
+  const getSuburbColor = (suburb: string | null | undefined): string => {
+    if (!suburb) return '#6b7280'; // Gray for no suburb
+    
+    // Vibrant color palette
+    const colors = [
+      '#ef4444', // Red
+      '#f59e0b', // Orange
+      '#10b981', // Green
+      '#3b82f6', // Blue
+      '#8b5cf6', // Purple
+      '#ec4899', // Pink
+      '#14b8a6', // Teal
+      '#f97316', // Dark Orange
+      '#06b6d4', // Cyan
+      '#6366f1', // Indigo
+      '#84cc16', // Lime
+      '#f43f5e', // Rose
+    ];
+    
+    // Simple hash function for consistent color assignment
+    let hash = 0;
+    for (let i = 0; i < suburb.length; i++) {
+      hash = suburb.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    
+    const index = Math.abs(hash) % colors.length;
+    return colors[index];
+  };
+
   const getManeuverIcon = (type: string, modifier: string): string => {
     if (modifier?.includes('left')) return 'arrow-back';
     if (modifier?.includes('right')) return 'arrow-forward';
