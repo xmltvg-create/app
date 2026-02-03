@@ -757,11 +757,17 @@ async def process_import(
         
         # Create stop
         max_order += 1
+        # Extract suburb from geocoded address or via reverse geocoding
+        suburb = extract_suburb_from_address(geo_result.get("place_name", address))
+        if not suburb:
+            suburb = await reverse_geocode_suburb(geo_result["latitude"], geo_result["longitude"])
+        
         stop = Stop(
             user_id=current_user.user_id,
             address=geo_result.get("place_name", address),
             name=name,
             mobile_number=mobile_number,
+            suburb=suburb,
             latitude=geo_result["latitude"],
             longitude=geo_result["longitude"],
             priority="medium",  # Default priority
