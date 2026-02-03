@@ -68,12 +68,14 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
           if (event.data?.type === 'MAP_READY') {
             isReadyRef.current = true;
             onMapReady?.();
+          } else if (event.data?.type && onMessage) {
+            onMessage(event.data);
           }
         };
         window.addEventListener('message', handleMessage);
         return () => window.removeEventListener('message', handleMessage);
       }
-    }, [onMapReady]);
+    }, [onMapReady, onMessage]);
 
     if (Platform.OS === 'web') {
       return (
