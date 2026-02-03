@@ -121,9 +121,7 @@ class StopUpdate(BaseModel):
 class FieldMapping(BaseModel):
     address: str  # Required - column name for address
     name: Optional[str] = None
-    priority: Optional[str] = None
-    time_start: Optional[str] = None
-    time_end: Optional[str] = None
+    mobile_number: Optional[str] = None  # Mobile/phone number field
     notes: Optional[str] = None
     weight: Optional[str] = None
     quantity: Optional[str] = None
