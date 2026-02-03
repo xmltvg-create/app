@@ -1299,8 +1299,55 @@ export default function RouteScreen() {
       pitch: 70,
       bearing: ${bearing},
       antialias: true,
-      maxPitch: 85
+      maxPitch: 85,
+      fadeDuration: 0,
+      renderWorldCopies: false,
+      trackResize: true,
+      refreshExpiredTiles: false
     });
+    
+    // Smooth interpolation for marker movement
+    let currentPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
+    let targetPos = { lng: currentLoc.longitude, lat: currentLoc.latitude };
+    let currentHeading = ${bearing};
+    let targetHeading = ${bearing};
+    let animating = false;
+    
+    function lerp(start, end, t) {
+      return start + (end - start) * t;
+    }
+    
+    function lerpAngle(start, end, t) {
+      let diff = end - start;
+      while (diff > 180) diff -= 360;
+      while (diff < -180) diff += 360;
+      return start + diff * t;
+    }
+    
+    function smoothAnimate() {
+      if (!animating) return;
+      
+      const smoothing = 0.08;
+      currentPos.lng = lerp(currentPos.lng, targetPos.lng, smoothing);
+      currentPos.lat = lerp(currentPos.lat, targetPos.lat, smoothing);
+      currentHeading = lerpAngle(currentHeading, targetHeading, smoothing);
+      
+      if (window.driverMarker) {
+        window.driverMarker.setLngLat([currentPos.lng, currentPos.lat]);
+        window.driverMarker.setRotation(currentHeading);
+      }
+      
+      // Only update camera if significant movement
+      const dist = Math.abs(currentPos.lng - targetPos.lng) + Math.abs(currentPos.lat - targetPos.lat);
+      if (dist > 0.00001 && window.map) {
+        window.map.jumpTo({
+          center: [currentPos.lng, currentPos.lat],
+          bearing: currentHeading
+        });
+      }
+      
+      requestAnimationFrame(smoothAnimate);
+    }
     
     // Enable 3D terrain and sky for immersive view
     map.on('style.load', () => {
