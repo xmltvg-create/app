@@ -1802,6 +1802,149 @@ async def list_optimization_algorithms():
         ]
     }
 
+# ===================== AWS Location Service Endpoints =====================
+
+@api_router.post("/aws/route-matrix")
+async def calculate_route_matrix_endpoint(
+    request: RouteMatrixRequest,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Calculate distance/duration matrix between multiple origins and destinations.
+    Uses AWS Location Service CalculateRouteMatrix API.
+    
+    Requires AWS credentials to be configured.
+    """
+    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="AWS Location Service not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
+        )
+    
+    if not request.origins or not request.destinations:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one origin and one destination are required."
+        )
+    
+    # Validate coordinate format
+    for coords in request.origins + request.destinations:
+        if len(coords) != 2:
+            raise HTTPException(
+                status_code=400,
+                detail="Each coordinate must be [longitude, latitude]."
+            )
+    
+    try:
+        result = await aws_calculate_route_matrix(
+            origins=request.origins,
+            destinations=request.destinations,
+            travel_mode=request.travel_mode
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.error(f"Route matrix calculation error: {e}")
+        raise HTTPException(status_code=500, detail=f"Route matrix calculation failed: {str(e)}")
+
+
+@api_router.post("/aws/optimize-waypoints")
+async def optimize_waypoints_endpoint(
+    request: OptimizeWaypointsRequest,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Determine optimal waypoint visiting sequence.
+    Uses AWS Location Service OptimizeWaypoints API.
+    
+    Supports:
+    - Service duration at each waypoint
+    - Access hours/time windows
+    - FastestRoute or ShortestRoute optimization
+    
+    Requires AWS credentials to be configured.
+    """
+    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="AWS Location Service not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
+        )
+    
+    if not request.waypoints:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one waypoint is required."
+        )
+    
+    # Validate origin coordinate
+    if len(request.origin) != 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Origin must be [longitude, latitude]."
+        )
+    
+    # Validate waypoint coordinates
+    for wp in request.waypoints:
+        if len(wp.position) != 2:
+            raise HTTPException(
+                status_code=400,
+                detail="Each waypoint position must be [longitude, latitude]."
+            )
+    
+    # Validate optimization criteria
+    if request.optimization_criteria not in ["FastestRoute", "ShortestRoute"]:
+        raise HTTPException(
+            status_code=400,
+            detail="optimization_criteria must be 'FastestRoute' or 'ShortestRoute'."
+        )
+    
+    try:
+        # Convert Pydantic models to dicts for the function
+        waypoints_dict = []
+        for idx, wp in enumerate(request.waypoints):
+            wp_data = {
+                'id': wp.id or f'wp_{idx}',
+                'position': wp.position,
+            }
+            if wp.service_duration:
+                wp_data['service_duration'] = wp.service_duration
+            if wp.access_hours:
+                wp_data['access_hours'] = {
+                    'from': wp.access_hours.from_time,
+                    'to': wp.access_hours.to_time,
+                    'day': wp.access_hours.day or 'Monday'
+                }
+            waypoints_dict.append(wp_data)
+        
+        result = await aws_optimize_waypoints(
+            origin=request.origin,
+            waypoints=waypoints_dict,
+            destination=request.destination,
+            travel_mode=request.travel_mode,
+            optimization_criteria=request.optimization_criteria
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.error(f"Waypoint optimization error: {e}")
+        raise HTTPException(status_code=500, detail=f"Waypoint optimization failed: {str(e)}")
+
+
+@api_router.get("/aws/status")
+async def aws_status(current_user: User = Depends(get_current_user)):
+    """Check if AWS Location Service is configured and available."""
+    configured = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)
+    return {
+        "configured": configured,
+        "region": AWS_REGION if configured else None,
+        "services": {
+            "route_matrix": configured,
+            "optimize_waypoints": configured
+        }
+    }
+
 # ===================== Mapbox Proxy Endpoints =====================
 
 @api_router.get("/geocode")
