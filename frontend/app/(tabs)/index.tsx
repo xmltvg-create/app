@@ -1482,18 +1482,12 @@ export default function RouteScreen() {
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
-        if (!window.driverMarker) return;
-        window.driverMarker.setLngLat([lng, lat]);
-        window.driverMarker.setRotation(heading);
+        targetPos = { lat, lng };
+        targetHeading = heading;
         
-        // Smooth camera follow
-        if (window.map) {
-          window.map.easeTo({
-            center: [lng, lat],
-            bearing: heading,
-            duration: 800,
-            easing: function(t) { return t * (2 - t); }
-          });
+        if (!animating) {
+          animating = true;
+          smoothAnimate();
         }
       };
       
