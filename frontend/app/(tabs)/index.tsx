@@ -1655,6 +1655,15 @@ export default function RouteScreen() {
               console.log('Map ready for updates');
               setIsMapReady(true);
             }}
+            onMessage={(message) => {
+              if (message.type === 'MARKER_CLICKED') {
+                const clickedStop = stops.find(s => s._id === message.stopId);
+                if (clickedStop) {
+                  setSelectedStopModal(clickedStop);
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                }
+              }
+            }}
           />
         ) : (
           <View style={styles.mapPlaceholder}>
