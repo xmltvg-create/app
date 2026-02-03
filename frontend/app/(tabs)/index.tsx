@@ -1988,7 +1988,6 @@ export default function RouteScreen() {
                     ))}
                   </ScrollView>
                 )}
-                )}
               </View>
             </>
           )}
