@@ -1097,11 +1097,9 @@ export default function RouteScreen() {
       font-size: 14px;
       border: 3px solid white;
       box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      transition: opacity 0.3s ease;
     }
-    .marker-high { background: #ef4444; }
-    .marker-medium { background: #3b82f6; }
-    .marker-low { background: #6b7280; }
-    .marker-completed { background: #10b981 !important; opacity: 0.7; }
+    .marker-completed { opacity: 0.5 !important; }
     .current-loc {
       width: 16px;
       height: 16px;
