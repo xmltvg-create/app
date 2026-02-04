@@ -10,6 +10,7 @@ export interface TimeWindow {
 
 export interface Stop {
   id: string;
+  _id?: string;  // MongoDB ID - may be present in some responses
   user_id: string;
   address: string;
   name?: string;
