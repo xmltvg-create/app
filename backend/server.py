@@ -2155,8 +2155,8 @@ async def get_navigation_route(
     
     # Split stops into chunks with overlap (last point of chunk N = first point of chunk N+1)
     chunks = []
-    for i in range(0, len(stops), MAX_WAYPOINTS - 1):
-        chunk = stops[i:i + MAX_WAYPOINTS]
+    for i in range(0, len(navigation_stops), MAX_WAYPOINTS - 1):
+        chunk = navigation_stops[i:i + MAX_WAYPOINTS]
         if len(chunk) >= 2:
             chunks.append(chunk)
     
