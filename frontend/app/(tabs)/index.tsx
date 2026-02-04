@@ -1043,6 +1043,72 @@ export default function RouteScreen() {
     return colors[index];
   };
 
+  // Group stops by coordinates - for rendering multiplied markers
+  interface GroupedMarker {
+    lng: number;
+    lat: number;
+    count: number;
+    totalWeight: number;
+    stops: Array<{
+      label: string;
+      name: string;
+      suburb: string | null;
+      suburbColor: string;
+      completed: boolean;
+      stopId: string;
+      stopIndex: number;
+      weight?: number;
+      isCurrent?: boolean;
+    }>;
+    // Use first stop's info for the marker display
+    label: string;
+    suburbColor: string;
+    completed: boolean;
+  }
+
+  const groupStopsByCoordinates = (stopsData: Array<{
+    lng: number;
+    lat: number;
+    label: string;
+    name: string;
+    suburb: string | null;
+    suburbColor: string;
+    completed: boolean;
+    stopId: string;
+    stopIndex: number;
+    weight?: number;
+    isCurrent?: boolean;
+  }>): GroupedMarker[] => {
+    const groups: Map<string, GroupedMarker> = new Map();
+    
+    stopsData.forEach((stop) => {
+      // Round coordinates to 6 decimal places for grouping (about 10cm precision)
+      const key = `${stop.lat.toFixed(6)},${stop.lng.toFixed(6)}`;
+      
+      if (groups.has(key)) {
+        const group = groups.get(key)!;
+        group.count += 1;
+        group.totalWeight += stop.weight || 0;
+        group.stops.push(stop);
+        // Update completed status - only mark as completed if ALL stops in group are completed
+        group.completed = group.stops.every(s => s.completed);
+      } else {
+        groups.set(key, {
+          lng: stop.lng,
+          lat: stop.lat,
+          count: 1,
+          totalWeight: stop.weight || 0,
+          stops: [stop],
+          label: stop.label,
+          suburbColor: stop.suburbColor,
+          completed: stop.completed,
+        });
+      }
+    });
+    
+    return Array.from(groups.values());
+  };
+
   const getManeuverIcon = (type: string, modifier: string): string => {
     if (modifier?.includes('left')) return 'arrow-back';
     if (modifier?.includes('right')) return 'arrow-forward';
