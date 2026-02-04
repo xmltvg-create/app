@@ -2090,15 +2090,37 @@ async def get_directions(coordinates: str):
         return {"error": "No route found"}
 
 @api_router.get("/navigation")
-async def get_navigation_route(current_user: User = Depends(get_current_user)):
+async def get_navigation_route(
+    current_user: User = Depends(get_current_user),
+    current_lat: Optional[float] = Query(None, description="Current latitude"),
+    current_lng: Optional[float] = Query(None, description="Current longitude")
+):
     """Get full navigation data for all stops in order with waypoint splitting for large routes"""
-    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    stops = await db.stops.find({"user_id": current_user.user_id, "completed": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(1000)
     
-    if len(stops) < 2:
-        return {"error": "Need at least 2 stops for navigation", "stops": stops}
+    if len(stops) < 1:
+        return {"error": "Need at least 1 stop for navigation", "stops": stops}
     
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
+    
+    # Create a virtual "current location" stop if coordinates provided
+    navigation_stops = []
+    if current_lat is not None and current_lng is not None:
+        current_location_stop = {
+            "id": "current_location",
+            "name": "Current Location",
+            "address": "Your current location",
+            "latitude": current_lat,
+            "longitude": current_lng,
+            "is_current_location": True
+        }
+        navigation_stops.append(current_location_stop)
+    
+    navigation_stops.extend(stops)
+    
+    if len(navigation_stops) < 2:
+        return {"error": "Need at least 2 points for navigation (current location + 1 stop)", "stops": stops}
     
     # Mapbox limit is 25 waypoints per request
     MAX_WAYPOINTS = 25
