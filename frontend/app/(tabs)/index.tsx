@@ -1388,7 +1388,25 @@ export default function RouteScreen() {
       antialias: true,
       maxPitch: 75,
       fadeDuration: 0,
-      renderWorldCopies: false
+      renderWorldCopies: false,
+      // Enhanced caching and performance settings
+      maxTileCacheSize: 300,           // Increased tile cache (default ~50)
+      collectResourceTiming: false,     // Disable for performance
+      crossSourceCollisions: false,     // Faster rendering
+      localIdeographFontFamily: false,  // Disable local font rendering
+      trackResize: false,               // Disable auto-resize tracking
+      preserveDrawingBuffer: false,     // Better performance
+      refreshExpiredTiles: false        // Don't refresh during navigation
+    });
+    
+    // Pre-fetch tiles in navigation direction
+    map.on('load', () => {
+      // Set higher tile cache after load
+      if (map.style) {
+        map.style._sourceCaches && Object.values(map.style._sourceCaches).forEach(cache => {
+          if (cache._cache) cache._cache.max = 500;
+        });
+      }
     });
     
     // ========== ULTRA-SMOOTH NAVIGATION SYSTEM ==========
