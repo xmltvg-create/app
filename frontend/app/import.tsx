@@ -55,7 +55,7 @@ export default function ImportScreen() {
     failed_addresses: string[];
   } | null>(null);
 
-  const getAuthHeaders = async () => {
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
     const token = await AsyncStorage.getItem('session_token');
     return token ? { 'Authorization': `Bearer ${token}` } : {};
   };
