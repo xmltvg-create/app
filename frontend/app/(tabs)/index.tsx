@@ -2105,6 +2105,11 @@ export default function RouteScreen() {
                               >
                                 {stop.address}
                               </Text>
+                              {stop.weight && (
+                                <Text style={styles.stopWeight}>
+                                  📦 {stop.weight} kg
+                                </Text>
+                              )}
                             </View>
                           </Pressable>
                         ))}
