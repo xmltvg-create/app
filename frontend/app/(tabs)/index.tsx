@@ -377,7 +377,24 @@ export default function RouteScreen() {
       useCurrentLocation: !!userLocation,
     });
     
-    if (result) {
+    if (result && result.stops) {
+      // CRITICAL: Update the order in the database with optimized sequence
+      try {
+        const headers = await getAuthHeaders();
+        const optimizedStopIds = result.stops.map((stop: any) => stop._id || stop.id);
+        
+        await fetch(`${BACKEND_URL}/api/stops/reorder`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stop_ids: optimizedStopIds }),
+        });
+        
+        // Refresh stops to get the new order
+        await fetchStops();
+      } catch (error) {
+        console.error('Failed to save optimized order:', error);
+      }
+      
       // Show optimization result
       Alert.alert(
         '🚀 Route Optimized',
