@@ -1188,27 +1188,6 @@ export default function RouteScreen() {
       };
       new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
-      }
-      
-      // When clicked, send first stop's info (or could show list)
-      const firstStop = group.stops[0];
-      container.onclick = () => {
-        if (window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ 
-            type: 'MARKER_CLICKED', 
-            stopId: m.stopId, 
-            stopIndex: m.stopIndex 
-          }));
-        } else {
-          window.parent.postMessage({ 
-            type: 'MARKER_CLICKED', 
-            stopId: m.stopId, 
-            stopIndex: m.stopIndex 
-          }, '*');
-        }
-      };
-      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
-    });
     
     map.on('load', () => {
       if (routeGeometry && routeGeometry.coordinates) {
