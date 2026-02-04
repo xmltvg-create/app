@@ -2073,7 +2073,7 @@ export default function RouteScreen() {
                     }
                   >
                     {Object.entries(
-                      stops.reduce((groups: { [key: string]: typeof stops }, stop, index) => {
+                      stops.reduce((groups: { [key: string]: (Stop & { _originalIndex: number })[] }, stop, index) => {
                         const suburb = stop.suburb || 'Other';
                         if (!groups[suburb]) groups[suburb] = [];
                         groups[suburb].push({ ...stop, _originalIndex: index });
