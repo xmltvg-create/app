@@ -133,14 +133,9 @@ export default function ImportScreen() {
       const addressCol = findColumn(['address', 'location', 'destination', 'deliveryaddress', 'streetaddress', 'fulladdress', 'addr']);
       if (addressCol) newMapping.address = addressCol;
       
-      // Name patterns
-      const nameCol = findColumn(['name', 'customer', 'recipient', 'client', 'contact', 'customername', 'recipientname', 'contactname']);
-      if (nameCol) newMapping.name = nameCol;
-      
       // Mobile/Phone patterns
       const mobileCol = findColumn(['mobile', 'phone', 'cell', 'telephone', 'tel', 'phonenumber', 'mobilenumber', 'cellphone', 'contact']);
-      // Make sure we don't match 'contact' if it was already used for name
-      if (mobileCol && mobileCol !== nameCol) newMapping.mobile_number = mobileCol;
+      if (mobileCol) newMapping.mobile_number = mobileCol;
       
       // Notes patterns
       const notesCol = findColumn(['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
