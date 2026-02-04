@@ -65,7 +65,7 @@ interface OptimizeResult {
 }
 
 interface OptimizeOptions {
-  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright';
+  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'aws';
   currentLatitude?: number;
   currentLongitude?: number;
   useCurrentLocation?: boolean;
