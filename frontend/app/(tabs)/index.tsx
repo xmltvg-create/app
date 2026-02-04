@@ -1489,6 +1489,28 @@ export default function RouteScreen() {
     }
     .stop-marker.completed { opacity: 0.5 !important; }
     
+    .marker-container {
+      position: relative;
+    }
+    .nav-multiplier-badge {
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      background: #dc2626;
+      color: white;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid white;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+    
     @keyframes marker-pulse {
       0%, 100% { box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5); }
       50% { box-shadow: 0 0 0 18px rgba(37,99,235,0.15), 0 6px 20px rgba(0,0,0,0.5); }
@@ -1501,7 +1523,7 @@ export default function RouteScreen() {
     mapboxgl.accessToken = '${mapboxToken}';
     
     const currentLoc = ${currentLocJson};
-    const markers = ${markersJson};
+    const groupedMarkers = ${markersJson};
     const fullRoute = ${fullRouteJson};
     const liveRoute = ${liveRouteJson};
     const traveledPath = ${traveledPathJson};
