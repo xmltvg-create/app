@@ -1763,6 +1763,9 @@ export default function RouteScreen() {
                   <Text style={styles.immersiveStopName} numberOfLines={1}>
                     {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
                   </Text>
+                  <Text style={styles.immersiveStopAddress} numberOfLines={1}>
+                    {currentLeg?.to_stop?.address || ''}
+                  </Text>
                 </View>
                 <TouchableOpacity 
                   style={styles.immersiveVoiceBtn}
@@ -1774,6 +1777,28 @@ export default function RouteScreen() {
                     color={voiceEnabled ? "#3b82f6" : "#64748b"} 
                   />
                 </TouchableOpacity>
+              </View>
+
+              {/* Weight & Quantity Info */}
+              <View style={styles.immersiveDetailsRow}>
+                {currentLeg?.to_stop?.weight ? (
+                  <View style={styles.immersiveDetailChip}>
+                    <Ionicons name="cube-outline" size={14} color="#f59e0b" />
+                    <Text style={styles.immersiveDetailText}>{currentLeg.to_stop.weight} kg</Text>
+                  </View>
+                ) : null}
+                {currentLeg?.to_stop?.quantity ? (
+                  <View style={styles.immersiveDetailChip}>
+                    <Ionicons name="layers-outline" size={14} color="#8b5cf6" />
+                    <Text style={styles.immersiveDetailText}>x{currentLeg.to_stop.quantity}</Text>
+                  </View>
+                ) : null}
+                {currentLeg?.to_stop?.notes ? (
+                  <View style={[styles.immersiveDetailChip, { flex: 1 }]}>
+                    <Ionicons name="document-text-outline" size={14} color="#64748b" />
+                    <Text style={styles.immersiveDetailText} numberOfLines={1}>{currentLeg.to_stop.notes}</Text>
+                  </View>
+                ) : null}
               </View>
 
               {/* Quick Actions */}
