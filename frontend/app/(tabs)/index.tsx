@@ -2312,7 +2312,7 @@ export default function RouteScreen() {
                     <TouchableOpacity
                       style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
                       onPress={async () => {
-                        await markStopComplete(selectedStopModal._id);
+                        await completeStop(selectedStopModal._id || selectedStopModal.id);
                         setSelectedStopModal(null);
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       }}
