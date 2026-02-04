@@ -1195,22 +1195,18 @@ export default function RouteScreen() {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify({ 
             type: 'MARKER_CLICKED', 
-            stopId: firstStop.stopId, 
-            stopIndex: firstStop.stopIndex,
-            groupCount: group.count,
-            groupStops: group.stops
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
           }));
         } else {
           window.parent.postMessage({ 
             type: 'MARKER_CLICKED', 
-            stopId: firstStop.stopId, 
-            stopIndex: firstStop.stopIndex,
-            groupCount: group.count,
-            groupStops: group.stops
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
           }, '*');
         }
       };
-      new mapboxgl.Marker(container).setLngLat([group.lng, group.lat]).addTo(map);
+      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
     map.on('load', () => {
@@ -1235,9 +1231,9 @@ export default function RouteScreen() {
         });
       }
       
-      if (groupedMarkers.length > 0) {
+      if (markers.length > 0) {
         const bounds = new mapboxgl.LngLatBounds();
-        groupedMarkers.forEach(m => bounds.extend([m.lng, m.lat]));
+        markers.forEach(m => bounds.extend([m.lng, m.lat]));
         if (currentLoc) bounds.extend([currentLoc.longitude, currentLoc.latitude]);
         map.fitBounds(bounds, { 
           padding: 60,
