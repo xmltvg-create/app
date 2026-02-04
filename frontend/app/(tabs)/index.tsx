@@ -1401,7 +1401,7 @@ export default function RouteScreen() {
     });
     
     // ========== ULTRA-SMOOTH NAVIGATION SYSTEM ==========
-    // Inspired by professional delivery apps like Beans Route
+    // Professional-grade smooth navigation with high-frequency updates
     
     // Current actual position (from GPS)
     let gpsLng = currentLoc.longitude;
@@ -1413,10 +1413,18 @@ export default function RouteScreen() {
     let smoothLat = currentLoc.latitude;
     let smoothHeading = ${bearing};
     
+    // Target position for extra smoothing
+    let targetLng = currentLoc.longitude;
+    let targetLat = currentLoc.latitude;
+    let targetHeading = ${bearing};
+    
     // Camera is currently animating
     let isAnimating = false;
-    let lastUpdateTime = 0;
-    const UPDATE_INTERVAL = 500; // Only update camera every 500ms
+    let lastFrameTime = 0;
+    let lastCameraUpdate = 0;
+    const CAMERA_UPDATE_INTERVAL = 16; // 60fps for camera
+    const POSITION_SMOOTHING = 0.08; // Slower, smoother position interpolation
+    const HEADING_SMOOTHING = 0.06; // Even slower heading for stability
     
     // Smooth interpolation with easing
     function lerp(a, b, t) { 
@@ -1430,44 +1438,63 @@ export default function RouteScreen() {
       return a + d * t;
     }
     
+    // Smooth step for even smoother transitions
+    function smoothstep(t) {
+      return t * t * (3 - 2 * t);
+    }
+    
     // Ease out cubic for smooth deceleration
     function easeOutCubic(t) {
       return 1 - Math.pow(1 - t, 3);
     }
     
-    // Smooth camera update - called at regular intervals
+    // Ease in-out for ultra smooth motion
+    function easeInOutQuad(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+    
+    // High-frequency smooth camera update
     function updateCamera() {
-      const now = Date.now();
+      if (!isAnimating) return;
       
-      // Only update at fixed intervals for smoothness
-      if (now - lastUpdateTime < UPDATE_INTERVAL && isAnimating) {
-        requestAnimationFrame(updateCamera);
-        return;
-      }
+      const now = performance.now();
+      const deltaTime = now - lastFrameTime;
+      lastFrameTime = now;
       
-      lastUpdateTime = now;
+      // Calculate adaptive smoothing based on frame time
+      const frameFactor = Math.min(deltaTime / 16.67, 2); // Normalize to 60fps
+      const posSmooth = 1 - Math.pow(1 - POSITION_SMOOTHING, frameFactor);
+      const headSmooth = 1 - Math.pow(1 - HEADING_SMOOTHING, frameFactor);
       
-      // Smoothly interpolate toward GPS position
-      const smoothFactor = 0.15; // How fast to catch up
-      smoothLng = lerp(smoothLng, gpsLng, smoothFactor);
-      smoothLat = lerp(smoothLat, gpsLat, smoothFactor);
-      smoothHeading = lerpAngle(smoothHeading, gpsHeading, smoothFactor);
+      // Double-smooth: GPS -> Target -> Smooth (reduces jitter)
+      targetLng = lerp(targetLng, gpsLng, posSmooth * 1.5);
+      targetLat = lerp(targetLat, gpsLat, posSmooth * 1.5);
+      targetHeading = lerpAngle(targetHeading, gpsHeading, headSmooth * 1.5);
       
-      // Update marker position instantly (marker follows smooth position)
+      // Final smooth interpolation
+      smoothLng = lerp(smoothLng, targetLng, posSmooth);
+      smoothLat = lerp(smoothLat, targetLat, posSmooth);
+      smoothHeading = lerpAngle(smoothHeading, targetHeading, headSmooth);
+      
+      // Update marker position every frame for ultra-smooth movement
       if (window.driverMarker) {
         window.driverMarker.setLngLat([smoothLng, smoothLat]);
         window.driverMarker.setRotation(smoothHeading);
       }
       
-      // Animate camera smoothly over 400ms
-      if (window.map && !window.map.isMoving()) {
-        window.map.easeTo({
-          center: [smoothLng, smoothLat],
-          bearing: smoothHeading,
-          duration: 400,
-          easing: easeOutCubic,
-          essential: true
-        });
+      // Update camera less frequently but with smooth animation
+      if (now - lastCameraUpdate >= CAMERA_UPDATE_INTERVAL) {
+        lastCameraUpdate = now;
+        
+        if (window.map && !window.map.isMoving()) {
+          window.map.easeTo({
+            center: [smoothLng, smoothLat],
+            bearing: smoothHeading,
+            duration: 150, // Short duration for responsive feel
+            easing: easeInOutQuad,
+            essential: true
+          });
+        }
       }
       
       requestAnimationFrame(updateCamera);
