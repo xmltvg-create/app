@@ -2876,6 +2876,12 @@ const styles = StyleSheet.create({
     color: '#64748b',
     textDecorationLine: 'line-through',
   },
+  stopWeight: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 4,
+    fontWeight: '500',
+  },
   collapsedActions: {
     flex: 1,
     paddingVertical: 12,
