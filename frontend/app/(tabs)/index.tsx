@@ -2010,10 +2010,15 @@ export default function RouteScreen() {
                     {optimizing ? (
                       <ActivityIndicator size="small" color="#fff" />
                     ) : (
-                      <Ionicons name="sparkles" size={20} color="#fff" />
+                      <>
+                        <Ionicons name="sparkles" size={20} color="#fff" />
+                        {currentLocation && (
+                          <Ionicons name="location" size={14} color="#86efac" style={{ marginLeft: -4, marginRight: 2 }} />
+                        )}
+                      </>
                     )}
                     <Text style={styles.actionBtnPrimaryText}>
-                      {optimizing ? 'Optimizing...' : 'Optimize'}
+                      {optimizing ? 'Optimizing...' : (currentLocation ? 'Optimize' : 'Optimize')}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
