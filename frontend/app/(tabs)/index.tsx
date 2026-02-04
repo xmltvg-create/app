@@ -1359,6 +1359,9 @@ export default function RouteScreen() {
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed,
       isCurrent: index === currentLegIndex,
+      stopId: stop._id,
+      stopIndex: index,
+      weight: stop.weight || 0,
     })) || stops.map((stop, index) => ({
       lng: stop.longitude,
       lat: stop.latitude,
@@ -1368,9 +1371,14 @@ export default function RouteScreen() {
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed,
       isCurrent: index === currentLegIndex,
+      stopId: stop._id,
+      stopIndex: index,
+      weight: stop.weight || 0,
     }));
     
-    const markersJson = JSON.stringify(allStopsMarkers);
+    // Group markers by coordinates for navigation map too
+    const groupedMarkers = groupStopsByCoordinates(allStopsMarkers);
+    const markersJson = JSON.stringify(groupedMarkers);
     const currentLocJson = JSON.stringify(initLoc);
     const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
