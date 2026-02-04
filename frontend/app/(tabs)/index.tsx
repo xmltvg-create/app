@@ -1086,8 +1086,7 @@ export default function RouteScreen() {
         ? [currentLocation.longitude, currentLocation.latitude]
         : [-74.006, 40.7128];
     
-    // Create marker data and group by coordinates
-    const markerData = stops.map((stop, index) => ({
+    const markersJson = JSON.stringify(stops.map((stop, index) => ({
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
@@ -1097,11 +1096,7 @@ export default function RouteScreen() {
       completed: stop.completed,
       stopId: stop._id,
       stopIndex: index,
-      weight: stop.weight || 0,
-    }));
-    
-    const groupedMarkers = groupStopsByCoordinates(markerData);
-    const markersJson = JSON.stringify(groupedMarkers);
+    })));
     
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
     const currentLocJson = currentLocation ? JSON.stringify(currentLocation) : 'null';
@@ -1118,9 +1113,6 @@ export default function RouteScreen() {
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; }
     #map { width: 100%; height: 100%; }
-    .marker-container {
-      position: relative;
-    }
     .marker {
       width: 34px;
       height: 34px;
@@ -1136,24 +1128,6 @@ export default function RouteScreen() {
       transition: opacity 0.3s ease;
     }
     .marker-completed { opacity: 0.5 !important; }
-    .multiplier-badge {
-      position: absolute;
-      top: -6px;
-      right: -6px;
-      min-width: 20px;
-      height: 20px;
-      padding: 0 5px;
-      background: #dc2626;
-      color: white;
-      border-radius: 10px;
-      font-size: 11px;
-      font-weight: bold;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 2px solid white;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
-    }
     .current-loc {
       width: 16px;
       height: 16px;
@@ -1178,7 +1152,7 @@ export default function RouteScreen() {
       antialias: true
     });
     
-    const groupedMarkers = ${markersJson};
+    const markers = ${markersJson};
     const routeGeometry = ${routeJson};
     const currentLoc = ${currentLocJson};
     
@@ -1190,24 +1164,29 @@ export default function RouteScreen() {
         .addTo(map);
     }
     
-    groupedMarkers.forEach((group) => {
-      const container = document.createElement('div');
-      container.className = 'marker-container';
-      
+    markers.forEach((m, i) => {
       const el = document.createElement('div');
-      el.className = 'marker' + (group.completed ? ' marker-completed' : '');
-      el.style.backgroundColor = group.suburbColor;
-      el.textContent = group.label;
+      el.className = 'marker' + (m.completed ? ' marker-completed' : '');
+      el.style.backgroundColor = m.suburbColor;
+      el.textContent = m.label;
       el.style.cursor = 'pointer';
-      
-      container.appendChild(el);
-      
-      // Add multiplier badge if multiple stops at same location
-      if (group.count > 1) {
-        const badge = document.createElement('div');
-        badge.className = 'multiplier-badge';
-        badge.textContent = 'x' + group.count;
-        container.appendChild(badge);
+      el.onclick = () => {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({ 
+            type: 'MARKER_CLICKED', 
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
+          }));
+        } else {
+          window.parent.postMessage({ 
+            type: 'MARKER_CLICKED', 
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
+          }, '*');
+        }
+      };
+      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
+    });
       }
       
       // When clicked, send first stop's info (or could show list)
