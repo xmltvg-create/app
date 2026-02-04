@@ -1322,9 +1322,9 @@ export default function RouteScreen() {
         });
       }
       
-      if (markers.length > 0) {
+      if (groupedMarkers.length > 0) {
         const bounds = new mapboxgl.LngLatBounds();
-        markers.forEach(m => bounds.extend([m.lng, m.lat]));
+        groupedMarkers.forEach(m => bounds.extend([m.lng, m.lat]));
         if (currentLoc) bounds.extend([currentLoc.longitude, currentLoc.latitude]);
         map.fitBounds(bounds, { 
           padding: 60,
