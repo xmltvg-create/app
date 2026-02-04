@@ -259,7 +259,21 @@ async def get_session_from_request(request: Request) -> Optional[UserSession]:
     
     return UserSession(**session)
 
+# DEV MODE - Skip authentication for development
+DEV_MODE = os.environ.get('DEV_MODE', 'true').lower() == 'true'
+DEV_USER = User(
+    user_id='dev-user-123',
+    email='dev@example.com',
+    name='Dev User',
+    picture=None,
+    created_at=datetime.now(timezone.utc)
+)
+
 async def get_current_user(request: Request) -> User:
+    # DEV MODE: Return dev user without authentication
+    if DEV_MODE:
+        return DEV_USER
+    
     session = await get_session_from_request(request)
     if not session:
         raise HTTPException(status_code=401, detail="Not authenticated")
