@@ -1554,51 +1554,28 @@ export default function RouteScreen() {
     window.driverEl = driverEl;
     window.map = map;
     
-    groupedMarkers.forEach((group) => {
-      const container = document.createElement('div');
-      container.className = 'marker-container';
-      
-      // Check if any stop in the group is current
-      const hasCurrent = group.stops.some(s => s.isCurrent);
-      
+    markers.forEach((m) => {
       const el = document.createElement('div');
-      el.className = 'stop-marker' + (group.completed ? ' completed' : '') + (hasCurrent ? ' current' : '');
-      el.style.backgroundColor = group.suburbColor;
-      el.textContent = group.label;
+      el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
+      el.style.backgroundColor = m.suburbColor;
+      el.textContent = m.label;
       el.style.cursor = 'pointer';
-      
-      container.appendChild(el);
-      
-      // Add multiplier badge if multiple stops at same location
-      if (group.count > 1) {
-        const badge = document.createElement('div');
-        badge.className = 'nav-multiplier-badge';
-        badge.textContent = 'x' + group.count;
-        container.appendChild(badge);
-      }
-      
-      // When clicked, send first stop's info
-      const firstStop = group.stops[0];
-      container.onclick = () => {
+      el.onclick = () => {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify({ 
             type: 'MARKER_CLICKED', 
-            stopId: firstStop.stopId, 
-            stopIndex: firstStop.stopIndex,
-            groupCount: group.count,
-            groupStops: group.stops
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
           }));
         } else {
           window.parent.postMessage({ 
             type: 'MARKER_CLICKED', 
-            stopId: firstStop.stopId, 
-            stopIndex: firstStop.stopIndex,
-            groupCount: group.count,
-            groupStops: group.stops
+            stopId: m.stopId, 
+            stopIndex: m.stopIndex 
           }, '*');
         }
       };
-      new mapboxgl.Marker(container).setLngLat([group.lng, group.lat]).addTo(map);
+      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
     map.on('load', () => {
