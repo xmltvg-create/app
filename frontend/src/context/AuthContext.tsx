@@ -3,6 +3,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
+// DEV MODE: Skip authentication for development
+const DEV_MODE = true;
+const DEV_USER = {
+  user_id: 'dev-user-123',
+  email: 'dev@example.com',
+  name: 'Dev User',
+  picture: undefined,
+};
+
 interface User {
   user_id: string;
   email: string;
@@ -24,6 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // DEV MODE: Auto-login with dev user
+    if (DEV_MODE) {
+      setUser(DEV_USER);
+      setLoading(false);
+      return;
+    }
     checkAuth();
   }, []);
 
