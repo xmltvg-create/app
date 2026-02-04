@@ -118,7 +118,7 @@ export default function RouteScreen() {
   const mapRef = useRef<MapViewRef>(null);
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const lastMapUpdateRef = useRef<number>(0);
-  const pendingUpdateRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   // Algorithm info
   const algorithms = [
@@ -304,7 +304,7 @@ export default function RouteScreen() {
     }
   };
 
-  const getAuthHeaders = async () => {
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
     const token = await AsyncStorage.getItem('session_token');
     return token ? { 'Authorization': `Bearer ${token}` } : {};
   };
