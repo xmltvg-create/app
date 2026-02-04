@@ -1921,6 +1921,14 @@ export default function RouteScreen() {
               {sidebarExpanded ? completedCount : ''}
             </Animated.Text>
           </View>
+          <View style={styles.statCompactItem}>
+            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(245, 158, 11, 0.2)' }]}>
+              <Ionicons name="cube" size={16} color="#f59e0b" />
+            </View>
+            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
+              {sidebarExpanded ? (totalWeight > 0 ? `${totalWeight.toFixed(1)} kg` : '0 kg') : ''}
+            </Animated.Text>
+          </View>
         </View>
 
         {/* Expanded Content */}
