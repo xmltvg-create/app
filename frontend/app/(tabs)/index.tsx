@@ -1059,6 +1059,7 @@ export default function RouteScreen() {
   };
 
   const completedCount = stops.filter(s => s.completed).length;
+  const totalWeight = stops.reduce((sum, stop) => sum + (stop.weight || 0), 0);
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
   const nextStep = liveRoute?.steps?.[1];
