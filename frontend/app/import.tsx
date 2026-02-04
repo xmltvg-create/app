@@ -26,7 +26,6 @@ interface PreviewData {
 
 interface FieldMapping {
   address: string;
-  name?: string;
   mobile_number?: string;
   notes?: string;
   weight?: string;
@@ -35,7 +34,6 @@ interface FieldMapping {
 
 const FIELD_OPTIONS = [
   { key: 'address', label: 'Address', required: true },
-  { key: 'name', label: 'Name', required: false },
   { key: 'mobile_number', label: 'Mobile Number', required: false },
   { key: 'notes', label: 'Notes', required: false },
   { key: 'weight', label: 'Weight', required: false },
