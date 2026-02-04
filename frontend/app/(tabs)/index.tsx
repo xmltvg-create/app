@@ -312,7 +312,12 @@ export default function RouteScreen() {
   const fetchNavigationData = async () => {
     try {
       const headers = await getAuthHeaders();
-      const response = await fetch(`${BACKEND_URL}/api/navigation`, { headers });
+      // Include current location in navigation request
+      let url = `${BACKEND_URL}/api/navigation`;
+      if (currentLocation) {
+        url += `?current_lat=${currentLocation.latitude}&current_lng=${currentLocation.longitude}`;
+      }
+      const response = await fetch(url, { headers });
       
       if (response.ok) {
         const data = await response.json();
