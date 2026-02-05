@@ -1722,7 +1722,11 @@ export default function RouteScreen() {
             }}
             onMessage={(message) => {
               if (message.type === 'MARKER_CLICKED') {
-                const clickedStop = stops.find(s => s._id === message.stopId);
+                // Find stop by ID or by index as fallback
+                const clickedStop = stops.find(s => 
+                  (s._id && s._id === message.stopId) || 
+                  (s.id && s.id === message.stopId)
+                ) || stops[message.stopIndex];
                 if (clickedStop) {
                   setSelectedStopModal(clickedStop);
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
