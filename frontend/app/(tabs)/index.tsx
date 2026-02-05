@@ -2222,7 +2222,29 @@ export default function RouteScreen() {
                   <Ionicons name="refresh" size={20} color="#ef4444" />
                   <Text style={styles.actionBtnNewRouteText}>New Route</Text>
                 </TouchableOpacity>
+
+                {/* Clear Hubs Button - Only show when hubs exist */}
+                {optimizationHubs.length > 0 && (
+                  <TouchableOpacity
+                    style={styles.actionBtnClearHubs}
+                    onPress={() => {
+                      setOptimizationHubs([]);
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    }}
+                  >
+                    <Ionicons name="pin" size={18} color="#ef4444" />
+                    <Text style={styles.actionBtnClearHubsText}>Clear {optimizationHubs.length} Hub{optimizationHubs.length > 1 ? 's' : ''}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
+
+              {/* Hub Hint - Show when no hubs */}
+              {optimizationHubs.length === 0 && stops.length >= 2 && (
+                <View style={styles.hubHintContainer}>
+                  <Ionicons name="information-circle-outline" size={14} color="#6b7280" />
+                  <Text style={styles.hubHintText}>Long-press map to add optimization waypoints</Text>
+                </View>
+              )}
 
               {/* Stops List - Draggable */}
               <View style={styles.stopsSection}>
