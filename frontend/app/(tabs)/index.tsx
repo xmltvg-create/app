@@ -1099,6 +1099,13 @@ export default function RouteScreen() {
       stopIndex: index,
     })));
     
+    const hubsJson = JSON.stringify(optimizationHubs.map((hub, index) => ({
+      lng: hub.longitude,
+      lat: hub.latitude,
+      order: hub.order,
+      id: hub.id,
+    })));
+    
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
     const currentLocJson = currentLocation ? JSON.stringify(currentLocation) : 'null';
     
