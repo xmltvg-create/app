@@ -516,6 +516,9 @@ export default function RouteScreen() {
       return;
     }
     
+    // Reset to first stop when starting navigation
+    setCurrentLegIndex(0);
+    
     await fetchNavigationData();
     setShowAlgorithmPicker(false);
     setViewMode('navigating');
