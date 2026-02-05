@@ -1808,6 +1808,21 @@ export default function RouteScreen() {
                 </View>
                 <TouchableOpacity 
                   style={styles.immersiveVoiceBtn}
+                  onPress={() => {
+                    const styles: ('streets' | 'satellite' | 'hybrid')[] = ['streets', 'satellite', 'hybrid'];
+                    const currentIndex = styles.indexOf(mapStyle);
+                    const nextIndex = (currentIndex + 1) % styles.length;
+                    setMapStyle(styles[nextIndex]);
+                  }}
+                >
+                  <Ionicons 
+                    name={mapStyle === 'streets' ? 'map-outline' : mapStyle === 'satellite' ? 'earth' : 'globe-outline'} 
+                    size={20} 
+                    color={mapStyle === 'streets' ? '#64748b' : '#3b82f6'} 
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={styles.immersiveVoiceBtn}
                   onPress={() => setVoiceEnabled(!voiceEnabled)}
                 >
                   <Ionicons 
