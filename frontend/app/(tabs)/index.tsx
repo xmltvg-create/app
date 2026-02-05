@@ -1042,7 +1042,9 @@ export default function RouteScreen() {
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
   const nextStep = liveRoute?.steps?.[1];
-  const totalStops = navigationData?.stops.length || stops.length;
+  // Filter out "Current Location" virtual stop from total count
+  const realStops = navigationData?.stops.filter((s: any) => !s.is_current_location) || stops;
+  const totalStops = realStops.length;
   const currentStopNumber = currentLegIndex + 1;
 
   const sidebarWidth = sidebarAnim.interpolate({
