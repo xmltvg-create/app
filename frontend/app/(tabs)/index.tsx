@@ -1347,7 +1347,7 @@ export default function RouteScreen() {
 </body>
 </html>
     `;
-  }, [mapboxToken, stops, routeGeometry, currentLocation]);
+  }, [mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs]);
 
   // Circuit-style Navigation map (3D driving view) - memoized
   const navigationMapHtml = useMemo(() => {
