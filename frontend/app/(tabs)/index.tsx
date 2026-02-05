@@ -122,6 +122,11 @@ export default function RouteScreen() {
   const [isMapReady, setIsMapReady] = useState(false);
   const [immersiveMode, setImmersiveMode] = useState(false); // For hiding UI during navigation
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite' | 'hybrid'>('streets');
+  
+  // Optimization Hubs State - Sequential waypoints for segmented optimization
+  const [optimizationHubs, setOptimizationHubs] = useState<OptimizationHub[]>([]);
+  const [showHubsPanel, setShowHubsPanel] = useState(false);
+  
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
