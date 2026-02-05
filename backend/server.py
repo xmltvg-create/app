@@ -1831,6 +1831,92 @@ async def optimize_route(
     algorithm_used = request.algorithm
     reasoning = ""
     
+    # ========== HUB-BASED SEGMENTED OPTIMIZATION ==========
+    # If hubs are provided, use segmented optimization
+    if request.hubs and len(request.hubs) > 0:
+        logger.info(f"Hub-based optimization with {len(request.hubs)} hubs")
+        
+        # Convert hubs to dict format
+        hubs_dict = [{"id": h.id, "latitude": h.latitude, "longitude": h.longitude, "order": h.order} 
+                     for h in request.hubs]
+        
+        # Prepare current location dict
+        current_loc_dict = None
+        if current_loc_stop:
+            current_loc_dict = {
+                "latitude": current_loc_stop["latitude"],
+                "longitude": current_loc_stop["longitude"]
+            }
+        
+        # Get stops without current location for segmentation
+        actual_stops = [s for s in stops if s.get("id") != "current_location"]
+        
+        # Assign stops to segments based on hub proximity
+        segments = assign_stops_to_hub_segments(actual_stops, hubs_dict, current_loc_dict)
+        
+        # Sort hubs by order
+        sorted_hubs = sorted(hubs_dict, key=lambda h: h['order'])
+        
+        # Optimize each segment independently
+        optimized_segments = []
+        
+        # Build waypoints for start/end anchors
+        waypoints = []
+        if current_loc_dict:
+            waypoints.append(current_loc_dict)
+        waypoints.extend(sorted_hubs)
+        
+        for seg_idx, segment_stops in enumerate(segments):
+            if len(segment_stops) == 0:
+                continue
+                
+            # Determine start and end points for this segment
+            start_point = waypoints[seg_idx] if seg_idx < len(waypoints) else None
+            end_point = waypoints[seg_idx + 1] if seg_idx + 1 < len(waypoints) else None
+            
+            # Optimize this segment
+            optimized_segment = optimize_segment(segment_stops, algorithm_used, start_point, end_point)
+            optimized_segments.append(optimized_segment)
+        
+        # Stitch segments together in order
+        optimized_stops = []
+        for segment in optimized_segments:
+            optimized_stops.extend(segment)
+        
+        reasoning = f"Hub-based segmented optimization with {len(request.hubs)} waypoints using {algorithm_used}"
+        
+        # Update stop orders in database
+        for index, stop in enumerate(optimized_stops):
+            if stop.get("id") != "current_location" and not stop.get("is_anchor"):
+                await db.stops.update_one(
+                    {"id": stop["id"], "user_id": current_user.user_id},
+                    {"$set": {"order": index}}
+                )
+        
+        # Calculate total distance
+        total_distance = 0
+        all_stops_for_distance = optimized_stops
+        if current_loc_stop:
+            all_stops_for_distance = [current_loc_stop] + optimized_stops
+        
+        for i in range(len(all_stops_for_distance) - 1):
+            coord1 = (all_stops_for_distance[i]["latitude"], all_stops_for_distance[i]["longitude"])
+            coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
+            total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
+        
+        return {
+            "message": "Route optimized with hub waypoints",
+            "algorithm": algorithm_used,
+            "reasoning": reasoning,
+            "total_distance_km": round(total_distance, 2),
+            "stop_count": len(optimized_stops),
+            "hub_count": len(request.hubs),
+            "started_from_current_location": current_loc_stop is not None,
+            "stops": optimized_stops
+        }
+    
+    # ========== STANDARD OPTIMIZATION (no hubs) ==========
+    
     # Auto-select algorithm based on stop count
     if algorithm_used == "auto":
         if len(stops) <= 10:
