@@ -1625,11 +1625,19 @@ async def aws_route_optimize(stops: List[dict], current_latitude: float = None, 
         logger.error(f"AWS Route Optimization error: {e}")
         raise ValueError(f"AWS Route Optimization failed: {str(e)}")
 
+class OptimizationHub(BaseModel):
+    """A waypoint that the route must pass through"""
+    id: str
+    latitude: float
+    longitude: float
+    order: int  # The order in which hubs should be visited
+
 class OptimizationRequest(BaseModel):
     algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, aws
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
+    hubs: Optional[List[OptimizationHub]] = None  # Sequential waypoints for segmented optimization
 
 
 @api_router.post("/optimize")
