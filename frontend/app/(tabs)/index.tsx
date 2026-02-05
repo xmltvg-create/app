@@ -60,6 +60,14 @@ interface LiveRoute {
   steps: any[];
 }
 
+interface OptimizationHub {
+  id: string;
+  latitude: number;
+  longitude: number;
+  order: number;
+  address?: string;
+}
+
 export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
