@@ -1082,7 +1082,7 @@ export default function RouteScreen() {
       suburb: stop.suburb || null,
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed,
-      stopId: stop._id,
+      stopId: stop._id || stop.id,
       stopIndex: index,
     })));
     
