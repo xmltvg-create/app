@@ -2400,13 +2400,82 @@ export default function RouteScreen() {
                   
                   <TouchableOpacity
                     style={[styles.stopModalBtn, styles.stopModalBtnNavigate]}
-                    onPress={() => {
-                      const url = Platform.select({
-                        ios: `maps:?q=${selectedStopModal.latitude},${selectedStopModal.longitude}`,
-                        android: `geo:${selectedStopModal.latitude},${selectedStopModal.longitude}?q=${selectedStopModal.latitude},${selectedStopModal.longitude}`,
-                      });
-                      if (url) Linking.openURL(url);
+                    onPress={async () => {
+                      // Start in-app navigation to this specific waypoint
+                      if (!currentLocation) {
+                        Alert.alert('Location Required', 'Please enable location services to navigate.');
+                        return;
+                      }
+                      
+                      const targetStop = selectedStopModal;
                       setSelectedStopModal(null);
+                      
+                      // Create single-stop navigation data
+                      try {
+                        const headers = await getAuthHeaders();
+                        // Fetch directions from current location to selected stop
+                        const coordsStr = `${currentLocation.longitude},${currentLocation.latitude};${targetStop.longitude},${targetStop.latitude}`;
+                        const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordsStr}`, { headers });
+                        
+                        if (response.ok) {
+                          const directionsData = await response.json();
+                          
+                          // Create navigation data structure for single stop
+                          const singleStopNavData = {
+                            stops: [
+                              {
+                                id: 'current_location',
+                                name: 'Current Location',
+                                address: 'Your current location',
+                                latitude: currentLocation.latitude,
+                                longitude: currentLocation.longitude,
+                                is_current_location: true
+                              },
+                              targetStop
+                            ],
+                            legs: [{
+                              from_stop: {
+                                id: 'current_location',
+                                name: 'Current Location',
+                                address: 'Your current location',
+                                latitude: currentLocation.latitude,
+                                longitude: currentLocation.longitude,
+                                is_current_location: true
+                              },
+                              to_stop: targetStop,
+                              distance: directionsData.distance,
+                              duration: directionsData.duration,
+                              geometry: directionsData.geometry,
+                              steps: directionsData.steps || []
+                            }],
+                            total_distance: directionsData.distance,
+                            total_duration: directionsData.duration,
+                            geometry: directionsData.geometry
+                          };
+                          
+                          // Set navigation data and start navigation
+                          setNavigationData(singleStopNavData);
+                          setCurrentLegIndex(0);
+                          setViewMode('navigating');
+                          setSidebarExpanded(false);
+                          
+                          Animated.spring(sidebarAnim, {
+                            toValue: 0,
+                            friction: 8,
+                            tension: 65,
+                            useNativeDriver: false,
+                          }).start();
+                          
+                          startLiveTracking();
+                          speakInstruction(`Starting navigation to ${targetStop.name || targetStop.address}`);
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                        } else {
+                          Alert.alert('Navigation Error', 'Could not get directions to this location.');
+                        }
+                      } catch (error) {
+                        console.error('Navigation error:', error);
+                        Alert.alert('Navigation Error', 'Failed to start navigation.');
+                      }
                     }}
                   >
                     <Ionicons name="navigate-outline" size={20} color="#fff" />
