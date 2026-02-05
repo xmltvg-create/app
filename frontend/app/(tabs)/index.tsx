@@ -2410,7 +2410,7 @@ export default function RouteScreen() {
                     }}
                   >
                     <Ionicons name="navigate-outline" size={20} color="#fff" />
-                    <Text style={styles.stopModalBtnText}>Open in Maps</Text>
+                    <Text style={styles.stopModalBtnText}>Navigate</Text>
                   </TouchableOpacity>
                 </View>
               </>
