@@ -65,11 +65,19 @@ interface OptimizeResult {
   stops: Stop[];
 }
 
+interface OptimizationHub {
+  id: string;
+  latitude: number;
+  longitude: number;
+  order: number;
+}
+
 interface OptimizeOptions {
   algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'aws';
   currentLatitude?: number;
   currentLongitude?: number;
   useCurrentLocation?: boolean;
+  hubs?: OptimizationHub[];
 }
 
 interface StopsStore {
