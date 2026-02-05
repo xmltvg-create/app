@@ -790,15 +790,17 @@ export default function RouteScreen() {
 
   const moveToNextStop = async () => {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
-      setCurrentLegIndex(currentLegIndex + 1);
-      await fetchNavigationData();
+      const nextIndex = currentLegIndex + 1;
+      setCurrentLegIndex(nextIndex);
       
+      // Don't refetch navigation data - just announce the next stop
+      // Refetching would rebuild the route without completed stops, causing index issues
       setTimeout(() => {
-        const nextLeg = navigationData?.legs[currentLegIndex + 1];
+        const nextLeg = navigationData?.legs[nextIndex];
         if (nextLeg?.to_stop) {
           speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
         }
-      }, 1000);
+      }, 500);
     } else {
       speakInstruction('All stops completed! Great job!');
       stopNavigation();
