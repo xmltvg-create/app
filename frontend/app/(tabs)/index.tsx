@@ -1145,19 +1145,45 @@ export default function RouteScreen() {
       box-shadow: 0 0 10px rgba(59,130,246,0.5);
     }
     .hub-marker {
-      width: 40px;
+      width: 30px;
       height: 40px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      position: relative;
+      cursor: pointer;
+    }
+    .hub-marker::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 24px;
+      height: 24px;
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      border-radius: 50% 50% 50% 0;
+      transform: translateX(-50%) rotate(-45deg);
+      box-shadow: 0 3px 10px rgba(239,68,68,0.5);
+      border: 2px solid white;
+    }
+    .hub-marker::after {
+      content: attr(data-order);
+      position: absolute;
+      top: 3px;
+      left: 50%;
+      transform: translateX(-50%);
       color: white;
       font-weight: bold;
-      font-size: 16px;
-      border: 4px solid white;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-      cursor: pointer;
+      font-size: 11px;
+      z-index: 1;
+    }
+    .hub-marker-shadow {
+      position: absolute;
+      bottom: -2px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 4px;
+      background: rgba(0,0,0,0.2);
+      border-radius: 50%;
     }
   </style>
 </head>
