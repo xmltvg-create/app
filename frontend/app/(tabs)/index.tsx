@@ -2161,6 +2161,7 @@ export default function RouteScreen() {
                         <View style={[
                           styles.stopIndex,
                           stop.completed && styles.stopIndexCompleted,
+                          !stop.completed && { backgroundColor: getSuburbColor(stop.suburb) },
                         ]}>
                           {stop.completed ? (
                             <Ionicons name="checkmark" size={14} color="#fff" />
