@@ -1640,6 +1640,150 @@ class OptimizationRequest(BaseModel):
     hubs: Optional[List[OptimizationHub]] = None  # Sequential waypoints for segmented optimization
 
 
+def assign_stops_to_hub_segments(stops: List[dict], hubs: List[dict], current_location: dict = None) -> List[List[dict]]:
+    """
+    Assign each stop to the nearest hub segment.
+    
+    The route is divided into segments:
+    - Segment 0: From start (current location or first stop) to Hub 1
+    - Segment 1: From Hub 1 to Hub 2
+    - ...
+    - Segment N: From Hub N to end (remaining stops)
+    
+    Each stop is assigned to the segment whose hub endpoints it's closest to.
+    """
+    if not hubs:
+        return [stops]
+    
+    # Sort hubs by their order
+    sorted_hubs = sorted(hubs, key=lambda h: h['order'])
+    
+    # Create segment boundaries (list of tuples: start_point, end_point)
+    # First segment starts from current location or will be determined later
+    segment_boundaries = []
+    
+    # Build waypoints list: [start] + hubs
+    waypoints = []
+    if current_location:
+        waypoints.append({
+            'latitude': current_location['latitude'],
+            'longitude': current_location['longitude'],
+            'is_hub': False
+        })
+    
+    for hub in sorted_hubs:
+        waypoints.append({
+            'latitude': hub['latitude'],
+            'longitude': hub['longitude'],
+            'is_hub': True,
+            'hub_id': hub['id']
+        })
+    
+    # Create segments (N hubs = N+1 segments if we have start location, else N segments)
+    num_segments = len(sorted_hubs) + (1 if current_location else 0)
+    segments = [[] for _ in range(num_segments)]
+    
+    # Assign each stop to the best segment based on proximity to segment endpoints
+    for stop in stops:
+        stop_coord = (stop['latitude'], stop['longitude'])
+        
+        best_segment = 0
+        best_score = float('inf')
+        
+        for seg_idx in range(num_segments):
+            # Calculate which segment this stop fits best
+            # Use distance to the segment's "center" or endpoints
+            
+            if seg_idx < len(waypoints):
+                # Distance to the segment start waypoint
+                start_wp = waypoints[seg_idx]
+                start_coord = (start_wp['latitude'], start_wp['longitude'])
+                dist_to_start = haversine(stop_coord, start_coord, unit=Unit.KILOMETERS)
+                
+                # For segments with a next waypoint, also consider distance to end
+                if seg_idx + 1 < len(waypoints):
+                    end_wp = waypoints[seg_idx + 1]
+                    end_coord = (end_wp['latitude'], end_wp['longitude'])
+                    dist_to_end = haversine(stop_coord, end_coord, unit=Unit.KILOMETERS)
+                    score = min(dist_to_start, dist_to_end)
+                else:
+                    # Last segment - just use distance to the last hub
+                    score = dist_to_start
+            else:
+                # Fallback for edge case
+                score = float('inf')
+            
+            if score < best_score:
+                best_score = score
+                best_segment = seg_idx
+        
+        segments[best_segment].append(stop)
+    
+    return segments
+
+
+def optimize_segment(stops: List[dict], algorithm: str, start_point: dict = None, end_point: dict = None) -> List[dict]:
+    """
+    Optimize a single segment of stops.
+    
+    Args:
+        stops: List of stops in this segment
+        algorithm: Optimization algorithm to use
+        start_point: Optional fixed start point (hub or current location)
+        end_point: Optional fixed end point (next hub)
+    
+    Returns:
+        Optimized list of stops for this segment
+    """
+    if len(stops) <= 1:
+        return stops
+    
+    # Build the list with optional start/end anchors
+    working_stops = []
+    start_idx = 0
+    
+    if start_point:
+        anchor_start = {
+            'id': f"anchor_start_{start_point.get('id', 'loc')}",
+            'latitude': start_point['latitude'],
+            'longitude': start_point['longitude'],
+            'is_anchor': True
+        }
+        working_stops.append(anchor_start)
+        start_idx = 0
+    
+    working_stops.extend(stops)
+    
+    if end_point:
+        anchor_end = {
+            'id': f"anchor_end_{end_point.get('id', 'loc')}",
+            'latitude': end_point['latitude'],
+            'longitude': end_point['longitude'],
+            'is_anchor': True
+        }
+        working_stops.append(anchor_end)
+    
+    # Calculate distance matrix for this segment
+    distance_matrix = calculate_distance_matrix(working_stops)
+    
+    # Apply optimization algorithm
+    if algorithm in ['two_opt', 'auto'] or len(working_stops) <= 10:
+        nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
+        route_indices = [working_stops.index(s) for s in nn_result]
+        improved_indices = two_opt_improve(route_indices, distance_matrix)
+        optimized = [working_stops[i] for i in improved_indices]
+    elif algorithm == 'simulated_annealing':
+        optimized = simulated_annealing_optimize(working_stops, distance_matrix, start_idx)
+    elif algorithm == 'genetic':
+        optimized = genetic_algorithm_optimize(working_stops, distance_matrix, start_idx)
+    else:
+        optimized = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
+    
+    # Remove anchor points from result, return only actual stops
+    result = [s for s in optimized if not s.get('is_anchor')]
+    return result
+
+
 @api_router.post("/optimize")
 async def optimize_route(
     request: OptimizationRequest = OptimizationRequest(),
