@@ -1237,6 +1237,79 @@ export default function RouteScreen() {
       new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
+    // Render optimization hubs (red pins)
+    const hubs = ${hubsJson};
+    const hubMarkers = [];
+    hubs.forEach((hub) => {
+      const el = document.createElement('div');
+      el.className = 'hub-marker';
+      el.setAttribute('data-order', hub.order.toString());
+      const shadow = document.createElement('div');
+      shadow.className = 'hub-marker-shadow';
+      el.appendChild(shadow);
+      const marker = new mapboxgl.Marker(el).setLngLat([hub.lng, hub.lat]).addTo(map);
+      hubMarkers.push({ marker, id: hub.id });
+    });
+    
+    // Long-press detection for adding hubs
+    let longPressTimer = null;
+    let longPressCoords = null;
+    const LONG_PRESS_DURATION = 500; // ms
+    
+    function sendHubAdded(lng, lat) {
+      const message = { type: 'HUB_ADDED', longitude: lng, latitude: lat };
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(message));
+      } else {
+        window.parent.postMessage(message, '*');
+      }
+    }
+    
+    // Touch events for mobile
+    map.getCanvas().addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        const touch = e.touches[0];
+        const rect = map.getCanvas().getBoundingClientRect();
+        const point = new mapboxgl.Point(touch.clientX - rect.left, touch.clientY - rect.top);
+        longPressCoords = map.unproject(point);
+        longPressTimer = setTimeout(() => {
+          if (longPressCoords) {
+            sendHubAdded(longPressCoords.lng, longPressCoords.lat);
+            longPressCoords = null;
+          }
+        }, LONG_PRESS_DURATION);
+      }
+    });
+    
+    map.getCanvas().addEventListener('touchmove', () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+        longPressCoords = null;
+      }
+    });
+    
+    map.getCanvas().addEventListener('touchend', () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+        longPressCoords = null;
+      }
+    });
+    
+    // Context menu for desktop (right-click)
+    map.on('contextmenu', (e) => {
+      e.preventDefault();
+      sendHubAdded(e.lngLat.lng, e.lngLat.lat);
+    });
+    
+    // Listen for JS execution from React Native (for hub updates)
+    window.addEventListener('message', (e) => {
+      if (e.data?.type === 'EXEC_JS' && e.data.script) {
+        try { eval(e.data.script); } catch(err) { console.error('Exec error:', err); }
+      }
+    });
+    
     map.on('load', () => {
       if (routeGeometry && routeGeometry.coordinates) {
         map.addSource('route', {
