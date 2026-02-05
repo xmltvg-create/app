@@ -1144,6 +1144,21 @@ export default function RouteScreen() {
       border-radius: 50%;
       box-shadow: 0 0 10px rgba(59,130,246,0.5);
     }
+    .hub-marker {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      font-size: 16px;
+      border: 4px solid white;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
