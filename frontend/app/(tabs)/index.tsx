@@ -1865,6 +1865,16 @@ export default function RouteScreen() {
                   setSelectedStopModal(clickedStop);
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                 }
+              } else if (message.type === 'HUB_ADDED') {
+                // Add new optimization hub from long-press
+                const newHub: OptimizationHub = {
+                  id: `hub-${Date.now()}`,
+                  latitude: message.latitude,
+                  longitude: message.longitude,
+                  order: optimizationHubs.length + 1,
+                };
+                setOptimizationHubs(prev => [...prev, newHub]);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               }
             }}
           />
