@@ -388,12 +388,18 @@ export default function RouteScreen() {
       }
     }
     
-    // Pass current location to optimization
+    // Pass current location and hubs to optimization
     const result = await optimizeRoute({
       algorithm: selectedAlgorithm,
       currentLatitude: userLocation?.latitude,
       currentLongitude: userLocation?.longitude,
       useCurrentLocation: !!userLocation,
+      hubs: optimizationHubs.length > 0 ? optimizationHubs.map(h => ({
+        id: h.id,
+        latitude: h.latitude,
+        longitude: h.longitude,
+        order: h.order,
+      })) : undefined,
     });
     
     if (result && result.stops) {
