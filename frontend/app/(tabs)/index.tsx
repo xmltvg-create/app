@@ -1374,9 +1374,16 @@ export default function RouteScreen() {
     const liveRoute = ${liveRouteJson};
     const traveledPath = ${traveledPathJson};
     
+    // Map style URLs
+    const mapStyles = {
+      streets: 'mapbox://styles/mapbox/navigation-day-v1',
+      satellite: 'mapbox://styles/mapbox/satellite-v9',
+      hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
+    };
+    
     const map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/navigation-day-v1',
+      style: mapStyles['${mapStyle}'],
       center: [currentLoc.longitude, currentLoc.latitude],
       zoom: 17,
       pitch: 60,
