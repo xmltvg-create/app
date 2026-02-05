@@ -2148,71 +2148,42 @@ export default function RouteScreen() {
                       />
                     }
                   >
-                    {Object.entries(
-                      stops.reduce((groups: { [key: string]: (Stop & { _originalIndex: number })[] }, stop, index) => {
-                        const suburb = stop.suburb || 'Other';
-                        if (!groups[suburb]) groups[suburb] = [];
-                        groups[suburb].push({ ...stop, _originalIndex: index });
-                        return groups;
-                      }, {})
-                    ).map(([suburb, suburbStops]) => {
-                      const isCollapsed = collapsedSuburbs.has(suburb);
-                      return (
-                      <View key={suburb} style={styles.suburbGroup}>
-                        <TouchableOpacity 
-                          style={styles.suburbHeader}
-                          onPress={() => toggleSuburbCollapse(suburb)}
-                          activeOpacity={0.7}
-                        >
-                          <Ionicons name="business" size={14} color="#8b5cf6" />
-                          <Text style={styles.suburbTitle}>{suburb}</Text>
-                          <Text style={styles.suburbCount}>{suburbStops.length}</Text>
-                          <Ionicons 
-                            name={isCollapsed ? "chevron-forward" : "chevron-down"} 
-                            size={16} 
-                            color="#94a3b8" 
-                            style={{ marginLeft: 'auto' }}
-                          />
-                        </TouchableOpacity>
-                        {!isCollapsed && (suburbStops as any[]).map((stop: any) => (
-                          <Pressable
-                            key={stop.id}
-                            style={({ pressed }) => [
-                              styles.stopItem,
-                              stop.completed && styles.stopItemCompleted,
-                              pressed && styles.stopItemPressed,
-                            ]}
-                            onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
+                    {stops.map((stop, index) => (
+                      <Pressable
+                        key={stop.id}
+                        style={({ pressed }) => [
+                          styles.stopItem,
+                          stop.completed && styles.stopItemCompleted,
+                          pressed && styles.stopItemPressed,
+                        ]}
+                        onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
+                      >
+                        <View style={[
+                          styles.stopIndex,
+                          stop.completed && styles.stopIndexCompleted,
+                        ]}>
+                          {stop.completed ? (
+                            <Ionicons name="checkmark" size={14} color="#fff" />
+                          ) : (
+                            <Text style={styles.stopIndexText}>{index + 1}</Text>
+                          )}
+                        </View>
+                        
+                        <View style={styles.stopInfo}>
+                          <Text 
+                            style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
+                            numberOfLines={2}
                           >
-                            <View style={[
-                              styles.stopIndex,
-                              stop.completed && styles.stopIndexCompleted,
-                            ]}>
-                              {stop.completed ? (
-                                <Ionicons name="checkmark" size={14} color="#fff" />
-                              ) : (
-                                <Text style={styles.stopIndexText}>{stop._originalIndex + 1}</Text>
-                              )}
-                            </View>
-                            
-                            <View style={styles.stopInfo}>
-                              <Text 
-                                style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
-                                numberOfLines={2}
-                              >
-                                {stop.address}
-                              </Text>
-                              {stop.weight && (
-                                <Text style={styles.stopWeight}>
-                                  📦 {stop.weight} kg
-                                </Text>
-                              )}
-                            </View>
-                          </Pressable>
-                        ))}
-                      </View>
-                    );
-                    })}
+                            {stop.address}
+                          </Text>
+                          {stop.weight && (
+                            <Text style={styles.stopWeight}>
+                              📦 {stop.weight} kg
+                            </Text>
+                          )}
+                        </View>
+                      </Pressable>
+                    ))}
                   </ScrollView>
                 )}
               </View>
