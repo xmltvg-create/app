@@ -1239,19 +1239,27 @@ async def generoute_optimize(stops: List[dict], current_latitude: float = None, 
             
             result = response.json()
             
-            # Extract optimized order from response
-            optimized_locations = result.get('trip', {}).get('locations', [])
-            
-            if not optimized_locations:
-                logger.warning("Generoute returned no optimized locations, using original order")
+            # Extract optimized order from response - structure is trips[0].waypoints
+            trips = result.get('trips', [])
+            if not trips or len(trips) == 0:
+                logger.warning("Generoute returned no trips, using original order")
                 return stops
+            
+            optimized_waypoints = trips[0].get('waypoints', [])
+            
+            if not optimized_waypoints:
+                logger.warning("Generoute returned no optimized waypoints, using original order")
+                return stops
+            
+            # Sort by waypoint_order to ensure correct sequence
+            optimized_waypoints.sort(key=lambda w: w.get('waypoint_order', 0))
             
             # Reorder stops based on Generoute's optimized sequence
             id_to_stop = {stop.get('id'): stop for stop in stops}
             optimized_stops = []
             
-            for opt_loc in optimized_locations:
-                loc_id = opt_loc.get('data', {}).get('id')
+            for opt_wp in optimized_waypoints:
+                loc_id = opt_wp.get('data', {}).get('id')
                 
                 # Skip current location entry
                 if loc_id == "current_location":
@@ -1261,7 +1269,7 @@ async def generoute_optimize(stops: List[dict], current_latitude: float = None, 
                     optimized_stops.append(id_to_stop[loc_id])
                 else:
                     # Try to match by coordinates
-                    opt_coords = opt_loc.get('coordinates', [])
+                    opt_coords = opt_wp.get('coordinates', opt_wp.get('waypoint_location', []))
                     if len(opt_coords) == 2:
                         for stop in stops:
                             if stop not in optimized_stops:
