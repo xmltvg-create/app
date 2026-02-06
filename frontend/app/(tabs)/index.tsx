@@ -1274,12 +1274,7 @@ export default function RouteScreen() {
     const LONG_PRESS_DURATION = 500; // ms
     
     function sendHubAdded(lng, lat) {
-      const message = { type: 'HUB_ADDED', longitude: lng, latitude: lat };
-      if (window.ReactNativeWebView) {
-        window.ReactNativeWebView.postMessage(JSON.stringify(message));
-      } else {
-        window.parent.postMessage(message, '*');
-      }
+      window.safePostMessage({ type: 'HUB_ADDED', longitude: lng, latitude: lat });
     }
     
     // Use map's built-in touch/mouse events for better coordinate accuracy
