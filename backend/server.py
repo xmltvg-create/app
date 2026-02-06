@@ -199,7 +199,7 @@ async def get_session_from_request(request: Request) -> Optional[UserSession]:
     return UserSession(**session)
 
 # DEV MODE - Skip authentication for development
-DEV_MODE = os.environ.get('DEV_MODE', 'true').lower() == 'true'
+DEV_MODE = os.environ.get('DEV_MODE', 'false').lower() == 'true'
 DEV_USER = User(
     user_id='dev-user-123',
     email='dev@example.com',
@@ -207,6 +207,17 @@ DEV_USER = User(
     picture=None,
     created_at=datetime.now(timezone.utc)
 )
+
+# ALLOWED USERS WHITELIST - Only these emails can sign in
+# Set to empty list to allow all users, or add specific emails to restrict access
+ALLOWED_USERS: List[str] = [
+    # Add allowed email addresses here, e.g.:
+    # "user@example.com",
+    # "admin@company.com",
+]
+
+# If True, block new signups (only existing users can log in)
+SIGNUPS_DISABLED = True
 
 async def get_current_user(request: Request) -> User:
     # DEV MODE: Return dev user without authentication
