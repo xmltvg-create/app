@@ -1198,7 +1198,43 @@ async def generoute_optimize(stops: List[dict], current_latitude: float = None, 
     if len(stops) < 2:
         return stops
     
+    # Generoute Free plan limit is 100 locations
+    MAX_LOCATIONS = 99  # Leave room for current location
+    
     try:
+        # If too many stops, chunk them and optimize each chunk
+        if len(stops) > MAX_LOCATIONS:
+            logger.info(f"Chunking {len(stops)} stops for Generoute (max {MAX_LOCATIONS} per request)")
+            
+            # Split stops into chunks
+            chunks = []
+            for i in range(0, len(stops), MAX_LOCATIONS):
+                chunks.append(stops[i:i + MAX_LOCATIONS])
+            
+            # Optimize each chunk
+            all_optimized = []
+            for chunk_idx, chunk in enumerate(chunks):
+                # For subsequent chunks, use last stop of previous chunk as starting point
+                chunk_start_lat = None
+                chunk_start_lng = None
+                if chunk_idx == 0 and current_latitude and current_longitude:
+                    chunk_start_lat = current_latitude
+                    chunk_start_lng = current_longitude
+                elif all_optimized:
+                    last_stop = all_optimized[-1]
+                    chunk_start_lat = last_stop['latitude']
+                    chunk_start_lng = last_stop['longitude']
+                
+                try:
+                    # Recursively call with smaller chunk
+                    optimized_chunk = await generoute_optimize(chunk, chunk_start_lat, chunk_start_lng)
+                    all_optimized.extend(optimized_chunk)
+                except Exception as e:
+                    logger.warning(f"Chunk {chunk_idx} optimization failed: {e}, using original order")
+                    all_optimized.extend(chunk)
+            
+            return all_optimized
+        
         # Build locations array for Generoute API
         locations = []
         
