@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Spoke Route Planner",
-    "slug": "spoke-route-planner",
+    "name": "PathPilot",
+    "slug": "pathpilot",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "spokeroute",
+    "scheme": "pathpilot",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
