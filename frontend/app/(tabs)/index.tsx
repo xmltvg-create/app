@@ -840,11 +840,18 @@ export default function RouteScreen() {
     });
   };
 
-  // Extract phone number from notes or any field
+  // Extract phone number from mobile_number field or notes
   const extractPhoneNumber = (stop: Stop | null | undefined): string | null => {
     if (!stop) return null;
     
-    // Try to find phone number in notes
+    // First, check the mobile_number field (from XLS import)
+    if (stop.mobile_number) {
+      // Clean and return the mobile number
+      const cleaned = stop.mobile_number.toString().replace(/[-.\s()]/g, '');
+      if (cleaned.length >= 8) return cleaned;  // Valid phone number length
+    }
+    
+    // Fallback: Try to find phone number in notes
     const notes = stop.notes || '';
     // Match common phone number patterns
     const phoneRegex = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}/;
