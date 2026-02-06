@@ -52,8 +52,9 @@ export default function LoginScreen() {
     try {
       setAuthLoading(true);
       
+      // Use window.location.origin for web to ensure OAuth works across all domains
       const redirectUrl = Platform.OS === 'web'
-        ? (typeof window !== 'undefined' ? window.location.origin + '/' : `${BACKEND_URL}/`)
+        ? `${window.location.origin}/`
         : Linking.createURL('/');
       
       const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
