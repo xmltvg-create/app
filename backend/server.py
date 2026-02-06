@@ -1177,392 +1177,114 @@ async def mapbox_optimize(stops: List[dict], current_latitude: float = None, cur
     # Fallback: return original order
     return stops
 
-async def aws_calculate_route_matrix(
-    origins: List[List[float]], 
-    destinations: List[List[float]],
-    travel_mode: str = 'Car'
-) -> Dict[str, Any]:
+
+async def generoute_optimize(stops: List[dict], current_latitude: float = None, current_longitude: float = None) -> List[dict]:
     """
-    Use AWS Location Service CalculateRouteMatrix API to get distance/duration matrix.
+    Use Generoute API for route optimization.
+    
+    Generoute provides simple, fast route optimization via https://api.generoute.io/v1/trip
     
     Args:
-        origins: List of [longitude, latitude] coordinates
-        destinations: List of [longitude, latitude] coordinates
-        travel_mode: 'Car', 'Truck', 'Walking', 'Scooter'
+        stops: List of stop dictionaries with latitude, longitude, id, address
+        current_latitude: Optional starting latitude
+        current_longitude: Optional starting longitude
     
     Returns:
-        Dictionary with route matrix data including distances and durations
+        Optimized list of stops
     """
-    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
-        raise ValueError("AWS credentials not configured")
-    
-    try:
-        import boto3
-        from botocore.config import Config
-        
-        config = Config(
-            region_name=AWS_REGION,
-            signature_version='v4',
-            retries={'max_attempts': 3, 'mode': 'standard'}
-        )
-        
-        routes_client = boto3.client(
-            'geo-routes',
-            aws_access_key_id=AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
-            config=config
-        )
-        
-        # Format origins and destinations
-        formatted_origins = [{'Position': pos} for pos in origins]
-        formatted_destinations = [{'Position': pos} for pos in destinations]
-        
-        # Calculate bounding box
-        all_coords = origins + destinations
-        all_lons = [c[0] for c in all_coords]
-        all_lats = [c[1] for c in all_coords]
-        
-        min_lon, max_lon = min(all_lons) - 0.1, max(all_lons) + 0.1
-        min_lat, max_lat = min(all_lats) - 0.1, max(all_lats) + 0.1
-        
-        # Call CalculateRouteMatrix API
-        response = routes_client.calculate_route_matrix(
-            Origins=formatted_origins,
-            Destinations=formatted_destinations,
-            RoutingBoundary={
-                'Geometry': {
-                    'BoundingBox': [min_lon, min_lat, max_lon, max_lat]
-                }
-            },
-            TravelMode=travel_mode
-        )
-        
-        # Process response
-        matrix = []
-        for row in response.get('RouteMatrix', []):
-            matrix_row = []
-            for entry in row:
-                if entry.get('Error'):
-                    matrix_row.append({
-                        'error': entry['Error'].get('Code', 'Unknown'),
-                        'message': entry['Error'].get('Message', '')
-                    })
-                else:
-                    matrix_row.append({
-                        'distance_meters': entry.get('Distance', 0),
-                        'duration_seconds': entry.get('DurationSeconds', 0)
-                    })
-            matrix.append(matrix_row)
-        
-        return {
-            'matrix': matrix,
-            'summary': {
-                'data_source': response.get('Summary', {}).get('DataSource', 'Unknown'),
-                'route_count': response.get('Summary', {}).get('RouteCount', 0),
-                'error_count': response.get('Summary', {}).get('ErrorCount', 0)
-            }
-        }
-        
-    except ImportError:
-        raise ValueError("AWS SDK (boto3) not installed")
-    except Exception as e:
-        logger.error(f"AWS CalculateRouteMatrix error: {e}")
-        raise ValueError(f"AWS CalculateRouteMatrix failed: {str(e)}")
-
-
-async def aws_optimize_waypoints(
-    origin: List[float],
-    waypoints: List[Dict[str, Any]],
-    destination: List[float] = None,
-    travel_mode: str = 'Car',
-    optimization_criteria: str = 'FastestRoute'
-) -> Dict[str, Any]:
-    """
-    Use AWS Location Service OptimizeWaypoints API to determine optimal waypoint sequence.
-    
-    Args:
-        origin: [longitude, latitude] of starting point
-        waypoints: List of waypoint dicts with 'position', optional 'id', 'service_duration', 'access_hours'
-        destination: Optional [longitude, latitude] of ending point
-        travel_mode: 'Car', 'Truck', 'Walking', 'Scooter'
-        optimization_criteria: 'FastestRoute' or 'ShortestRoute'
-    
-    Returns:
-        Dictionary with optimized waypoint sequence and route details
-    """
-    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
-        raise ValueError("AWS credentials not configured")
-    
-    if len(waypoints) < 1:
-        return {'optimized_waypoints': [], 'connections': [], 'summary': {}}
-    
-    try:
-        import boto3
-        from botocore.config import Config
-        
-        config = Config(
-            region_name=AWS_REGION,
-            signature_version='v4',
-            retries={'max_attempts': 3, 'mode': 'standard'}
-        )
-        
-        routes_client = boto3.client(
-            'geo-routes',
-            aws_access_key_id=AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
-            config=config
-        )
-        
-        # Format waypoints for API
-        formatted_waypoints = []
-        for idx, wp in enumerate(waypoints):
-            waypoint_data = {
-                'Position': wp.get('position', [wp.get('longitude'), wp.get('latitude')]),
-                'Id': str(wp.get('id', f'wp_{idx}'))
-            }
-            
-            # Add optional service duration (in seconds)
-            if wp.get('service_duration'):
-                waypoint_data['ServiceDuration'] = int(wp['service_duration'])
-            
-            # Add optional access hours constraint
-            if wp.get('access_hours'):
-                access = wp['access_hours']
-                waypoint_data['AccessHours'] = {
-                    'From': {
-                        'TimeOfDay': access.get('from', '09:00'),
-                        'DayOfWeek': access.get('day', 'Monday')
-                    },
-                    'To': {
-                        'TimeOfDay': access.get('to', '17:00'),
-                        'DayOfWeek': access.get('day', 'Monday')
-                    }
-                }
-            
-            formatted_waypoints.append(waypoint_data)
-        
-        # Build request parameters
-        request_params = {
-            'Origin': origin,
-            'Waypoints': formatted_waypoints,
-            'OptimizeSequencingFor': optimization_criteria,
-            'TravelMode': travel_mode
-        }
-        
-        if destination:
-            request_params['Destination'] = destination
-        
-        # Call OptimizeWaypoints API
-        response = routes_client.optimize_waypoints(**request_params)
-        
-        # Process optimized waypoints
-        optimized_waypoints = []
-        for idx, wp in enumerate(response.get('OptimizedWaypoints', [])):
-            optimized_waypoints.append({
-                'id': wp.get('Id'),
-                'position': wp.get('Position'),
-                'arrival_time': wp.get('ArrivalTime'),
-                'departure_time': wp.get('DepartureTime'),
-                'sequence_index': idx
-            })
-        
-        # Process connections between waypoints
-        connections = []
-        for conn in response.get('Connections', []):
-            connections.append({
-                'from_id': conn.get('From'),
-                'to_id': conn.get('To'),
-                'distance_meters': conn.get('Distance', 0),
-                'travel_duration_seconds': conn.get('TravelDuration', 0),
-                'rest_duration_seconds': conn.get('RestDuration', 0),
-                'wait_duration_seconds': conn.get('WaitDuration', 0)
-            })
-        
-        # Build summary
-        time_breakdown = response.get('TimeBreakdown', {})
-        summary = {
-            'total_distance_meters': response.get('Distance', 0),
-            'total_duration_seconds': response.get('Duration', 0),
-            'time_breakdown': {
-                'travel_duration': time_breakdown.get('TravelDuration', 0),
-                'rest_duration': time_breakdown.get('RestDuration', 0),
-                'service_duration': time_breakdown.get('ServiceDuration', 0),
-                'wait_duration': time_breakdown.get('WaitDuration', 0)
-            }
-        }
-        
-        return {
-            'optimized_waypoints': optimized_waypoints,
-            'connections': connections,
-            'summary': summary,
-            'impeding_waypoints': response.get('ImpedingWaypoints', [])
-        }
-        
-    except ImportError:
-        raise ValueError("AWS SDK (boto3) not installed")
-    except Exception as e:
-        logger.error(f"AWS OptimizeWaypoints error: {e}")
-        raise ValueError(f"AWS OptimizeWaypoints failed: {str(e)}")
-
-
-async def aws_route_optimize(stops: List[dict], current_latitude: float = None, current_longitude: float = None) -> List[dict]:
-    """
-    Use AWS Location Service for route optimization.
-    Uses OptimizeWaypoints API for optimal waypoint sequencing with real road data.
-    Falls back to CalculateRouteMatrix + greedy algorithm if OptimizeWaypoints fails.
-    
-    Requires AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
-    """
-    if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY:
-        raise ValueError("AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+    if not GENEROUTE_API_KEY:
+        raise ValueError("Generoute API key not configured")
     
     if len(stops) < 2:
         return stops
     
     try:
-        # Determine origin
+        # Build locations array for Generoute API
+        locations = []
+        
+        # Add current location as first point if provided
         if current_latitude and current_longitude:
-            origin = [current_longitude, current_latitude]
-            waypoints_to_optimize = stops
-        else:
-            origin = [stops[0]['longitude'], stops[0]['latitude']]
-            waypoints_to_optimize = stops[1:]
+            locations.append({
+                "coordinates": [current_longitude, current_latitude],
+                "title": "Current Location",
+                "data": {"id": "current_location"}
+            })
         
-        # If only one waypoint after origin, return as is
-        if len(waypoints_to_optimize) <= 1:
-            return stops
+        # Add all stops
+        for stop in stops:
+            locations.append({
+                "coordinates": [stop['longitude'], stop['latitude']],
+                "title": stop.get('address', stop.get('name', '')),
+                "data": {"id": stop.get('id', str(uuid.uuid4()))}
+            })
         
-        # Format waypoints for OptimizeWaypoints API
-        formatted_waypoints = []
-        for stop in waypoints_to_optimize:
-            wp = {
-                'id': stop.get('id', str(uuid.uuid4())),
-                'position': [stop['longitude'], stop['latitude']],
-            }
-            # Add service duration if available (assume 5 min default)
-            if stop.get('service_duration'):
-                wp['service_duration'] = stop['service_duration']
-            formatted_waypoints.append(wp)
-        
-        try:
-            # Try OptimizeWaypoints API first (best results)
-            result = await aws_optimize_waypoints(
-                origin=origin,
-                waypoints=formatted_waypoints,
-                travel_mode='Car',
-                optimization_criteria='FastestRoute'
+        # Make API request to Generoute
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://api.generoute.io/v1/trip",
+                headers={
+                    "Authorization": f"Bearer {GENEROUTE_API_KEY}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "region": "AU",  # Australia - adjust based on your region
+                    "locations": locations
+                },
+                timeout=30.0
             )
             
-            if result['optimized_waypoints']:
-                # Reorder stops based on optimized sequence
-                optimized_stops = []
-                id_to_stop = {stop.get('id', str(i)): stop for i, stop in enumerate(waypoints_to_optimize)}
+            if response.status_code != 200:
+                logger.error(f"Generoute API error: {response.status_code} - {response.text}")
+                raise ValueError(f"Generoute API error: {response.status_code}")
+            
+            result = response.json()
+            
+            # Extract optimized order from response
+            optimized_locations = result.get('trip', {}).get('locations', [])
+            
+            if not optimized_locations:
+                logger.warning("Generoute returned no optimized locations, using original order")
+                return stops
+            
+            # Reorder stops based on Generoute's optimized sequence
+            id_to_stop = {stop.get('id'): stop for stop in stops}
+            optimized_stops = []
+            
+            for opt_loc in optimized_locations:
+                loc_id = opt_loc.get('data', {}).get('id')
                 
-                for opt_wp in result['optimized_waypoints']:
-                    wp_id = opt_wp['id']
-                    if wp_id in id_to_stop:
-                        optimized_stops.append(id_to_stop[wp_id])
-                    else:
-                        # Find by position match
-                        for stop in waypoints_to_optimize:
-                            if abs(stop['longitude'] - opt_wp['position'][0]) < 0.0001 and \
-                               abs(stop['latitude'] - opt_wp['position'][1]) < 0.0001:
-                                if stop not in optimized_stops:
+                # Skip current location entry
+                if loc_id == "current_location":
+                    continue
+                
+                if loc_id and loc_id in id_to_stop:
+                    optimized_stops.append(id_to_stop[loc_id])
+                else:
+                    # Try to match by coordinates
+                    opt_coords = opt_loc.get('coordinates', [])
+                    if len(opt_coords) == 2:
+                        for stop in stops:
+                            if stop not in optimized_stops:
+                                if abs(stop['longitude'] - opt_coords[0]) < 0.0001 and \
+                                   abs(stop['latitude'] - opt_coords[1]) < 0.0001:
                                     optimized_stops.append(stop)
                                     break
-                
-                # Add any missing stops at the end
-                for stop in waypoints_to_optimize:
-                    if stop not in optimized_stops:
-                        optimized_stops.append(stop)
-                
-                # If we had removed the first stop for origin, add it back
-                if not (current_latitude and current_longitude):
-                    optimized_stops = [stops[0]] + optimized_stops
-                
-                logger.info(f"AWS OptimizeWaypoints succeeded: {len(optimized_stops)} stops optimized")
-                return optimized_stops
-                
-        except Exception as optimize_error:
-            logger.warning(f"OptimizeWaypoints failed, falling back to RouteMatrix: {optimize_error}")
-        
-        # Fallback to CalculateRouteMatrix + greedy nearest neighbor
-        destinations = [[s['longitude'], s['latitude']] for s in waypoints_to_optimize]
-        
-        matrix_result = await aws_calculate_route_matrix(
-            origins=[origin],
-            destinations=destinations,
-            travel_mode='Car'
-        )
-        
-        if matrix_result['matrix'] and len(matrix_result['matrix']) > 0:
-            route_matrix = matrix_result['matrix'][0]
             
-            # Greedy nearest neighbor based on road distances
-            remaining = list(range(len(waypoints_to_optimize)))
-            optimized_stops = []
-            current_pos = origin
+            # Add any stops that weren't matched
+            for stop in stops:
+                if stop not in optimized_stops:
+                    optimized_stops.append(stop)
             
-            while remaining:
-                best_idx = None
-                best_dist = float('inf')
-                
-                # Find nearest unvisited stop
-                for idx in remaining:
-                    if idx < len(route_matrix):
-                        entry = route_matrix[idx]
-                        if 'distance_meters' in entry:
-                            dist = entry['distance_meters']
-                            if dist < best_dist:
-                                best_dist = dist
-                                best_idx = idx
-                
-                if best_idx is not None:
-                    optimized_stops.append(waypoints_to_optimize[best_idx])
-                    remaining.remove(best_idx)
-                    
-                    # Update matrix for next iteration (from new position)
-                    new_origin = [waypoints_to_optimize[best_idx]['longitude'], 
-                                  waypoints_to_optimize[best_idx]['latitude']]
-                    if remaining:
-                        try:
-                            remaining_dests = [[waypoints_to_optimize[i]['longitude'], 
-                                               waypoints_to_optimize[i]['latitude']] for i in remaining]
-                            new_matrix = await aws_calculate_route_matrix(
-                                origins=[new_origin],
-                                destinations=remaining_dests,
-                                travel_mode='Car'
-                            )
-                            # Rebuild route_matrix with new indices
-                            if new_matrix['matrix']:
-                                temp_matrix = [None] * len(waypoints_to_optimize)
-                                for new_idx, orig_idx in enumerate(remaining):
-                                    temp_matrix[orig_idx] = new_matrix['matrix'][0][new_idx]
-                                route_matrix = temp_matrix
-                        except Exception:
-                            pass  # Continue with existing matrix
-                else:
-                    # Add remaining stops in original order
-                    for idx in remaining:
-                        optimized_stops.append(waypoints_to_optimize[idx])
-                    break
-            
-            # Add first stop back if we removed it
-            if not (current_latitude and current_longitude):
-                optimized_stops = [stops[0]] + optimized_stops
-            
-            logger.info(f"AWS RouteMatrix optimization succeeded: {len(optimized_stops)} stops")
+            logger.info(f"Generoute optimization succeeded: {len(optimized_stops)} stops optimized")
             return optimized_stops
-        
-        # Final fallback: return original order
-        return stops
-        
-    except ImportError:
-        logger.error("boto3 not installed")
-        raise ValueError("AWS SDK (boto3) not installed")
+            
+    except httpx.TimeoutException:
+        logger.error("Generoute API timeout")
+        raise ValueError("Generoute API timeout - try again later")
     except Exception as e:
-        logger.error(f"AWS Route Optimization error: {e}")
-        raise ValueError(f"AWS Route Optimization failed: {str(e)}")
+        logger.error(f"Generoute optimization error: {e}")
+        raise ValueError(f"Generoute optimization failed: {str(e)}")
+
 
 class OptimizationHub(BaseModel):
     """A waypoint that the route must pass through"""
