@@ -121,8 +121,8 @@ export default function LoginScreen() {
           <Ionicons name="navigate" size={80} color="#3b82f6" />
         </View>
         
-        <Text style={styles.title}>Spoke Route</Text>
-        <Text style={styles.subtitle}>Planner</Text>
+        <Text style={styles.title}>PathPilot</Text>
+        <Text style={styles.subtitle}>Route Planner</Text>
         
         <Text style={styles.description}>
           Plan and optimize your delivery routes with AI-powered intelligence.
