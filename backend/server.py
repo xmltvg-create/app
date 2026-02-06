@@ -1294,7 +1294,7 @@ class OptimizationHub(BaseModel):
     order: int  # The order in which hubs should be visited
 
 class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, aws
+    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
