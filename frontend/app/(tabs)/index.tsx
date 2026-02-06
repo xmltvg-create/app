@@ -1271,13 +1271,10 @@ export default function RouteScreen() {
       }
     }
     
-    // Touch events for mobile
-    map.getCanvas().addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        const touch = e.touches[0];
-        const rect = map.getCanvas().getBoundingClientRect();
-        const point = new mapboxgl.Point(touch.clientX - rect.left, touch.clientY - rect.top);
-        longPressCoords = map.unproject(point);
+    // Use map's built-in touch/mouse events for better coordinate accuracy
+    map.on('touchstart', (e) => {
+      if (e.originalEvent.touches.length === 1) {
+        longPressCoords = e.lngLat;
         longPressTimer = setTimeout(() => {
           if (longPressCoords) {
             sendHubAdded(longPressCoords.lng, longPressCoords.lat);
@@ -1287,7 +1284,7 @@ export default function RouteScreen() {
       }
     });
     
-    map.getCanvas().addEventListener('touchmove', () => {
+    map.on('touchmove', () => {
       if (longPressTimer) {
         clearTimeout(longPressTimer);
         longPressTimer = null;
@@ -1295,7 +1292,7 @@ export default function RouteScreen() {
       }
     });
     
-    map.getCanvas().addEventListener('touchend', () => {
+    map.on('touchend', () => {
       if (longPressTimer) {
         clearTimeout(longPressTimer);
         longPressTimer = null;
