@@ -1679,7 +1679,7 @@ export default function RouteScreen() {
           window.map.easeTo({
             center: [smoothLng, smoothLat],
             bearing: smoothHeading,
-            duration: 150, // Short duration for responsive feel
+            duration: 200, // Longer duration for smoother feel
             easing: easeInOutQuad,
             essential: true
           });
