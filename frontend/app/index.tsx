@@ -14,11 +14,13 @@ export default function LoginScreen() {
   const router = useRouter();
   const [authLoading, setAuthLoading] = useState(false);
 
+  // SIGNUPS DISABLED - Auto redirect to main app
   useEffect(() => {
-    if (!loading && user) {
+    if (!loading) {
+      // Always redirect to tabs - auth is bypassed in DEV_MODE
       router.replace('/(tabs)');
     }
-  }, [user, loading]);
+  }, [loading]);
 
   useEffect(() => {
     // Handle deep link / redirect with session_id
