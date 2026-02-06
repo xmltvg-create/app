@@ -1934,6 +1934,9 @@ async def optimize_route(
     
     # ========== STANDARD OPTIMIZATION (no hubs) ==========
     
+    # Clear any existing hubs since we're doing standard optimization
+    await db.optimization_hubs.delete_many({"user_id": current_user.user_id})
+    
     # Auto-select algorithm based on stop count
     if algorithm_used == "auto":
         if len(stops) <= 10:
