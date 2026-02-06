@@ -20,6 +20,7 @@ export interface Stop {
   priority: string;
   time_window?: TimeWindow;
   notes?: string;
+  mobile_number?: string;  // Customer phone number from XLS import
   weight?: number;
   quantity?: number;
   completed?: boolean;
