@@ -273,9 +273,22 @@ async def exchange_session(request: Request, response: Response):
     
     session_data = SessionDataResponse(**user_data)
     
+    # Check if user exists
+    existing_user = await db.users.find_one({"email": session_data.email}, {"_id": 0})
+    
+    # SIGNUPS DISABLED CHECK
+    if SIGNUPS_DISABLED and not existing_user:
+        logger.warning(f"Blocked signup attempt from: {session_data.email}")
+        raise HTTPException(status_code=403, detail="Signups are currently disabled. Please contact the administrator.")
+    
+    # WHITELIST CHECK (if whitelist is configured)
+    if ALLOWED_USERS and session_data.email not in ALLOWED_USERS:
+        if not existing_user:  # New user not in whitelist
+            logger.warning(f"Blocked non-whitelisted user: {session_data.email}")
+            raise HTTPException(status_code=403, detail="Access denied. Your email is not authorized to use this application.")
+    
     # Create or update user
     user_id = f"user_{uuid.uuid4().hex[:12]}"
-    existing_user = await db.users.find_one({"email": session_data.email}, {"_id": 0})
     
     if existing_user:
         user_id = existing_user["user_id"]
