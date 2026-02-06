@@ -2119,7 +2119,7 @@ export default function RouteScreen() {
         <View style={styles.sidebarHeader}>
           <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
             {sidebarExpanded && (
-              <Text style={styles.sidebarTitle}>Spoke</Text>
+              <Text style={styles.sidebarTitle}>PathPilot</Text>
             )}
           </Animated.View>
           <View style={styles.headerButtons}>
