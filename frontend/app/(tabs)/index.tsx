@@ -1121,6 +1121,25 @@ export default function RouteScreen() {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <script>
+    // Safe postMessage wrapper for Android WebView compatibility
+    (function() {
+      window.safePostMessage = function(message) {
+        try {
+          var msgStr = typeof message === 'string' ? message : JSON.stringify(message);
+          if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+            window.ReactNativeWebView.postMessage(msgStr);
+          } else if (window.parent && window.parent !== window) {
+            window.parent.postMessage(typeof message === 'string' ? JSON.parse(message) : message, '*');
+          } else {
+            console.log('No postMessage target available');
+          }
+        } catch(e) {
+          console.log('safePostMessage error:', e);
+        }
+      };
+    })();
+  </script>
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet">
   <style>
