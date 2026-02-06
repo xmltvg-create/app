@@ -1893,6 +1893,23 @@ async def optimize_route(
                     {"$set": {"order": index}}
                 )
         
+        # Save hubs to database for navigation to use
+        # Clear existing hubs first
+        await db.optimization_hubs.delete_many({"user_id": current_user.user_id})
+        
+        # Insert new hubs
+        for hub in sorted_hubs:
+            hub_doc = {
+                "id": hub["id"],
+                "user_id": current_user.user_id,
+                "latitude": hub["latitude"],
+                "longitude": hub["longitude"],
+                "order": hub["order"],
+                "name": f"Hub {hub['order']}",
+                "is_hub": True
+            }
+            await db.optimization_hubs.insert_one(hub_doc)
+        
         # Calculate total distance
         total_distance = 0
         all_stops_for_distance = optimized_stops
