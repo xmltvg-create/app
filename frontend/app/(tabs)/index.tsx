@@ -137,8 +137,8 @@ export default function RouteScreen() {
   // Algorithm info
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
-    { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, real driving distances' },
-    { id: 'aws', name: '☁️ AWS Routes', desc: 'Amazon Location Service optimization' },
+    { id: 'generoute', name: '🚀 Generoute', desc: 'Cloud-based, real road optimization' },
+    { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
     { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
     { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
     { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
