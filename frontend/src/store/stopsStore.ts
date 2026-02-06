@@ -73,7 +73,7 @@ interface OptimizationHub {
 }
 
 interface OptimizeOptions {
-  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'aws';
+  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute';
   currentLatitude?: number;
   currentLongitude?: number;
   useCurrentLocation?: boolean;
