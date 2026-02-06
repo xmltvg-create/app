@@ -1631,10 +1631,34 @@ export default function RouteScreen() {
       const posSmooth = 1 - Math.pow(1 - POSITION_SMOOTHING, frameFactor);
       const headSmooth = 1 - Math.pow(1 - HEADING_SMOOTHING, frameFactor);
       
-      // Double-smooth: GPS -> Target -> Smooth (reduces jitter)
-      targetLng = lerp(targetLng, gpsLng, posSmooth * 1.5);
-      targetLat = lerp(targetLat, gpsLat, posSmooth * 1.5);
-      targetHeading = lerpAngle(targetHeading, gpsHeading, headSmooth * 1.5);
+      // Calculate velocity from GPS updates
+      const gpsTimeDelta = now - prevGpsTime;
+      if (gpsTimeDelta > 100) { // Update velocity every 100ms
+        const newVelocityLng = (gpsLng - prevGpsLng) / (gpsTimeDelta / 1000);
+        const newVelocityLat = (gpsLat - prevGpsLat) / (gpsTimeDelta / 1000);
+        
+        // Smooth velocity updates
+        velocityLng = lerp(velocityLng, newVelocityLng, 0.3);
+        velocityLat = lerp(velocityLat, newVelocityLat, 0.3);
+        
+        // Decay velocity over time
+        velocityLng *= VELOCITY_DECAY;
+        velocityLat *= VELOCITY_DECAY;
+        
+        prevGpsLng = gpsLng;
+        prevGpsLat = gpsLat;
+        prevGpsTime = now;
+      }
+      
+      // Predict position slightly ahead for smoother motion
+      const predictTime = 0.05; // 50ms prediction
+      const predictedLng = gpsLng + velocityLng * predictTime;
+      const predictedLat = gpsLat + velocityLat * predictTime;
+      
+      // Triple-smooth: GPS -> Predicted -> Target -> Smooth (reduces jitter)
+      targetLng = lerp(targetLng, predictedLng, posSmooth * 1.2);
+      targetLat = lerp(targetLat, predictedLat, posSmooth * 1.2);
+      targetHeading = lerpAngle(targetHeading, gpsHeading, headSmooth * 1.2);
       
       // Final smooth interpolation
       smoothLng = lerp(smoothLng, targetLng, posSmooth);
