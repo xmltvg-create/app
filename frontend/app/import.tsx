@@ -34,7 +34,7 @@ interface FieldMapping {
 
 const FIELD_OPTIONS = [
   { key: 'address', label: 'Address', required: true },
-  { key: 'mobile_number', label: 'Mobile Number', required: false },
+  { key: 'mobile_number', label: 'Customer Number / Phone', required: false },
   { key: 'notes', label: 'Notes', required: false },
   { key: 'weight', label: 'Weight', required: false },
   { key: 'quantity', label: 'Quantity', required: false },
