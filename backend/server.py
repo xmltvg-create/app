@@ -156,77 +156,18 @@ class Route(BaseModel):
 class ReorderRequest(BaseModel):
     stop_ids: List[str]  # Ordered list of stop IDs
 
-# ===================== AWS Location Service Models =====================
+# ===================== Generoute API Models =====================
 
-class RouteMatrixRequest(BaseModel):
-    """Request model for AWS CalculateRouteMatrix API"""
-    origins: List[List[float]]  # List of [longitude, latitude] coordinates
-    destinations: List[List[float]]  # List of [longitude, latitude] coordinates
-    travel_mode: str = "Car"  # Car, Truck, Walking, Scooter
+class GenerouteLocation(BaseModel):
+    """Location model for Generoute API"""
+    coordinates: List[float]  # [longitude, latitude]
+    title: Optional[str] = ""
+    data: Optional[Dict[str, Any]] = None
 
-class RouteMatrixEntry(BaseModel):
-    distance_meters: Optional[float] = None
-    duration_seconds: Optional[float] = None
-    error: Optional[str] = None
-    message: Optional[str] = None
-
-class RouteMatrixResponse(BaseModel):
-    matrix: List[List[RouteMatrixEntry]]
-    summary: Dict[str, Any]
-
-class WaypointAccessHours(BaseModel):
-    from_time: str = Field(alias="from", default="09:00")  # "09:00"
-    to_time: str = Field(alias="to", default="17:00")  # "17:00"
-    day: Optional[str] = "Monday"
-    
-    class Config:
-        populate_by_name = True
-
-class OptimizeWaypointItem(BaseModel):
-    id: Optional[str] = None
-    position: List[float]  # [longitude, latitude]
-    service_duration: Optional[int] = None  # seconds
-    access_hours: Optional[WaypointAccessHours] = None
-
-class OptimizeWaypointsRequest(BaseModel):
-    """Request model for AWS OptimizeWaypoints API"""
-    origin: List[float]  # [longitude, latitude]
-    waypoints: List[OptimizeWaypointItem]
-    destination: Optional[List[float]] = None  # [longitude, latitude]
-    travel_mode: str = "Car"  # Car, Truck, Walking, Scooter
-    optimization_criteria: str = "FastestRoute"  # FastestRoute or ShortestRoute
-
-class OptimizedWaypoint(BaseModel):
-    id: Optional[str] = None
-    position: List[float]
-    arrival_time: Optional[str] = None
-    departure_time: Optional[str] = None
-    sequence_index: int
-
-class WaypointConnection(BaseModel):
-    from_id: Optional[str] = None
-    to_id: Optional[str] = None
-    distance_meters: float = 0
-    travel_duration_seconds: float = 0
-    rest_duration_seconds: float = 0
-    wait_duration_seconds: float = 0
-
-class TimeBreakdown(BaseModel):
-    travel_duration: float = 0
-    rest_duration: float = 0
-    service_duration: float = 0
-    wait_duration: float = 0
-
-class OptimizeSummary(BaseModel):
-    total_distance_meters: float = 0
-    total_duration_seconds: float = 0
-    time_breakdown: TimeBreakdown
-
-class OptimizeWaypointsResponse(BaseModel):
-    optimized_waypoints: List[OptimizedWaypoint]
-    connections: List[WaypointConnection]
-    summary: OptimizeSummary
-    impeding_waypoints: List[str] = []
+class GenerouteRequest(BaseModel):
+    """Request model for Generoute API"""
+    region: str = "AU"  # Country code
+    locations: List[GenerouteLocation]
 
 # ===================== Auth Helpers =====================
 
