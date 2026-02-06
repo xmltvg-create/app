@@ -95,6 +95,35 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
     }
 
     const { WebView } = require('react-native-webview');
+    
+    // Injected script to ensure ReactNativeWebView is properly set up on Android
+    const injectedJavaScript = `
+      (function() {
+        // Ensure window.ReactNativeWebView exists
+        if (!window.ReactNativeWebView) {
+          window.ReactNativeWebView = {
+            postMessage: function(data) {
+              window.postMessage(data);
+            }
+          };
+        }
+        
+        // Create a safe postMessage wrapper
+        window.safePostMessage = function(message) {
+          try {
+            var msgStr = typeof message === 'string' ? message : JSON.stringify(message);
+            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+              window.ReactNativeWebView.postMessage(msgStr);
+            }
+          } catch(e) {
+            console.log('PostMessage error:', e);
+          }
+        };
+        
+        true;
+      })();
+    `;
+    
     return (
       <WebView
         ref={webViewRef}
@@ -102,6 +131,9 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         style={[styles.container, style]}
         scrollEnabled={false}
         javaScriptEnabled={true}
+        domStorageEnabled={true}
+        injectedJavaScript={injectedJavaScript}
+        injectedJavaScriptBeforeContentLoaded={injectedJavaScript}
         onMessage={(event: any) => {
           try {
             const data = JSON.parse(event.nativeEvent.data);
@@ -111,8 +143,13 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
             } else if (data.type && onMessage) {
               onMessage(data);
             }
-          } catch (e) {}
+          } catch (e) {
+            console.log('WebView message parse error:', e);
+          }
         }}
+        originWhitelist={['*']}
+        mixedContentMode="always"
+        allowFileAccess={true}
         cacheEnabled={true}
         cacheMode="LOAD_CACHE_ELSE_NETWORK"
       />
