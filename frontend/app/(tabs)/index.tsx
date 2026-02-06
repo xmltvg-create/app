@@ -1563,6 +1563,15 @@ export default function RouteScreen() {
     let gpsLat = currentLoc.latitude;
     let gpsHeading = ${bearing};
     
+    // Previous GPS position for velocity calculation
+    let prevGpsLng = gpsLng;
+    let prevGpsLat = gpsLat;
+    let prevGpsTime = performance.now();
+    
+    // Velocity for prediction
+    let velocityLng = 0;
+    let velocityLat = 0;
+    
     // Smoothed display position (what we show)
     let smoothLng = currentLoc.longitude;
     let smoothLat = currentLoc.latitude;
@@ -1577,9 +1586,10 @@ export default function RouteScreen() {
     let isAnimating = false;
     let lastFrameTime = 0;
     let lastCameraUpdate = 0;
-    const CAMERA_UPDATE_INTERVAL = 16; // 60fps for camera
-    const POSITION_SMOOTHING = 0.08; // Slower, smoother position interpolation
-    const HEADING_SMOOTHING = 0.06; // Even slower heading for stability
+    const CAMERA_UPDATE_INTERVAL = 50; // Slower camera updates for smoothness
+    const POSITION_SMOOTHING = 0.04; // Much slower position interpolation
+    const HEADING_SMOOTHING = 0.03; // Much slower heading for stability
+    const VELOCITY_DECAY = 0.95; // How fast velocity decays
     
     // Smooth interpolation with easing
     function lerp(a, b, t) { 
