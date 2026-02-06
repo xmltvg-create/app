@@ -2359,6 +2359,9 @@ async def get_navigation_route(
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
+    # Fetch any saved optimization hubs
+    hubs = await db.optimization_hubs.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(100)
+    
     # Create a virtual "current location" stop if coordinates provided
     navigation_stops = []
     if current_lat is not None and current_lng is not None:
@@ -2372,7 +2375,73 @@ async def get_navigation_route(
         }
         navigation_stops.append(current_location_stop)
     
-    navigation_stops.extend(stops)
+    # If we have hubs, we need to interleave them with stops based on which segment each stop belongs to
+    if hubs and len(hubs) > 0:
+        # Build navigation order: stops before hub1, hub1, stops before hub2, hub2, etc.
+        # First, assign each stop to a hub segment based on proximity
+        sorted_hubs = sorted(hubs, key=lambda h: h['order'])
+        
+        # Create waypoint list including hubs
+        waypoint_coords = []
+        if current_lat is not None and current_lng is not None:
+            waypoint_coords.append((current_lat, current_lng))
+        for hub in sorted_hubs:
+            waypoint_coords.append((hub['latitude'], hub['longitude']))
+        
+        # Assign each stop to the segment it's closest to
+        stop_segments = {i: [] for i in range(len(sorted_hubs) + 1)}
+        
+        for stop in stops:
+            stop_coord = (stop['latitude'], stop['longitude'])
+            best_segment = 0
+            best_score = float('inf')
+            
+            for seg_idx in range(len(sorted_hubs) + 1):
+                # Calculate distance to segment boundaries
+                if seg_idx < len(waypoint_coords):
+                    dist_to_start = ((stop_coord[0] - waypoint_coords[seg_idx][0])**2 + 
+                                    (stop_coord[1] - waypoint_coords[seg_idx][1])**2)**0.5
+                    
+                    if seg_idx + 1 < len(waypoint_coords):
+                        dist_to_end = ((stop_coord[0] - waypoint_coords[seg_idx + 1][0])**2 + 
+                                      (stop_coord[1] - waypoint_coords[seg_idx + 1][1])**2)**0.5
+                        score = min(dist_to_start, dist_to_end)
+                    else:
+                        score = dist_to_start
+                else:
+                    score = float('inf')
+                
+                if score < best_score:
+                    best_score = score
+                    best_segment = seg_idx
+            
+            stop_segments[best_segment].append(stop)
+        
+        # Sort stops within each segment by their order field
+        for seg_idx in stop_segments:
+            stop_segments[seg_idx].sort(key=lambda s: s.get('order', 0))
+        
+        # Build final navigation order: segment0 stops, hub1, segment1 stops, hub2, ...
+        for seg_idx in range(len(sorted_hubs) + 1):
+            # Add stops in this segment
+            for stop in stop_segments[seg_idx]:
+                navigation_stops.append(stop)
+            
+            # Add hub after this segment (if not the last segment)
+            if seg_idx < len(sorted_hubs):
+                hub = sorted_hubs[seg_idx]
+                hub_waypoint = {
+                    "id": f"hub_{hub['id']}",
+                    "name": f"Hub {hub['order']}",
+                    "address": f"Optimization waypoint {hub['order']}",
+                    "latitude": hub['latitude'],
+                    "longitude": hub['longitude'],
+                    "is_hub": True
+                }
+                navigation_stops.append(hub_waypoint)
+    else:
+        # No hubs, just use stops in order
+        navigation_stops.extend(stops)
     
     if len(navigation_stops) < 2:
         return {"error": "Need at least 2 points for navigation (current location + 1 stop)", "stops": stops}
