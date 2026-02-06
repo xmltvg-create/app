@@ -869,7 +869,7 @@ export default function RouteScreen() {
     if (!phoneNumber) {
       Alert.alert(
         'No Phone Number',
-        'No phone number found for this stop. You can add phone numbers in the stop notes.',
+        'No phone number found for this stop. Make sure to map the "Customer Number" column when importing from XLS.',
         [{ text: 'OK' }]
       );
       return;
