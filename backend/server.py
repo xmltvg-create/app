@@ -1757,6 +1757,20 @@ async def list_optimization_algorithms():
                 "best_for": "Delivery routes starting from a depot/warehouse",
                 "complexity": "O(n² log n)"
             },
+            {
+                "id": "generoute",
+                "name": "Generoute",
+                "description": "Cloud-based route optimization using real road network data via Generoute API",
+                "best_for": "Accurate road-based optimization (up to 1000 stops)",
+                "complexity": "Cloud API"
+            },
+            {
+                "id": "mapbox",
+                "name": "Mapbox Optimization",
+                "description": "Road-based optimization using Mapbox Optimization API",
+                "best_for": "Small routes requiring accurate driving directions (up to 12 stops)",
+                "complexity": "Cloud API"
+            },
         ]
     }
 
