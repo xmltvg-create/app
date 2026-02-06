@@ -211,9 +211,7 @@ DEV_USER = User(
 # ALLOWED USERS WHITELIST - Only these emails can sign in
 # Set to empty list to allow all users, or add specific emails to restrict access
 ALLOWED_USERS: List[str] = [
-    # Add allowed email addresses here, e.g.:
-    # "user@example.com",
-    # "admin@company.com",
+    "xmltvg@gmail.com",
 ]
 
 # If True, block new signups (only existing users can log in)
