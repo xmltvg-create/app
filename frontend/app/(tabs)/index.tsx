@@ -102,7 +102,7 @@ export default function RouteScreen() {
   // Algorithm selection
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'aws'
+    'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
   
   // Navigation state
