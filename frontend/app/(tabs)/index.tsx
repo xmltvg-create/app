@@ -3213,13 +3213,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#e2e8f0',
   },
   stopIndex: {
-    width: 26,
+    minWidth: 26,
     height: 26,
     borderRadius: 13,
     backgroundColor: '#3b82f6',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
+    paddingHorizontal: 6,
   },
   stopIndexCompleted: {
     backgroundColor: '#10b981',
@@ -3232,7 +3233,7 @@ const styles = StyleSheet.create({
   },
   stopIndexText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   stopInfo: {
