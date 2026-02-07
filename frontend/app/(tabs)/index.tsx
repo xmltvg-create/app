@@ -2535,46 +2535,73 @@ export default function RouteScreen() {
   // Including them would cause the entire map to reload on every location update
   }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry]);
 
+  // Handle native drawing overlay completion - convert screen coords to lng/lat
+  const handleNativeDrawComplete = useCallback((screenPoints: { x: number; y: number }[]) => {
+    if (!mapRef.current || screenPoints.length < 10) return;
+    
+    // Get map bounds to convert screen coordinates to lng/lat
+    // We'll inject JS to get the map's current bounds and do the conversion
+    const script = `
+      (function() {
+        var points = ${JSON.stringify(screenPoints)};
+        var mapRect = document.getElementById('map').getBoundingClientRect();
+        var polygon = points.map(function(p) {
+          var lngLat = map.unproject([p.x - mapRect.left, p.y - mapRect.top]);
+          return { lng: lngLat.lng, lat: lngLat.lat };
+        });
+        window.safePostMessage({ type: 'NATIVE_LASSO_COMPLETE', polygon: polygon });
+      })();
+    `;
+    mapRef.current.injectJS(script);
+  }, []);
+
   return (
     <View style={styles.container}>
       {/* Full Screen Map */}
       <View style={styles.mapContainer}>
         {mapboxToken ? (
-          <MapViewComponent 
-            ref={mapRef}
-            html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
-            style={styles.map}
-            onMapReady={() => {
-              console.log('Map ready for updates');
-              setIsMapReady(true);
-            }}
-            onMessage={(message) => {
-              if (message.type === 'MARKER_CLICKED') {
-                // Find stop by ID or by index as fallback
-                const clickedStop = stops.find(s => 
-                  (s._id && s._id === message.stopId) || 
-                  (s.id && s.id === message.stopId)
-                ) || stops[message.stopIndex];
-                if (clickedStop) {
-                  setSelectedStopModal(clickedStop);
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          <>
+            <MapViewComponent 
+              ref={mapRef}
+              html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
+              style={styles.map}
+              onMapReady={() => {
+                console.log('Map ready for updates');
+                setIsMapReady(true);
+              }}
+              onMessage={(message) => {
+                if (message.type === 'MARKER_CLICKED') {
+                  // Find stop by ID or by index as fallback
+                  const clickedStop = stops.find(s => 
+                    (s._id && s._id === message.stopId) || 
+                    (s.id && s.id === message.stopId)
+                  ) || stops[message.stopIndex];
+                  if (clickedStop) {
+                    setSelectedStopModal(clickedStop);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  }
+                } else if (message.type === 'HUB_ADDED') {
+                  // Add new optimization hub from long-press
+                  const newHub: OptimizationHub = {
+                    id: `hub-${Date.now()}`,
+                    latitude: message.latitude,
+                    longitude: message.longitude,
+                    order: optimizationHubs.length + 1,
+                  };
+                  setOptimizationHubs(prev => [...prev, newHub]);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                } else if (message.type === 'LASSO_COMPLETE' || message.type === 'NATIVE_LASSO_COMPLETE') {
+                  // Handle completed lasso drawing from map or native overlay
+                  completeLassoDrawing(message.polygon);
                 }
-              } else if (message.type === 'HUB_ADDED') {
-                // Add new optimization hub from long-press
-                const newHub: OptimizationHub = {
-                  id: `hub-${Date.now()}`,
-                  latitude: message.latitude,
-                  longitude: message.longitude,
-                  order: optimizationHubs.length + 1,
-                };
-                setOptimizationHubs(prev => [...prev, newHub]);
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              } else if (message.type === 'LASSO_COMPLETE') {
-                // Handle completed lasso drawing from map
-                completeLassoDrawing(message.polygon);
-              }
-            }}
-          />
+              }}
+            />
+            {/* Native Drawing Overlay - sits on top of WebView */}
+            <DrawingOverlay 
+              isActive={isActivelyDrawing}
+              onDrawComplete={handleNativeDrawComplete}
+            />
+          </>
         ) : (
           <View style={styles.mapPlaceholder}>
             <ActivityIndicator size="large" color="#3b82f6" />
