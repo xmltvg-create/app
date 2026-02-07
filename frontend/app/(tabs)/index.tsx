@@ -2822,7 +2822,6 @@ export default function RouteScreen() {
             <DrawingOverlay 
               isActive={isActivelyDrawing}
               onDrawComplete={handleNativeDrawComplete}
-              onDrawUpdate={handleDrawUpdate}
             />
           </>
         ) : (
