@@ -2789,10 +2789,107 @@ export default function RouteScreen() {
               </View>
 
               {/* Hub Hint - Show when no hubs */}
-              {optimizationHubs.length === 0 && stops.length >= 2 && (
+              {optimizationHubs.length === 0 && stops.length >= 2 && !isRefineMode && (
                 <View style={styles.hubHintContainer}>
                   <Ionicons name="information-circle-outline" size={14} color="#6b7280" />
                   <Text style={styles.hubHintText}>Long-press map to add optimization waypoints</Text>
+                </View>
+              )}
+
+              {/* Refine Route Section */}
+              {routeGeometry && !isRefineMode && (
+                <TouchableOpacity
+                  style={styles.refineRouteBtn}
+                  onPress={enterRefineMode}
+                >
+                  <Ionicons name="pencil" size={18} color="#8b5cf6" />
+                  <Text style={styles.refineRouteBtnText}>Refine Route</Text>
+                  <Ionicons name="chevron-forward" size={16} color="#8b5cf6" />
+                </TouchableOpacity>
+              )}
+
+              {/* Refine Mode Controls */}
+              {isRefineMode && (
+                <View style={styles.refineModeContainer}>
+                  <View style={styles.refineModeHeader}>
+                    <View style={styles.refineModeTitle}>
+                      <Ionicons name="pencil" size={18} color="#8b5cf6" />
+                      <Text style={styles.refineModeHeaderText}>Draw Sections</Text>
+                    </View>
+                    <TouchableOpacity onPress={exitRefineMode}>
+                      <Ionicons name="close" size={22} color="#64748b" />
+                    </TouchableOpacity>
+                  </View>
+                  
+                  <Text style={styles.refineModeHint}>
+                    Draw around stops to group them into sections. Route will visit sections in order.
+                  </Text>
+
+                  {/* Section List */}
+                  {drawnSections.length > 0 && (
+                    <View style={styles.sectionList}>
+                      {drawnSections.map((section) => (
+                        <View key={section.id} style={styles.sectionItem}>
+                          <View style={[styles.sectionBadge, { backgroundColor: section.color }]}>
+                            <Text style={styles.sectionBadgeText}>{section.id}</Text>
+                          </View>
+                          <Text style={styles.sectionItemText}>
+                            {section.stopIds.length} stop{section.stopIds.length > 1 ? 's' : ''}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                  {drawnSections.length === 0 && (
+                    <View style={styles.refineModeEmpty}>
+                      <Ionicons name="gesture" size={32} color="#d1d5db" />
+                      <Text style={styles.refineModeEmptyText}>Draw on map to create sections</Text>
+                    </View>
+                  )}
+
+                  {/* Action Buttons */}
+                  <View style={styles.refineModeActions}>
+                    {drawnSections.length > 0 && (
+                      <>
+                        <TouchableOpacity 
+                          style={styles.refineModeActionBtn}
+                          onPress={undoLastSection}
+                        >
+                          <Ionicons name="arrow-undo" size={16} color="#64748b" />
+                          <Text style={styles.refineModeActionBtnText}>Undo</Text>
+                        </TouchableOpacity>
+                        
+                        <TouchableOpacity 
+                          style={styles.refineModeActionBtn}
+                          onPress={clearAllSections}
+                        >
+                          <Ionicons name="trash-outline" size={16} color="#ef4444" />
+                          <Text style={[styles.refineModeActionBtnText, { color: '#ef4444' }]}>Clear</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
+                  </View>
+
+                  {/* Apply Button */}
+                  {drawnSections.length > 0 && (
+                    <TouchableOpacity
+                      style={styles.refineModeApplyBtn}
+                      onPress={applySections}
+                      disabled={optimizing}
+                    >
+                      {optimizing ? (
+                        <ActivityIndicator size="small" color="white" />
+                      ) : (
+                        <>
+                          <Ionicons name="checkmark-circle" size={20} color="white" />
+                          <Text style={styles.refineModeApplyBtnText}>
+                            Apply {drawnSections.length} Section{drawnSections.length > 1 ? 's' : ''}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  )}
                 </View>
               )}
 
