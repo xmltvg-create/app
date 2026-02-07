@@ -691,6 +691,142 @@ export default function RouteScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
   
+  // ===================== Map Alerts Functions =====================
+  
+  // Fetch alerts near current location
+  const fetchNearbyAlerts = useCallback(async (lat: number, lng: number) => {
+    const now = Date.now();
+    // Only fetch every 30 seconds
+    if (now - lastAlertFetch.current < 30000) return;
+    lastAlertFetch.current = now;
+    
+    try {
+      const response = await fetch(
+        `${BACKEND_URL}/api/alerts?lat=${lat}&lng=${lng}&radius_km=10`
+      );
+      if (response.ok) {
+        const alerts = await response.json();
+        setMapAlerts(alerts);
+        console.log('[Alerts] Fetched', alerts.length, 'alerts nearby');
+      }
+    } catch (error) {
+      console.error('[Alerts] Error fetching:', error);
+    }
+  }, []);
+  
+  // Report a new alert
+  const reportAlert = async (type: string) => {
+    if (!currentLocation) {
+      Alert.alert('Location Required', 'Your location is needed to report an alert.');
+      return;
+    }
+    
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type,
+          latitude: currentLocation.latitude,
+          longitude: currentLocation.longitude,
+        }),
+      });
+      
+      if (response.ok) {
+        const alert = await response.json();
+        setMapAlerts(prev => [...prev, alert]);
+        setShowAlertModal(false);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        
+        // Show confirmation
+        const alertType = ALERT_TYPES.find(a => a.type === type);
+        Alert.alert('Alert Reported', `${alertType?.label || 'Alert'} reported successfully. Thank you!`);
+      } else {
+        Alert.alert('Error', 'Failed to report alert. Please try again.');
+      }
+    } catch (error) {
+      console.error('[Alerts] Error reporting:', error);
+      Alert.alert('Error', 'Failed to report alert. Please try again.');
+    }
+  };
+  
+  // Confirm an alert still exists
+  const confirmAlert = async (alertId: string) => {
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/alerts/${alertId}/confirm`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        setNearbyAlert(null);
+        setAlertWarningDismissed(prev => new Set(prev).add(alertId));
+      }
+    } catch (error) {
+      console.error('[Alerts] Error confirming:', error);
+    }
+  };
+  
+  // Dismiss an alert (not there)
+  const dismissAlert = async (alertId: string) => {
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/alerts/${alertId}/dismiss`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        setMapAlerts(prev => prev.filter(a => a.id !== alertId));
+        setNearbyAlert(null);
+        setAlertWarningDismissed(prev => new Set(prev).add(alertId));
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+    } catch (error) {
+      console.error('[Alerts] Error dismissing:', error);
+    }
+  };
+  
+  // Check proximity to alerts and show warning
+  const checkAlertProximity = useCallback((lat: number, lng: number) => {
+    if (mapAlerts.length === 0) return;
+    
+    const WARNING_DISTANCE_METERS = 500; // Warn within 500m
+    
+    for (const alert of mapAlerts) {
+      // Skip already dismissed warnings
+      if (alertWarningDismissed.has(alert.id)) continue;
+      
+      const distance = alert.distance_meters || 
+        calculateDistance(lat, lng, alert.latitude, alert.longitude);
+      
+      if (distance <= WARNING_DISTANCE_METERS) {
+        setNearbyAlert({ ...alert, distance_meters: distance });
+        
+        // Speak warning
+        const alertType = ALERT_TYPES.find(a => a.type === alert.type);
+        const distanceText = distance < 100 ? 'nearby' : `${Math.round(distance)} meters ahead`;
+        Speech.speak(`Warning: ${alertType?.label || 'Alert'} ${distanceText}`, {
+          language: 'en',
+          rate: 1.1,
+        });
+        
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        break; // Only show one warning at a time
+      }
+    }
+  }, [mapAlerts, alertWarningDismissed]);
+  
+  // Helper to calculate distance between two points
+  const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+    const R = 6371000; // Earth radius in meters
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLng/2) * Math.sin(dLng/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
+  };
+  
+  // ===================== End Map Alerts Functions =====================
+  
   // Undo last section
   const undoLastSection = () => {
     if (drawnSections.length === 0) return;
