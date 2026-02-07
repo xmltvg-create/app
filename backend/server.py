@@ -29,7 +29,7 @@ MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
 # Generoute API for route optimization
-GENEROUTE_API_KEY = os.environ.get('GENEROUTE_API_KEY', 'bcIDcsbdwNxfeWGQaCErJLAT7RF7a0fKwSEx3ZEhE4BwGVRq')
+GENEROUTE_API_KEY = os.environ.get('GENEROUTE_API_KEY', '')
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
