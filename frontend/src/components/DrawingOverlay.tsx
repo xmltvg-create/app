@@ -1,6 +1,5 @@
 import React, { useRef, useState, useMemo } from 'react';
-import { View, StyleSheet, PanResponder, Text, GestureResponderEvent } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
+import { View, StyleSheet, PanResponder, Text, GestureResponderEvent, Platform } from 'react-native';
 
 interface Point {
   x: number;
@@ -49,13 +48,16 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current.push({ x: locationX, y: locationY });
-        // Update state to trigger re-render
-        setCurrentPath([...pathRef.current]);
+        // Update state to trigger re-render (throttled)
+        if (pathRef.current.length % 3 === 0) {
+          setCurrentPath([...pathRef.current]);
+        }
       },
       onPanResponderRelease: () => {
         console.log('[DrawingOverlay] onPanResponderRelease, points:', pathRef.current.length);
         if (!isActiveRef.current) return;
         setIsDrawing(false);
+        setCurrentPath([...pathRef.current]);
         if (pathRef.current.length > 10) {
           onDrawComplete([...pathRef.current]);
         }
@@ -74,66 +76,79 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
     }), 
   [onDrawComplete]);
 
-  // Generate SVG path string from points
-  const getPathString = (points: Point[]): string => {
-    if (points.length < 2) return '';
-    let path = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 1; i < points.length; i++) {
-      path += ` L ${points[i].x} ${points[i].y}`;
-    }
-    path += ' Z'; // Close the path
-    return path;
-  };
-
   console.log('[DrawingOverlay] Render, isActive:', isActive, 'pathLength:', currentPath.length);
 
   if (!isActive) {
     return null;
   }
 
+  // Render dots along the path for visual feedback
+  const renderPathDots = () => {
+    if (currentPath.length === 0) return null;
+    
+    // Show every 5th point to avoid too many dots
+    const dotsToRender = currentPath.filter((_, i) => i % 5 === 0 || i === currentPath.length - 1);
+    
+    return dotsToRender.map((point, index) => (
+      <View
+        key={index}
+        style={[
+          styles.pathDot,
+          {
+            left: point.x - 4,
+            top: point.y - 4,
+            backgroundColor: index === 0 ? '#8b5cf6' : (index === dotsToRender.length - 1 ? '#ef4444' : '#a78bfa'),
+            width: index === 0 ? 16 : 8,
+            height: index === 0 ? 16 : 8,
+            borderRadius: index === 0 ? 8 : 4,
+            marginLeft: index === 0 ? -4 : 0,
+            marginTop: index === 0 ? -4 : 0,
+          }
+        ]}
+      />
+    ));
+  };
+
+  // Render lines connecting the dots
+  const renderPathLines = () => {
+    if (currentPath.length < 2) return null;
+    
+    const lines = [];
+    for (let i = 1; i < currentPath.length; i += 3) {
+      const prev = currentPath[i - 1];
+      const curr = currentPath[Math.min(i, currentPath.length - 1)];
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+      
+      lines.push(
+        <View
+          key={`line-${i}`}
+          style={[
+            styles.pathLine,
+            {
+              left: prev.x,
+              top: prev.y - 2,
+              width: length,
+              transform: [{ rotate: `${angle}deg` }],
+              transformOrigin: 'left center',
+            }
+          ]}
+        />
+      );
+    }
+    return lines;
+  };
+
   return (
     <View
       style={[styles.overlay, style]}
       {...panResponder.panHandlers}
     >
-      <Svg 
-        style={styles.svgContainer}
-        width="100%"
-        height="100%"
-      >
-        {/* Draw the lasso path */}
-        {currentPath.length > 1 && (
-          <Path
-            d={getPathString(currentPath)}
-            fill="rgba(139, 92, 246, 0.25)"
-            stroke="#8b5cf6"
-            strokeWidth={4}
-            strokeDasharray="10,5"
-          />
-        )}
-        {/* Draw start point indicator */}
-        {currentPath.length > 0 && (
-          <Circle
-            cx={currentPath[0].x}
-            cy={currentPath[0].y}
-            r={12}
-            fill="#8b5cf6"
-            stroke="white"
-            strokeWidth={3}
-          />
-        )}
-        {/* Draw current point indicator while drawing */}
-        {currentPath.length > 1 && isDrawing && (
-          <Circle
-            cx={currentPath[currentPath.length - 1].x}
-            cy={currentPath[currentPath.length - 1].y}
-            r={8}
-            fill="#ef4444"
-            stroke="white"
-            strokeWidth={2}
-          />
-        )}
-      </Svg>
+      {/* Path visualization */}
+      {renderPathLines()}
+      {renderPathDots()}
       
       {/* Drawing instruction banner */}
       <View style={styles.instructionContainer}>
@@ -155,14 +170,19 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 9999,
-    backgroundColor: 'rgba(0, 0, 0, 0.05)',
+    backgroundColor: 'rgba(139, 92, 246, 0.08)',
   },
-  svgContainer: {
+  pathDot: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    backgroundColor: '#8b5cf6',
+    borderWidth: 2,
+    borderColor: 'white',
+  },
+  pathLine: {
+    position: 'absolute',
+    height: 4,
+    backgroundColor: '#8b5cf6',
+    borderRadius: 2,
   },
   instructionContainer: {
     position: 'absolute',
@@ -177,11 +197,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 25,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 5,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 5,
+      },
+    }),
   },
   instructionBannerDrawing: {
     backgroundColor: 'rgba(239, 68, 68, 0.95)',
