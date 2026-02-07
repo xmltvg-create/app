@@ -3327,19 +3327,33 @@ export default function RouteScreen() {
                     <Text style={styles.emptyStateText}>No stops yet</Text>
                   </View>
                 ) : isDragMode ? (
-                  // Drag mode - flat list for reordering
+                  // Drag mode - using regular FlatList (DraggableFlatList disabled due to React 19 compatibility)
                   <View style={styles.dragListContainer}>
-                    <Text style={styles.dragHint}>Hold and drag to reorder</Text>
-                    <GestureHandlerRootView style={{ flex: 1 }}>
-                      <DraggableFlatList
-                        data={stops}
-                        onDragEnd={handleDragEnd}
-                        keyExtractor={(item) => item.id}
-                        renderItem={renderDraggableStop}
-                        containerStyle={styles.stopsList}
-                        onDragBegin={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)}
-                      />
-                    </GestureHandlerRootView>
+                    <Text style={styles.dragHint}>Drag mode temporarily unavailable</Text>
+                    <FlatList
+                      data={stops}
+                      keyExtractor={(item) => item.id}
+                      renderItem={({ item, index }) => (
+                        <Pressable
+                          style={[styles.stopItem, item.completed && styles.stopItemCompleted]}
+                          onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
+                        >
+                          <View style={[styles.stopIndex, item.completed && styles.stopIndexCompleted]}>
+                            {item.completed ? (
+                              <Ionicons name="checkmark" size={14} color="#fff" />
+                            ) : (
+                              <Text style={styles.stopIndexText}>{index + 1}</Text>
+                            )}
+                          </View>
+                          <View style={styles.stopInfo}>
+                            <Text style={[styles.stopName, item.completed && styles.stopNameCompleted]} numberOfLines={2}>
+                              {item.address}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      )}
+                      contentContainerStyle={styles.stopsList}
+                    />
                   </View>
                 ) : (
                   // Normal mode - grouped by suburb
