@@ -127,6 +127,20 @@ export default function RouteScreen() {
   const [optimizationHubs, setOptimizationHubs] = useState<OptimizationHub[]>([]);
   const [showHubsPanel, setShowHubsPanel] = useState(false);
   
+  // Route Refinement State - Lasso draw sections
+  const [isRefineMode, setIsRefineMode] = useState(false);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [drawnSections, setDrawnSections] = useState<{
+    id: number;
+    stopIds: string[];
+    color: string;
+    polygon: { lat: number; lng: number }[];
+  }[]>([]);
+  const [currentDrawPath, setCurrentDrawPath] = useState<{ lat: number; lng: number }[]>([]);
+  
+  // Section colors
+  const SECTION_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f97316', '#a855f7', '#06b6d4', '#ec4899', '#eab308'];
+  
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
