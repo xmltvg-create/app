@@ -420,9 +420,8 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Collapsible sidebar with stops list"
-    - "Navigation UI - Skip, Reroute, Undo"
-    - "3D Navigation map with traveled path"
+    - "Route Refinement - Section-based optimization API"
+    - "Route Refinement - Lasso drawing UI"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -446,3 +445,5 @@ agent_communication:
     message: "Fixed navigation arrow not moving bug: The driver marker (blue triangle) wasn't updating position during navigation because the updateDriverLocation JavaScript function was referencing local variables instead of the global window.* references. Fixed by: 1) Changed driverMarker to window.driverMarker 2) Changed map to window.map 3) Changed CSS transform rotation to Mapbox's proper setRotation() method. Also updated updateLiveRoute and updateTraveledPath functions to use window.map consistently. This should fix the map navigation on Android."
   - agent: "testing"
     message: "✅ DELETE /api/stops ENDPOINT TEST COMPLETED SUCCESSFULLY! Tested the endpoint that clears all stops for a user with comprehensive 5-step verification: 1) Created test session with Bearer token authentication 2) Created 3 test stops (Downtown Office, Warehouse, Customer Site) with realistic Brisbane coordinates 3) Verified stops exist via GET /api/stops (found 7 total stops) 4) Called DELETE /api/stops endpoint - successfully deleted all 7 stops 5) Verified complete deletion via GET /api/stops (returned empty array as expected). The endpoint works perfectly for the 'New Route' functionality, properly authenticating users and clearing all their stops while returning accurate deletion count. Authentication, CRUD operations, and Mapbox integration all functioning correctly."
+  - agent: "main"
+    message: "Route Refinement Feature - Section-based optimization implemented! 1) Added RefinementSection model to backend 2) Added sections parameter to /api/optimize endpoint 3) Backend now processes sections - optimizes stops within each section independently, then stitches sections together in order with remaining stops at the end 4) Frontend store updated to support sections parameter 5) Added useEffect to sync isRefineMode and drawnSections with the WebView map for lasso drawing. Test needed: verify section-based optimization API works correctly."
