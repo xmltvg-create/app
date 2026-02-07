@@ -391,6 +391,209 @@ def test_mapbox_geocoding():
         log_test("Mapbox Geocoding", "FAIL", f"Exception: {str(e)}")
         return False
 
+def test_section_based_optimization():
+    """Test Route Refinement - Section-based optimization API endpoint"""
+    headers = {"Authorization": f"Bearer {TEST_SESSION_TOKEN}", "Content-Type": "application/json"}
+    created_stop_ids = []
+    
+    try:
+        # Step 1: Clear any existing stops first
+        response = requests.delete(f"{BACKEND_URL}/stops", headers=headers, timeout=10)
+        if response.status_code == 200:
+            log_test("Clear existing stops", "PASS", "Cleared existing stops")
+        else:
+            log_test("Clear existing stops", "WARN", f"Status: {response.status_code}")
+        
+        # Step 2: Create 6 test stops distributed across Brisbane suburbs
+        test_stops = [
+            {
+                "address": "Brisbane CBD, QLD 4000",
+                "name": "Stop 1 - CBD",
+                "latitude": -27.4698,
+                "longitude": 153.0251,
+                "priority": "high",
+                "notes": "City center location"
+            },
+            {
+                "address": "South Bank, QLD 4101", 
+                "name": "Stop 2 - South Bank",
+                "latitude": -27.4748,
+                "longitude": 153.0235,
+                "priority": "medium",
+                "notes": "Cultural precinct"
+            },
+            {
+                "address": "Fortitude Valley, QLD 4006",
+                "name": "Stop 3 - Valley",
+                "latitude": -27.4575,
+                "longitude": 153.0354,
+                "priority": "high",
+                "notes": "Entertainment district"
+            },
+            {
+                "address": "New Farm, QLD 4005",
+                "name": "Stop 4 - New Farm",
+                "latitude": -27.4644,
+                "longitude": 153.0516,
+                "priority": "medium",
+                "notes": "Riverside suburb"
+            },
+            {
+                "address": "West End, QLD 4101",
+                "name": "Stop 5 - West End",
+                "latitude": -27.4848,
+                "longitude": 153.0081,
+                "priority": "low",
+                "notes": "Trendy neighborhood"
+            },
+            {
+                "address": "Paddington, QLD 4064",
+                "name": "Stop 6 - Paddington",
+                "latitude": -27.4598,
+                "longitude": 152.9998,
+                "priority": "medium",
+                "notes": "Historic suburb"
+            }
+        ]
+        
+        # Create all 6 stops
+        for i, stop_data in enumerate(test_stops):
+            response = requests.post(f"{BACKEND_URL}/stops", 
+                                   headers=headers, 
+                                   json=stop_data, 
+                                   timeout=10)
+            
+            if response.status_code == 200:
+                stop = response.json()
+                created_stop_ids.append(stop["id"])
+                log_test(f"Create stop {i+1}", "PASS", f"Created: {stop['name']} (ID: {stop['id'][:8]}...)")
+            else:
+                log_test(f"Create stop {i+1}", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+                return False
+        
+        if len(created_stop_ids) != 6:
+            log_test("Create 6 test stops", "FAIL", f"Expected 6 stops, created {len(created_stop_ids)}")
+            return False
+        
+        log_test("Create 6 test stops", "PASS", f"Successfully created all 6 stops")
+        
+        # Step 3: Test section-based optimization
+        # Section 1: stops 1, 2, 3 (first group)
+        # Section 2: stops 4, 5 (second group)  
+        # Remaining stop 6 should be appended at the end
+        
+        optimization_request = {
+            "algorithm": "auto",
+            "sections": [
+                {
+                    "id": 1,
+                    "stop_ids": [created_stop_ids[0], created_stop_ids[1], created_stop_ids[2]]
+                },
+                {
+                    "id": 2, 
+                    "stop_ids": [created_stop_ids[3], created_stop_ids[4]]
+                }
+            ]
+        }
+        
+        log_test("Section optimization request", "INFO", f"Sections: [{len(optimization_request['sections'][0]['stop_ids'])}, {len(optimization_request['sections'][1]['stop_ids'])}] stops, 1 remaining")
+        
+        response = requests.post(f"{BACKEND_URL}/optimize",
+                               headers=headers,
+                               json=optimization_request,
+                               timeout=30)
+        
+        if response.status_code != 200:
+            log_test("Section-based optimization API", "FAIL", f"Status: {response.status_code}, Response: {response.text}")
+            return False
+        
+        # Step 4: Verify the response
+        data = response.json()
+        
+        # Check required fields
+        required_fields = ["algorithm", "stops", "message"]
+        missing_fields = [field for field in required_fields if field not in data]
+        if missing_fields:
+            log_test("Response structure", "FAIL", f"Missing fields: {missing_fields}")
+            return False
+        
+        # Verify algorithm is section_refinement
+        if data.get("algorithm") != "section_refinement":
+            log_test("Algorithm verification", "FAIL", f"Expected 'section_refinement', got '{data.get('algorithm')}'")
+            return False
+        else:
+            log_test("Algorithm verification", "PASS", "Algorithm is 'section_refinement'")
+        
+        # Verify section_count
+        expected_section_count = 2
+        if data.get("section_count") != expected_section_count:
+            log_test("Section count verification", "FAIL", f"Expected {expected_section_count}, got {data.get('section_count')}")
+            return False
+        else:
+            log_test("Section count verification", "PASS", f"Section count is {expected_section_count}")
+        
+        # Verify stops order and structure
+        optimized_stops = data.get("stops", [])
+        if len(optimized_stops) != 6:
+            log_test("Optimized stops count", "FAIL", f"Expected 6 stops, got {len(optimized_stops)}")
+            return False
+        else:
+            log_test("Optimized stops count", "PASS", f"Got {len(optimized_stops)} stops")
+        
+        # Verify that all original stop IDs are present
+        optimized_stop_ids = [stop["id"] for stop in optimized_stops]
+        missing_stops = [stop_id for stop_id in created_stop_ids if stop_id not in optimized_stop_ids]
+        if missing_stops:
+            log_test("Stop ID preservation", "FAIL", f"Missing stop IDs: {missing_stops}")
+            return False
+        else:
+            log_test("Stop ID preservation", "PASS", "All original stop IDs preserved")
+        
+        # Verify section organization (stops from section 1, then section 2, then remaining)
+        section1_ids = set(optimization_request["sections"][0]["stop_ids"])
+        section2_ids = set(optimization_request["sections"][1]["stop_ids"])
+        remaining_ids = set(created_stop_ids) - section1_ids - section2_ids
+        
+        # Find positions of each section in the optimized route
+        section1_positions = []
+        section2_positions = []
+        remaining_positions = []
+        
+        for i, stop in enumerate(optimized_stops):
+            if stop["id"] in section1_ids:
+                section1_positions.append(i)
+            elif stop["id"] in section2_ids:
+                section2_positions.append(i)
+            elif stop["id"] in remaining_ids:
+                remaining_positions.append(i)
+        
+        # Verify section ordering: section 1 should come before section 2, section 2 before remaining
+        if section1_positions and section2_positions:
+            if max(section1_positions) >= min(section2_positions):
+                log_test("Section ordering", "FAIL", f"Section 1 positions {section1_positions} should come before Section 2 positions {section2_positions}")
+                return False
+        
+        if section2_positions and remaining_positions:
+            if max(section2_positions) >= min(remaining_positions):
+                log_test("Section ordering", "FAIL", f"Section 2 positions {section2_positions} should come before remaining positions {remaining_positions}")
+                return False
+        
+        log_test("Section ordering", "PASS", f"Sections properly ordered: S1{section1_positions} -> S2{section2_positions} -> R{remaining_positions}")
+        
+        # Verify additional response fields
+        if "total_distance_km" in data:
+            log_test("Distance calculation", "PASS", f"Total distance: {data['total_distance_km']} km")
+        
+        if "reasoning" in data:
+            log_test("Optimization reasoning", "PASS", f"Reasoning provided: {data['reasoning'][:100]}...")
+        
+        log_test("Section-based optimization API", "PASS", "All verifications passed successfully")
+        return True
+        
+    except Exception as e:
+        log_test("Section-based optimization API", "FAIL", f"Exception: {str(e)}")
+        return False
+
 def main():
     """Run all backend tests"""
     print(f"{Colors.BOLD}Circuit Route Optimizer Backend API Tests{Colors.ENDC}")
