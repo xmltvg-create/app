@@ -518,7 +518,16 @@ export default function RouteScreen() {
       Alert.alert(
         '✨ Route Optimized!',
         `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km`,
-        [{ text: 'Great!', style: 'default' }]
+        [
+          { text: 'Done', style: 'cancel' },
+          { 
+            text: '✏️ Refine Route', 
+            style: 'default',
+            onPress: () => {
+              enterRefineMode();
+            }
+          }
+        ]
       );
       fetchRouteDirections();
     }
