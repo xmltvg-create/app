@@ -3063,8 +3063,6 @@ export default function RouteScreen() {
                         </>
                       )}
                     </TouchableOpacity>
-                      )}
-                    </TouchableOpacity>
                   )}
                 </View>
               )}
