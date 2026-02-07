@@ -1798,108 +1798,26 @@ export default function RouteScreen() {
     let smoothPanTo = null;
     let markerInterpolator = null;
     
-    // Smooth interpolation with easing
-    function lerp(a, b, t) { 
-      return a + (b - a) * t; 
-    }
-    
-    function lerpAngle(a, b, t) {
-      let d = b - a;
-      while (d > 180) d -= 360;
-      while (d < -180) d += 360;
-      return a + d * t;
-    }
-    
-    // Smooth step for even smoother transitions
-    function smoothstep(t) {
-      return t * t * (3 - 2 * t);
-    }
-    
-    // Ease out cubic for smooth deceleration
-    function easeOutCubic(t) {
-      return 1 - Math.pow(1 - t, 3);
-    }
-    
-    // Ease in-out for ultra smooth motion
-    function easeInOutQuad(t) {
-      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    }
-    
-    // High-frequency smooth camera update
-    function updateCamera() {
-      if (!isAnimating) return;
-      
-      const now = performance.now();
-      const deltaTime = now - lastFrameTime;
-      lastFrameTime = now;
-      
-      // Calculate adaptive smoothing based on frame time
-      const frameFactor = Math.min(deltaTime / 16.67, 2); // Normalize to 60fps
-      const posSmooth = 1 - Math.pow(1 - POSITION_SMOOTHING, frameFactor);
-      const headSmooth = 1 - Math.pow(1 - HEADING_SMOOTHING, frameFactor);
-      
-      // Calculate velocity from GPS updates
-      const gpsTimeDelta = now - prevGpsTime;
-      if (gpsTimeDelta > 100) { // Update velocity every 100ms
-        const newVelocityLng = (gpsLng - prevGpsLng) / (gpsTimeDelta / 1000);
-        const newVelocityLat = (gpsLat - prevGpsLat) / (gpsTimeDelta / 1000);
-        
-        // Smooth velocity updates
-        velocityLng = lerp(velocityLng, newVelocityLng, 0.3);
-        velocityLat = lerp(velocityLat, newVelocityLat, 0.3);
-        
-        // Decay velocity over time
-        velocityLng *= VELOCITY_DECAY;
-        velocityLat *= VELOCITY_DECAY;
-        
-        prevGpsLng = gpsLng;
-        prevGpsLat = gpsLat;
-        prevGpsTime = now;
-      }
-      
-      // Predict position slightly ahead for smoother motion
-      const predictTime = 0.05; // 50ms prediction
-      const predictedLng = gpsLng + velocityLng * predictTime;
-      const predictedLat = gpsLat + velocityLat * predictTime;
-      
-      // Triple-smooth: GPS -> Predicted -> Target -> Smooth (reduces jitter)
-      targetLng = lerp(targetLng, predictedLng, posSmooth * 1.2);
-      targetLat = lerp(targetLat, predictedLat, posSmooth * 1.2);
-      targetHeading = lerpAngle(targetHeading, gpsHeading, headSmooth * 1.2);
-      
-      // Final smooth interpolation
-      smoothLng = lerp(smoothLng, targetLng, posSmooth);
-      smoothLat = lerp(smoothLat, targetLat, posSmooth);
-      smoothHeading = lerpAngle(smoothHeading, targetHeading, headSmooth);
-      
-      // Update marker position every frame for ultra-smooth movement
-      if (window.driverMarker) {
-        window.driverMarker.setLngLat([smoothLng, smoothLat]);
-        window.driverMarker.setRotation(smoothHeading);
-      }
-      
-      // Update camera less frequently but with smooth animation
-      if (now - lastCameraUpdate >= CAMERA_UPDATE_INTERVAL) {
-        lastCameraUpdate = now;
-        
-        if (window.map && !window.map.isMoving()) {
-          window.map.easeTo({
-            center: [smoothLng, smoothLat],
-            bearing: smoothHeading,
-            duration: 200, // Longer duration for smoother feel
-            easing: easeInOutQuad,
-            essential: true
-          });
-        }
-      }
-      
-      requestAnimationFrame(updateCamera);
-    }
-    
-    // Start the smooth update loop after map loads
+    // Start the smooth panning system after map loads
     map.on('load', function() {
-      isAnimating = true;
-      updateCamera();
+      // Initialize smooth pan system
+      smoothPanTo = new SmoothPanTo(map, {
+        duration: 350,
+        bearingDuration: 400,
+        pitchDuration: 300
+      });
+      smoothPanTo.init(gpsLng, gpsLat, gpsHeading, 65);
+      
+      // Initialize marker interpolator after marker is created
+      setTimeout(() => {
+        if (window.driverMarker) {
+          markerInterpolator = new MarkerInterpolator(window.driverMarker, {
+            duration: 120,
+            rotationDuration: 180
+          });
+          markerInterpolator.init(gpsLng, gpsLat, gpsHeading);
+        }
+      }, 100);
     });
     
     // Enable 3D terrain and sky for immersive view
