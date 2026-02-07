@@ -1,5 +1,5 @@
-import React, { useRef, useState, useMemo } from 'react';
-import { View, StyleSheet, PanResponder, Platform } from 'react-native';
+import React, { useRef, useMemo } from 'react';
+import { View, StyleSheet, PanResponder } from 'react-native';
 
 interface Point {
   x: number;
@@ -9,7 +9,7 @@ interface Point {
 interface DrawingOverlayProps {
   isActive: boolean;
   onDrawComplete: (points: Point[]) => void;
-  onDrawUpdate?: (points: Point[]) => void; // Real-time updates while drawing
+  onDrawUpdate?: (points: Point[]) => void;
   style?: any;
 }
 
@@ -19,9 +19,9 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
   onDrawUpdate,
   style,
 }) => {
-  const [isDrawing, setIsDrawing] = useState(false);
   const pathRef = useRef<Point[]>([]);
   const isActiveRef = useRef(isActive);
+  const lastUpdateTime = useRef(0);
   
   // Keep ref in sync with prop
   isActiveRef.current = isActive;
@@ -35,31 +35,29 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current = [{ x: locationX, y: locationY }];
-        setIsDrawing(true);
-        // Send initial point to map
-        onDrawUpdate?.([{ x: locationX, y: locationY }]);
+        lastUpdateTime.current = Date.now();
       },
       onPanResponderMove: (evt) => {
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current.push({ x: locationX, y: locationY });
-        // Send updates to map for real-time rendering
-        if (pathRef.current.length % 2 === 0) { // Throttle updates
+        
+        // Throttle updates to every 100ms to prevent crashes
+        const now = Date.now();
+        if (now - lastUpdateTime.current > 100) {
+          lastUpdateTime.current = now;
           onDrawUpdate?.([...pathRef.current]);
         }
       },
       onPanResponderRelease: () => {
         if (!isActiveRef.current) return;
-        setIsDrawing(false);
         if (pathRef.current.length > 5) {
           onDrawComplete([...pathRef.current]);
         }
-        // Clear the drawing on map
         onDrawUpdate?.([]);
         pathRef.current = [];
       },
       onPanResponderTerminate: () => {
-        setIsDrawing(false);
         onDrawUpdate?.([]);
         pathRef.current = [];
       },
@@ -70,7 +68,6 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
     return null;
   }
 
-  // Transparent overlay - drawing is rendered on the map WebView
   return (
     <View
       style={[styles.overlay, style]}
