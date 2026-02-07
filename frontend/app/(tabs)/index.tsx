@@ -2968,8 +2968,36 @@ export default function RouteScreen() {
                   </View>
                   
                   <Text style={styles.refineModeHint}>
-                    Draw around stops to group them into sections. Route will visit sections in order.
+                    Tap "Start Drawing" then draw around stops to group them.
                   </Text>
+
+                  {/* Start/Stop Drawing Button */}
+                  <TouchableOpacity
+                    style={[
+                      styles.startDrawingBtn,
+                      isActivelyDrawing && styles.startDrawingBtnActive
+                    ]}
+                    onPress={isActivelyDrawing ? stopFreehandDrawing : startFreehandDrawing}
+                  >
+                    <Ionicons 
+                      name={isActivelyDrawing ? "stop-circle" : "brush"} 
+                      size={20} 
+                      color={isActivelyDrawing ? "#ef4444" : "#8b5cf6"} 
+                    />
+                    <Text style={[
+                      styles.startDrawingBtnText,
+                      isActivelyDrawing && styles.startDrawingBtnTextActive
+                    ]}>
+                      {isActivelyDrawing ? "Stop Drawing" : "Start Drawing"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {isActivelyDrawing && (
+                    <View style={styles.drawingActiveIndicator}>
+                      <View style={styles.drawingPulse} />
+                      <Text style={styles.drawingActiveText}>Drawing mode active - draw on map</Text>
+                    </View>
+                  )}
 
                   {/* Section List */}
                   {drawnSections.length > 0 && (
@@ -2987,10 +3015,10 @@ export default function RouteScreen() {
                     </View>
                   )}
 
-                  {drawnSections.length === 0 && (
+                  {drawnSections.length === 0 && !isActivelyDrawing && (
                     <View style={styles.refineModeEmpty}>
                       <Ionicons name="gesture" size={32} color="#d1d5db" />
-                      <Text style={styles.refineModeEmptyText}>Draw on map to create sections</Text>
+                      <Text style={styles.refineModeEmptyText}>Tap "Start Drawing" to begin</Text>
                     </View>
                   )}
 
@@ -3033,6 +3061,8 @@ export default function RouteScreen() {
                             Apply {drawnSections.length} Section{drawnSections.length > 1 ? 's' : ''}
                           </Text>
                         </>
+                      )}
+                    </TouchableOpacity>
                       )}
                     </TouchableOpacity>
                   )}
