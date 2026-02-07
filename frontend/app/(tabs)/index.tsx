@@ -1384,10 +1384,62 @@ export default function RouteScreen() {
       background: rgba(0,0,0,0.2);
       border-radius: 50%;
     }
+    /* Lasso Drawing Canvas */
+    #draw-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1000;
+    }
+    #draw-canvas.drawing {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+    /* Refine Mode Indicator */
+    .refine-indicator {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+      color: white;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(139,92,246,0.4);
+      z-index: 1001;
+      display: none;
+    }
+    .refine-indicator.active {
+      display: block;
+    }
+    /* Section badge on markers */
+    .section-badge {
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 10px;
+      font-weight: bold;
+      border: 2px solid white;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <canvas id="draw-canvas"></canvas>
+  <div id="refine-indicator" class="refine-indicator">✏️ Draw around stops to create sections</div>
   <script>
     mapboxgl.accessToken = '${mapboxToken}';
     
