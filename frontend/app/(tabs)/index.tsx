@@ -1962,10 +1962,24 @@ export default function RouteScreen() {
       
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
-        // Just update the GPS target - smooth system will handle interpolation
+        // Update GPS values
         gpsLng = lng;
         gpsLat = lat;
         gpsHeading = heading;
+        
+        // Use SmoothPanTo for camera movement
+        if (smoothPanTo) {
+          smoothPanTo.panTo(lng, lat, heading);
+        }
+        
+        // Use MarkerInterpolator for marker movement
+        if (markerInterpolator) {
+          markerInterpolator.moveTo(lng, lat, heading);
+        } else if (window.driverMarker) {
+          // Fallback if interpolator not ready
+          window.driverMarker.setLngLat([lng, lat]);
+          window.driverMarker.setRotation(heading);
+        }
       };
       
       window.updateLiveRoute = function(geometry) {
