@@ -2836,49 +2836,6 @@ export default function RouteScreen() {
             <Text style={styles.immersiveSpeedUnit}>km/h</Text>
           </View>
 
-          {/* Report Alert Button - Floating */}
-          <TouchableOpacity 
-            style={[styles.reportAlertBtn, { top: insets.top + 150 }]}
-            onPress={() => setShowAlertModal(true)}
-          >
-            <Ionicons name="warning" size={24} color="#f59e0b" />
-          </TouchableOpacity>
-
-          {/* Nearby Alert Warning Banner */}
-          {nearbyAlert && (
-            <View style={[styles.alertWarningBanner, { top: insets.top + 200 }]}>
-              <View style={styles.alertWarningContent}>
-                <Ionicons 
-                  name={ALERT_TYPES.find(a => a.type === nearbyAlert.type)?.icon as any || 'warning'} 
-                  size={28} 
-                  color={ALERT_TYPES.find(a => a.type === nearbyAlert.type)?.color || '#f59e0b'} 
-                />
-                <View style={styles.alertWarningText}>
-                  <Text style={styles.alertWarningTitle}>
-                    {ALERT_TYPES.find(a => a.type === nearbyAlert.type)?.label || 'Alert'} Ahead
-                  </Text>
-                  <Text style={styles.alertWarningDistance}>
-                    {nearbyAlert.distance_meters < 100 ? 'Nearby' : `${Math.round(nearbyAlert.distance_meters)}m`}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.alertWarningActions}>
-                <TouchableOpacity 
-                  style={styles.alertConfirmBtn}
-                  onPress={() => confirmAlert(nearbyAlert.id)}
-                >
-                  <Ionicons name="checkmark" size={20} color="#22c55e" />
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={styles.alertDismissBtn}
-                  onPress={() => dismissAlert(nearbyAlert.id)}
-                >
-                  <Ionicons name="close" size={20} color="#ef4444" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
           {/* Compact Stats Row - Only when not in immersive mode */}
           {!immersiveMode && (
             <View style={[styles.immersiveStatsRow, { top: insets.top + 80 }]}>
