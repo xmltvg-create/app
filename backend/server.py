@@ -1359,12 +1359,18 @@ class OptimizationHub(BaseModel):
     longitude: float
     order: int  # The order in which hubs should be visited
 
+class RefinementSection(BaseModel):
+    """A section of stops drawn using the lasso tool for route refinement"""
+    id: int
+    stop_ids: List[str]  # IDs of stops in this section
+
 class OptimizationRequest(BaseModel):
     algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
     hubs: Optional[List[OptimizationHub]] = None  # Sequential waypoints for segmented optimization
+    sections: Optional[List[RefinementSection]] = None  # Lasso-drawn sections for route refinement
 
 
 def assign_stops_to_hub_segments(stops: List[dict], hubs: List[dict], current_location: dict = None) -> List[List[dict]]:
