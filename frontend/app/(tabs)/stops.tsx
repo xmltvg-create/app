@@ -323,15 +323,14 @@ export default function StopsScreen() {
           {/* Swipe hint */}
           <View style={styles.swipeHint}>
             <Ionicons name="swap-horizontal" size={14} color="#64748b" />
-            <Text style={styles.swipeHintText}>Swipe to complete or delete • Long press to drag</Text>
+            <Text style={styles.swipeHintText}>Swipe to complete or delete</Text>
           </View>
 
-          {/* Draggable List */}
-          <DraggableFlatList
+          {/* List */}
+          <FlatList
             data={stops}
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
-            onDragEnd={handleDragEnd}
             contentContainerStyle={styles.listContent}
             refreshControl={
               <RefreshControl
