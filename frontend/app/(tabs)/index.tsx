@@ -233,12 +233,12 @@ export default function RouteScreen() {
     }
   }, [isMapReady, viewMode, navigationData]);
 
-  // Sync refine mode state with the map's WebView
+  // Sync drawing mode state with the map's WebView (only when actively drawing)
   useEffect(() => {
     if (isMapReady && viewMode === 'planning' && mapRef.current) {
       const script = `
         if (window.setDrawingMode) {
-          window.setDrawingMode(${isRefineMode});
+          window.setDrawingMode(${isActivelyDrawing});
         }
         if (window.renderSections) {
           window.renderSections(${JSON.stringify(drawnSections)});
@@ -246,7 +246,7 @@ export default function RouteScreen() {
       `;
       mapRef.current.injectJS(script);
     }
-  }, [isMapReady, viewMode, isRefineMode, drawnSections]);
+  }, [isMapReady, viewMode, isActivelyDrawing, drawnSections]);
 
   useEffect(() => {
     if (user) {
