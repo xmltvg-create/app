@@ -2697,6 +2697,38 @@ export default function RouteScreen() {
     mapRef.current.injectJS(script);
   }, []);
 
+  // Handle real-time drawing updates - render on map
+  const handleDrawUpdate = useCallback((screenPoints: { x: number; y: number }[]) => {
+    if (!mapRef.current) return;
+    
+    if (screenPoints.length === 0) {
+      // Clear the drawing
+      const clearScript = `
+        if (window.clearDrawingPath) {
+          window.clearDrawingPath();
+        }
+      `;
+      mapRef.current.injectJS(clearScript);
+      return;
+    }
+    
+    // Convert screen points and render on map
+    const script = `
+      (function() {
+        var points = ${JSON.stringify(screenPoints)};
+        var mapRect = document.getElementById('map').getBoundingClientRect();
+        var coords = points.map(function(p) {
+          var lngLat = map.unproject([p.x - mapRect.left, p.y - mapRect.top]);
+          return [lngLat.lng, lngLat.lat];
+        });
+        if (window.renderDrawingPath) {
+          window.renderDrawingPath(coords);
+        }
+      })();
+    `;
+    mapRef.current.injectJS(script);
+  }, []);
+
   return (
     <View style={styles.container}>
       {/* Full Screen Map */}
