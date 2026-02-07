@@ -1728,17 +1728,32 @@ export default function RouteScreen() {
       isDrawingMode = enabled;
       canvas.classList.toggle('drawing', enabled);
       indicator.classList.toggle('active', enabled);
+      
+      // Get the map container
+      const mapContainer = document.getElementById('map');
+      
       // Also disable map interactions when drawing
       if (enabled) {
         map.dragPan.disable();
         map.scrollZoom.disable();
         map.doubleClickZoom.disable();
         map.touchZoomRotate.disable();
+        map.boxZoom.disable();
+        map.keyboard.disable();
+        // Block touch events on map container
+        mapContainer.style.pointerEvents = 'none';
+        // Bring canvas to front
+        canvas.style.zIndex = '9999';
       } else {
         map.dragPan.enable();
         map.scrollZoom.enable();
         map.doubleClickZoom.enable();
         map.touchZoomRotate.enable();
+        map.boxZoom.enable();
+        map.keyboard.enable();
+        // Restore map touch events
+        mapContainer.style.pointerEvents = 'auto';
+        canvas.style.zIndex = '1000';
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawPath = [];
       }
