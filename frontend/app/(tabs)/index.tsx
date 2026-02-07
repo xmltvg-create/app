@@ -441,7 +441,16 @@ export default function RouteScreen() {
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
         `${result.reasoning}`,
-        [{ text: 'OK' }]
+        [
+          { text: 'Done', style: 'cancel' },
+          { 
+            text: '✏️ Refine', 
+            style: 'default',
+            onPress: () => {
+              enterRefineMode();
+            }
+          }
+        ]
       );
       
       // Check if there's a nearby stop that's not first in the optimized route
