@@ -2786,11 +2786,12 @@ export default function RouteScreen() {
                 }
               }}
             />
-            {/* Native Drawing Overlay - sits on top of WebView */}
+            {/* Native Drawing Overlay - DISABLED due to crash
             <DrawingOverlay 
               isActive={isActivelyDrawing}
               onDrawComplete={handleNativeDrawComplete}
             />
+            */}
           </>
         ) : (
           <View style={styles.mapPlaceholder}>
