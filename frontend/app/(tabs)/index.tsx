@@ -1578,6 +1578,160 @@ export default function RouteScreen() {
         });
       }
     });
+    
+    // ========== LASSO DRAWING SYSTEM ==========
+    const canvas = document.getElementById('draw-canvas');
+    const ctx = canvas.getContext('2d');
+    const indicator = document.getElementById('refine-indicator');
+    let isDrawingMode = false;
+    let isCurrentlyDrawing = false;
+    let drawPath = [];
+    
+    // Resize canvas to match window
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    
+    // Convert screen coordinates to map lng/lat
+    function screenToLngLat(x, y) {
+      const rect = document.getElementById('map').getBoundingClientRect();
+      const point = map.unproject([x - rect.left, y - rect.top]);
+      return { lng: point.lng, lat: point.lat };
+    }
+    
+    // Draw the current lasso path
+    function drawLasso() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (drawPath.length < 2) return;
+      
+      ctx.beginPath();
+      ctx.moveTo(drawPath[0].x, drawPath[0].y);
+      for (let i = 1; i < drawPath.length; i++) {
+        ctx.lineTo(drawPath[i].x, drawPath[i].y);
+      }
+      ctx.closePath();
+      
+      // Fill with semi-transparent purple
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.2)';
+      ctx.fill();
+      
+      // Stroke with purple
+      ctx.strokeStyle = '#8b5cf6';
+      ctx.lineWidth = 3;
+      ctx.lineDashOffset = 0;
+      ctx.setLineDash([8, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    
+    // Handle touch/mouse events for drawing
+    function handleDrawStart(e) {
+      if (!isDrawingMode) return;
+      e.preventDefault();
+      isCurrentlyDrawing = true;
+      drawPath = [];
+      const point = e.touches ? e.touches[0] : e;
+      drawPath.push({ x: point.clientX, y: point.clientY });
+    }
+    
+    function handleDrawMove(e) {
+      if (!isDrawingMode || !isCurrentlyDrawing) return;
+      e.preventDefault();
+      const point = e.touches ? e.touches[0] : e;
+      drawPath.push({ x: point.clientX, y: point.clientY });
+      drawLasso();
+    }
+    
+    function handleDrawEnd(e) {
+      if (!isDrawingMode || !isCurrentlyDrawing) return;
+      e.preventDefault();
+      isCurrentlyDrawing = false;
+      
+      if (drawPath.length > 10) {
+        // Convert screen coordinates to map coordinates
+        const polygon = drawPath.map(p => screenToLngLat(p.x, p.y));
+        
+        // Send to React Native
+        window.safePostMessage({
+          type: 'LASSO_COMPLETE',
+          polygon: polygon
+        });
+      }
+      
+      // Clear the canvas after a short delay
+      setTimeout(() => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawPath = [];
+      }, 300);
+    }
+    
+    // Add event listeners to canvas
+    canvas.addEventListener('touchstart', handleDrawStart, { passive: false });
+    canvas.addEventListener('touchmove', handleDrawMove, { passive: false });
+    canvas.addEventListener('touchend', handleDrawEnd, { passive: false });
+    canvas.addEventListener('mousedown', handleDrawStart);
+    canvas.addEventListener('mousemove', handleDrawMove);
+    canvas.addEventListener('mouseup', handleDrawEnd);
+    
+    // Enable/disable drawing mode from React Native
+    window.setDrawingMode = function(enabled) {
+      isDrawingMode = enabled;
+      canvas.classList.toggle('drawing', enabled);
+      indicator.classList.toggle('active', enabled);
+      if (!enabled) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawPath = [];
+      }
+    };
+    
+    // Render existing sections on map
+    window.renderSections = function(sections) {
+      // Remove existing section layers
+      const existingLayers = map.getStyle().layers.filter(l => l.id.startsWith('section-'));
+      existingLayers.forEach(l => map.removeLayer(l.id));
+      const existingSources = Object.keys(map.getStyle().sources).filter(s => s.startsWith('section-'));
+      existingSources.forEach(s => map.removeSource(s));
+      
+      // Add new section polygons
+      sections.forEach((section, idx) => {
+        if (section.polygon && section.polygon.length > 2) {
+          const coords = section.polygon.map(p => [p.lng, p.lat]);
+          coords.push(coords[0]); // Close the polygon
+          
+          map.addSource('section-' + section.id, {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: [coords] }
+            }
+          });
+          
+          map.addLayer({
+            id: 'section-fill-' + section.id,
+            type: 'fill',
+            source: 'section-' + section.id,
+            paint: {
+              'fill-color': section.color,
+              'fill-opacity': 0.15
+            }
+          });
+          
+          map.addLayer({
+            id: 'section-line-' + section.id,
+            type: 'line',
+            source: 'section-' + section.id,
+            paint: {
+              'line-color': section.color,
+              'line-width': 3,
+              'line-dasharray': [3, 2]
+            }
+          });
+        }
+      });
+    };
   </script>
 </body>
 </html>
