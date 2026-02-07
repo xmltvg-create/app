@@ -3778,7 +3778,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 12,
     flexDirection: 'row',
-    gap: 8,
+
     zIndex: 15,
   },
   immersiveStatChip: {
@@ -3788,7 +3788,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    gap: 4,
+
     borderWidth: 1,
     borderColor: 'rgba(15, 23, 42, 0.08)',
   },
@@ -3853,14 +3853,14 @@ const styles = StyleSheet.create({
   immersiveDetailsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+
     marginBottom: 12,
     paddingHorizontal: 4,
   },
   immersiveDetailChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+
     backgroundColor: '#f1f5f9',
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -3888,7 +3888,7 @@ const styles = StyleSheet.create({
   immersiveQuickRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 16,
+
     marginBottom: 12,
   },
   immersiveQuickBtn: {
@@ -3906,7 +3906,7 @@ const styles = StyleSheet.create({
   immersiveMainActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+
     marginBottom: 8,
   },
   immersiveSkipBtn: {
@@ -3927,7 +3927,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#10b981',
     borderRadius: 16,
-    gap: 8,
+
   },
   immersiveDeliveredText: {
     color: '#fff',
@@ -3966,7 +3966,7 @@ const styles = StyleSheet.create({
   immersiveMinimalInfo: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+
   },
   immersiveMinimalStop: {
     color: '#334155',
@@ -4016,7 +4016,7 @@ const styles = StyleSheet.create({
   headerButtons: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+
   },
   profileButton: {
     padding: 4,
@@ -4025,14 +4025,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: 12,
     paddingVertical: 12,
-    gap: 8,
+
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
   },
   statCompactItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+
   },
   statCompactIcon: {
     width: 28,
@@ -4055,14 +4055,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 16,
+
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
   },
   routeStatRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+
   },
   routeStatText: {
     color: '#475569',
@@ -4071,7 +4071,7 @@ const styles = StyleSheet.create({
   },
   sidebarActions: {
     padding: 12,
-    gap: 8,
+
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
   },
@@ -4082,7 +4082,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 10,
-    gap: 10,
+
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
@@ -4099,7 +4099,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 10,
-    gap: 10,
+
   },
   actionBtnStart: {
     flexDirection: 'row',
@@ -4109,7 +4109,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 10,
-    gap: 10,
+
   },
   actionBtnNewRoute: {
     flexDirection: 'row',
@@ -4119,7 +4119,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
-    gap: 8,
+
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
   },
@@ -4132,7 +4132,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
@@ -4149,7 +4149,7 @@ const styles = StyleSheet.create({
   hubHintContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+
     paddingHorizontal: 12,
     paddingVertical: 8,
     marginTop: 8,
@@ -4292,7 +4292,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     alignItems: 'center',
-    gap: 12,
+
   },
   collapsedBtn: {
     width: 40,
@@ -4332,7 +4332,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 4,
-    gap: 6,
+
   },
   suburbTitle: {
     color: '#8b5cf6',
@@ -4471,7 +4471,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 14,
     marginTop: 16,
-    gap: 8,
+
   },
   algorithmApplyText: {
     fontSize: 16,
@@ -4528,7 +4528,7 @@ const styles = StyleSheet.create({
   stopModalSuburbContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+
     marginBottom: 16,
   },
   stopModalSuburb: {
@@ -4539,14 +4539,14 @@ const styles = StyleSheet.create({
   stopModalStatus: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+
   },
   stopModalStatusText: {
     fontSize: 14,
     fontWeight: '600',
   },
   stopModalActions: {
-    gap: 12,
+
   },
   stopModalBtn: {
     flexDirection: 'row',
@@ -4555,7 +4555,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: 12,
-    gap: 8,
+
   },
   stopModalBtnComplete: {
     backgroundColor: '#10b981',
@@ -4587,7 +4587,7 @@ const styles = StyleSheet.create({
   refineModeTitle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+
   },
   refineModeHeaderText: {
     fontSize: 16,
@@ -4610,7 +4610,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 2,
     borderColor: '#8b5cf6',
-    gap: 10,
+
     marginBottom: 12,
   },
   startDrawingBtnActive: {
@@ -4632,7 +4632,7 @@ const styles = StyleSheet.create({
     padding: 10,
     borderRadius: 8,
     marginBottom: 12,
-    gap: 8,
+
   },
   drawingPulse: {
     width: 10,
@@ -4648,7 +4648,7 @@ const styles = StyleSheet.create({
   },
   sectionList: {
     marginBottom: 12,
-    gap: 6,
+
   },
   sectionItem: {
     flexDirection: 'row',
@@ -4656,7 +4656,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     padding: 10,
     borderRadius: 8,
-    gap: 10,
+
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
@@ -4680,7 +4680,7 @@ const styles = StyleSheet.create({
   refineModeEmpty: {
     alignItems: 'center',
     paddingVertical: 20,
-    gap: 8,
+
   },
   refineModeEmptyText: {
     fontSize: 14,
@@ -4690,13 +4690,13 @@ const styles = StyleSheet.create({
   refineModeActions: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 16,
+
     marginBottom: 12,
   },
   refineModeActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
@@ -4713,7 +4713,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: 12,
-    gap: 10,
+
   },
   refineModeApplyBtnText: {
     fontSize: 16,
@@ -4727,7 +4727,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 10,
-    gap: 10,
+
     borderWidth: 1,
     borderColor: 'rgba(139, 92, 246, 0.3)',
   },
