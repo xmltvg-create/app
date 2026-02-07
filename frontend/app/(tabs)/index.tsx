@@ -232,6 +232,21 @@ export default function RouteScreen() {
     }
   }, [isMapReady, viewMode, navigationData]);
 
+  // Sync refine mode state with the map's WebView
+  useEffect(() => {
+    if (isMapReady && viewMode === 'planning' && mapRef.current) {
+      const script = `
+        if (window.setDrawingMode) {
+          window.setDrawingMode(${isRefineMode});
+        }
+        if (window.renderSections) {
+          window.renderSections(${JSON.stringify(drawnSections)});
+        }
+      `;
+      mapRef.current.injectJS(script);
+    }
+  }, [isMapReady, viewMode, isRefineMode, drawnSections]);
+
   useEffect(() => {
     if (user) {
       fetchStops();
