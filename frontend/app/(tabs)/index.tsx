@@ -1764,28 +1764,52 @@ export default function RouteScreen() {
       
       // Also disable map interactions when drawing
       if (enabled) {
+        // Disable ALL map interactions
         map.dragPan.disable();
         map.scrollZoom.disable();
         map.doubleClickZoom.disable();
         map.touchZoomRotate.disable();
         map.boxZoom.disable();
         map.keyboard.disable();
+        map.touchPitch.disable();
+        
+        // Add drawing-active class to block map touch via CSS
+        mapContainer.classList.add('drawing-active');
+        
         // Block touch events on map container
         mapContainer.style.pointerEvents = 'none';
+        mapContainer.style.touchAction = 'none';
+        
         // Bring canvas to front
         canvas.style.zIndex = '9999';
+        canvas.style.pointerEvents = 'auto';
+        
+        console.log('[Lasso] Drawing mode ENABLED - map interactions disabled');
       } else {
+        // Re-enable map interactions
         map.dragPan.enable();
         map.scrollZoom.enable();
         map.doubleClickZoom.enable();
         map.touchZoomRotate.enable();
         map.boxZoom.enable();
         map.keyboard.enable();
+        map.touchPitch.enable();
+        
+        // Remove drawing-active class
+        mapContainer.classList.remove('drawing-active');
+        
         // Restore map touch events
         mapContainer.style.pointerEvents = 'auto';
+        mapContainer.style.touchAction = 'auto';
+        
+        // Restore canvas z-index
         canvas.style.zIndex = '1000';
+        canvas.style.pointerEvents = 'none';
+        
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawPath = [];
+        
+        console.log('[Lasso] Drawing mode DISABLED - map interactions enabled');
       }
     };
     
