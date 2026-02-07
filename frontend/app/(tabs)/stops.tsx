@@ -252,7 +252,7 @@ export default function StopsScreen() {
               </View>
             </TouchableOpacity>
           </Swipeable>
-        </ScaleDecorator>
+        </View>
       );
     },
     [router]
