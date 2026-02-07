@@ -73,12 +73,18 @@ interface OptimizationHub {
   order: number;
 }
 
+interface RefinementSection {
+  id: number;
+  stop_ids: string[];
+}
+
 interface OptimizeOptions {
   algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute';
   currentLatitude?: number;
   currentLongitude?: number;
   useCurrentLocation?: boolean;
   hubs?: OptimizationHub[];
+  sections?: RefinementSection[];  // For route refinement - lasso-drawn sections
 }
 
 interface StopsStore {
