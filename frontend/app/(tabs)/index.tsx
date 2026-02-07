@@ -1653,36 +1653,45 @@ export default function RouteScreen() {
     
     // Handle touch/mouse events for drawing
     function handleDrawStart(e) {
+      console.log('[Lasso] Draw start, isDrawingMode:', isDrawingMode);
       if (!isDrawingMode) return;
       e.preventDefault();
+      e.stopPropagation();
       isCurrentlyDrawing = true;
       drawPath = [];
       const point = e.touches ? e.touches[0] : e;
       drawPath.push({ x: point.clientX, y: point.clientY });
+      console.log('[Lasso] Started at:', point.clientX, point.clientY);
     }
     
     function handleDrawMove(e) {
       if (!isDrawingMode || !isCurrentlyDrawing) return;
       e.preventDefault();
+      e.stopPropagation();
       const point = e.touches ? e.touches[0] : e;
       drawPath.push({ x: point.clientX, y: point.clientY });
       drawLasso();
     }
     
     function handleDrawEnd(e) {
+      console.log('[Lasso] Draw end, points:', drawPath.length);
       if (!isDrawingMode || !isCurrentlyDrawing) return;
       e.preventDefault();
+      e.stopPropagation();
       isCurrentlyDrawing = false;
       
       if (drawPath.length > 10) {
         // Convert screen coordinates to map coordinates
         const polygon = drawPath.map(p => screenToLngLat(p.x, p.y));
+        console.log('[Lasso] Sending polygon with', polygon.length, 'points');
         
         // Send to React Native
         window.safePostMessage({
           type: 'LASSO_COMPLETE',
           polygon: polygon
         });
+      } else {
+        console.log('[Lasso] Not enough points:', drawPath.length);
       }
       
       // Clear the canvas after a short delay
@@ -1702,14 +1711,28 @@ export default function RouteScreen() {
     
     // Enable/disable drawing mode from React Native
     window.setDrawingMode = function(enabled) {
+      console.log('[Lasso] setDrawingMode called:', enabled);
       isDrawingMode = enabled;
       canvas.classList.toggle('drawing', enabled);
       indicator.classList.toggle('active', enabled);
-      if (!enabled) {
+      // Also disable map interactions when drawing
+      if (enabled) {
+        map.dragPan.disable();
+        map.scrollZoom.disable();
+        map.doubleClickZoom.disable();
+        map.touchZoomRotate.disable();
+      } else {
+        map.dragPan.enable();
+        map.scrollZoom.enable();
+        map.doubleClickZoom.enable();
+        map.touchZoomRotate.enable();
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawPath = [];
       }
     };
+    
+    // Signal that lasso system is ready
+    console.log('[Lasso] Drawing system initialized');
     
     // Render existing sections on map
     window.renderSections = function(sections) {
