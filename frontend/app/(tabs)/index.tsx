@@ -2004,7 +2004,7 @@ export default function RouteScreen() {
             source: 'section-' + section.id,
             paint: {
               'fill-color': section.color,
-              'fill-opacity': 0.15
+              'fill-opacity': 0.25
             }
           });
           
@@ -2014,12 +2014,60 @@ export default function RouteScreen() {
             source: 'section-' + section.id,
             paint: {
               'line-color': section.color,
-              'line-width': 3,
-              'line-dasharray': [3, 2]
+              'line-width': 3
             }
           });
         }
       });
+    };
+    
+    // Real-time drawing path rendering on map
+    window.renderDrawingPath = function(coords) {
+      // Remove existing drawing layer
+      if (map.getLayer('drawing-fill')) map.removeLayer('drawing-fill');
+      if (map.getLayer('drawing-line')) map.removeLayer('drawing-line');
+      if (map.getSource('drawing')) map.removeSource('drawing');
+      
+      if (!coords || coords.length < 2) return;
+      
+      // Close the polygon
+      const closedCoords = [...coords, coords[0]];
+      
+      map.addSource('drawing', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          geometry: { type: 'Polygon', coordinates: [closedCoords] }
+        }
+      });
+      
+      // Pink/magenta fill like the reference image
+      map.addLayer({
+        id: 'drawing-fill',
+        type: 'fill',
+        source: 'drawing',
+        paint: {
+          'fill-color': '#ec4899',
+          'fill-opacity': 0.3
+        }
+      });
+      
+      map.addLayer({
+        id: 'drawing-line',
+        type: 'line',
+        source: 'drawing',
+        paint: {
+          'line-color': '#ec4899',
+          'line-width': 3
+        }
+      });
+    };
+    
+    // Clear drawing path
+    window.clearDrawingPath = function() {
+      if (map.getLayer('drawing-fill')) map.removeLayer('drawing-fill');
+      if (map.getLayer('drawing-line')) map.removeLayer('drawing-line');
+      if (map.getSource('drawing')) map.removeSource('drawing');
     };
   </script>
 </body>
