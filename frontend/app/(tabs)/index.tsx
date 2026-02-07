@@ -2422,6 +2422,9 @@ export default function RouteScreen() {
                 };
                 setOptimizationHubs(prev => [...prev, newHub]);
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              } else if (message.type === 'LASSO_COMPLETE') {
+                // Handle completed lasso drawing from map
+                completeLassoDrawing(message.polygon);
               }
             }}
           />
