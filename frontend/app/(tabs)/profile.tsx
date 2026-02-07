@@ -264,7 +264,6 @@ const styles = StyleSheet.create({
     marginTop: 32,
     padding: 16,
     borderRadius: 12,
-    gap: 8,
     borderWidth: 1,
     borderColor: '#fecaca',
   },

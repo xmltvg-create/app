@@ -237,7 +237,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b',
     borderRadius: 12,
     padding: 16,
-    gap: 12,
   },
   addressText: {
     flex: 1,
@@ -258,7 +257,6 @@ const styles = StyleSheet.create({
   },
   priorityButtons: {
     flexDirection: 'row',
-    gap: 12,
   },
   priorityButton: {
     flex: 1,
@@ -268,7 +266,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b',
     paddingVertical: 14,
     borderRadius: 12,
-    gap: 8,
   },
   priorityButtonActive: {
     backgroundColor: '#3b82f6',
@@ -290,7 +287,6 @@ const styles = StyleSheet.create({
   timeInputs: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
   },
   timeInputWrapper: {
     flex: 1,

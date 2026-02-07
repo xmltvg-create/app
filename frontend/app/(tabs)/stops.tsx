@@ -381,7 +381,6 @@ const styles = StyleSheet.create({
   },
   headerStats: {
     flexDirection: 'row',
-    gap: 12,
   },
   statBadge: {
     backgroundColor: '#1e293b',
@@ -420,7 +419,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
-    gap: 6,
   },
   swipeHintText: {
     color: '#64748b',
@@ -473,7 +471,6 @@ const styles = StyleSheet.create({
   stopNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     marginBottom: 4,
   },
   stopName: {
@@ -492,7 +489,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
-    gap: 4,
   },
   priorityTagText: {
     fontSize: 10,
@@ -507,12 +503,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 12,
   },
   metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
   metaText: {
     color: '#64748b',
@@ -582,7 +576,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     paddingVertical: 16,
     borderRadius: 14,
-    gap: 10,
   },
   addButtonText: {
     color: '#fff',
@@ -596,7 +589,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     paddingVertical: 16,
     borderRadius: 14,
-    gap: 10,
     marginTop: 12,
     borderWidth: 2,
     borderColor: '#3b82f6',

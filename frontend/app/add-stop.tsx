@@ -566,7 +566,6 @@ const styles = StyleSheet.create({
   },
   priorityContainer: {
     flexDirection: 'row',
-    gap: 10,
   },
   priorityOption: {
     flex: 1,
@@ -576,7 +575,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     paddingVertical: 16,
     borderRadius: 16,
-    gap: 8,
     borderWidth: 2,
     borderColor: '#e2e8f0',
     minHeight: 56,
@@ -604,7 +602,6 @@ const styles = StyleSheet.create({
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
   },
   timeInputContainer: {
     flex: 1,
@@ -632,7 +629,6 @@ const styles = StyleSheet.create({
   },
   packageRow: {
     flexDirection: 'row',
-    gap: 12,
   },
   packageInputContainer: {
     flex: 1,
@@ -678,7 +674,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#10b981',
     paddingVertical: 18,
     borderRadius: 16,
-    gap: 10,
   },
   bottomSaveButtonDisabled: {
     backgroundColor: '#e2e8f0',

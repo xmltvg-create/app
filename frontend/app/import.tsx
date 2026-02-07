@@ -503,7 +503,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 32,
     borderRadius: 12,
-    gap: 12,
     alignSelf: 'center',
   },
   uploadButtonText: {
@@ -526,12 +525,10 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   formatList: {
-    gap: 12,
   },
   formatItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
   },
   formatText: {
     color: '#64748b',
@@ -544,7 +541,6 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     marginBottom: 24,
-    gap: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
@@ -579,7 +575,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 8,
-    gap: 8,
   },
   mappingLabelText: {
     color: '#334155',
@@ -652,7 +647,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#3b82f6',
     paddingVertical: 16,
     borderRadius: 12,
-    gap: 12,
     marginBottom: 40,
   },
   importButtonText: {

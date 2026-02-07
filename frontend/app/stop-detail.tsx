@@ -389,7 +389,6 @@ const styles = StyleSheet.create({
   },
   statusBadges: {
     flexDirection: 'row',
-    gap: 8,
   },
   completedBadge: {
     flexDirection: 'row',
@@ -398,7 +397,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
-    gap: 6,
   },
   completedBadgeText: {
     color: '#10b981',
@@ -411,7 +409,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
-    gap: 6,
   },
   priorityBadgeText: {
     fontSize: 11,
@@ -439,7 +436,6 @@ const styles = StyleSheet.create({
   },
   quickAction: {
     alignItems: 'center',
-    gap: 8,
     minWidth: 80,
   },
   quickActionIcon: {
@@ -514,7 +510,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     marginTop: 8,
     marginBottom: 20,
-    gap: 10,
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
   },
@@ -537,7 +532,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#10b981',
     paddingVertical: 18,
     borderRadius: 16,
-    gap: 10,
   },
   bottomButtonSecondary: {
     backgroundColor: '#f59e0b',
