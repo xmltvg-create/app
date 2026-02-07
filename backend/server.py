@@ -1670,6 +1670,145 @@ async def optimize_route(
     # Clear any existing hubs since we're doing standard optimization
     await db.optimization_hubs.delete_many({"user_id": current_user.user_id})
     
+    # ========== SECTION-BASED ROUTE REFINEMENT ==========
+    # If sections are provided (from lasso tool), optimize within each section and stitch together
+    if request.sections and len(request.sections) > 0:
+        logger.info(f"Section-based route refinement with {len(request.sections)} sections")
+        
+        # Get stops without current location
+        actual_stops = [s for s in stops if s.get("id") != "current_location"]
+        
+        # Create a mapping of stop_id to stop
+        id_to_stop = {s["id"]: s for s in actual_stops}
+        
+        # Sort sections by id (order in which they were drawn)
+        sorted_sections = sorted(request.sections, key=lambda sec: sec.id)
+        
+        # Track which stops are assigned to sections
+        assigned_stop_ids = set()
+        for section in sorted_sections:
+            assigned_stop_ids.update(section.stop_ids)
+        
+        # Get unassigned stops (not in any section)
+        unassigned_stops = [s for s in actual_stops if s["id"] not in assigned_stop_ids]
+        
+        # Optimize each section independently and stitch them together
+        optimized_stops = []
+        previous_end_point = None
+        
+        # If we have current location, use it as the starting point for the first section
+        if current_loc_stop:
+            previous_end_point = {
+                "latitude": current_loc_stop["latitude"],
+                "longitude": current_loc_stop["longitude"]
+            }
+        
+        for section_idx, section in enumerate(sorted_sections):
+            # Get the stops in this section
+            section_stops = [id_to_stop[sid] for sid in section.stop_ids if sid in id_to_stop]
+            
+            if len(section_stops) == 0:
+                continue
+            
+            # Optimize this section
+            if len(section_stops) == 1:
+                # Single stop, no optimization needed
+                optimized_section = section_stops
+            else:
+                # Calculate distance matrix for this section
+                section_distance_matrix = calculate_distance_matrix(section_stops)
+                
+                # Find the best starting point - the stop closest to the previous end point
+                start_idx = 0
+                if previous_end_point:
+                    min_dist = float('inf')
+                    for idx, stop in enumerate(section_stops):
+                        dist = haversine(
+                            (previous_end_point["latitude"], previous_end_point["longitude"]),
+                            (stop["latitude"], stop["longitude"]),
+                            unit=Unit.KILOMETERS
+                        )
+                        if dist < min_dist:
+                            min_dist = dist
+                            start_idx = idx
+                
+                # Use 2-opt for section optimization (good balance of speed and quality)
+                nn_result = nearest_neighbor_optimize(section_stops, section_distance_matrix, start_idx)
+                route_indices = [section_stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, section_distance_matrix)
+                optimized_section = [section_stops[i] for i in improved_indices]
+            
+            # Add optimized section to results
+            optimized_stops.extend(optimized_section)
+            
+            # Update previous end point for next section
+            if optimized_section:
+                last_stop = optimized_section[-1]
+                previous_end_point = {
+                    "latitude": last_stop["latitude"],
+                    "longitude": last_stop["longitude"]
+                }
+        
+        # Optimize and append unassigned stops at the end
+        if len(unassigned_stops) > 0:
+            if len(unassigned_stops) == 1:
+                optimized_stops.extend(unassigned_stops)
+            else:
+                # Optimize unassigned stops
+                unassigned_distance_matrix = calculate_distance_matrix(unassigned_stops)
+                
+                # Start from the closest to the last sectioned stop
+                start_idx = 0
+                if previous_end_point:
+                    min_dist = float('inf')
+                    for idx, stop in enumerate(unassigned_stops):
+                        dist = haversine(
+                            (previous_end_point["latitude"], previous_end_point["longitude"]),
+                            (stop["latitude"], stop["longitude"]),
+                            unit=Unit.KILOMETERS
+                        )
+                        if dist < min_dist:
+                            min_dist = dist
+                            start_idx = idx
+                
+                nn_result = nearest_neighbor_optimize(unassigned_stops, unassigned_distance_matrix, start_idx)
+                route_indices = [unassigned_stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, unassigned_distance_matrix)
+                optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
+                optimized_stops.extend(optimized_unassigned)
+        
+        reasoning = f"Section-based route refinement with {len(request.sections)} sections"
+        
+        # Update stop orders in database
+        for index, stop in enumerate(optimized_stops):
+            if stop.get("id") != "current_location":
+                await db.stops.update_one(
+                    {"id": stop["id"], "user_id": current_user.user_id},
+                    {"$set": {"order": index}}
+                )
+        
+        # Calculate total distance
+        total_distance = 0
+        all_stops_for_distance = optimized_stops
+        if current_loc_stop:
+            all_stops_for_distance = [current_loc_stop] + optimized_stops
+        
+        for i in range(len(all_stops_for_distance) - 1):
+            coord1 = (all_stops_for_distance[i]["latitude"], all_stops_for_distance[i]["longitude"])
+            coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
+            total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
+        
+        return {
+            "message": "Route refined with sections",
+            "algorithm": "section_refinement",
+            "reasoning": reasoning,
+            "total_distance_km": round(total_distance, 2),
+            "stop_count": len(optimized_stops),
+            "section_count": len(request.sections),
+            "started_from_current_location": current_loc_stop is not None,
+            "stops": optimized_stops
+        }
+    
     # Auto-select algorithm based on stop count
     if algorithm_used == "auto":
         if len(stops) <= 10:
