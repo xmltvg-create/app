@@ -140,6 +140,24 @@ export default function RouteScreen() {
   }[]>([]);
   const [currentDrawPath, setCurrentDrawPath] = useState<{ lat: number; lng: number }[]>([]);
   
+  // Map Alerts State
+  const [mapAlerts, setMapAlerts] = useState<any[]>([]);
+  const [showAlertModal, setShowAlertModal] = useState(false);
+  const [nearbyAlert, setNearbyAlert] = useState<any | null>(null);
+  const [alertWarningDismissed, setAlertWarningDismissed] = useState<Set<string>>(new Set());
+  const lastAlertFetch = useRef<number>(0);
+  const alertCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  
+  // Alert types with icons
+  const ALERT_TYPES = [
+    { type: 'police', label: 'Police', icon: 'shield', color: '#3b82f6' },
+    { type: 'speed_camera_fixed', label: 'Speed Camera', icon: 'camera', color: '#ef4444' },
+    { type: 'speed_camera_mobile', label: 'Mobile Camera', icon: 'videocam', color: '#f97316' },
+    { type: 'hazard', label: 'Hazard', icon: 'warning', color: '#eab308' },
+    { type: 'accident', label: 'Accident', icon: 'car', color: '#dc2626' },
+    { type: 'road_work', label: 'Road Work', icon: 'construct', color: '#f59e0b' },
+  ];
+  
   // Section colors
   const SECTION_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f97316', '#a855f7', '#06b6d4', '#ec4899', '#eab308'];
   
