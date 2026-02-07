@@ -129,6 +129,7 @@ export default function RouteScreen() {
   
   // Route Refinement State - Lasso draw sections
   const [isRefineMode, setIsRefineMode] = useState(false);
+  const [isActivelyDrawing, setIsActivelyDrawing] = useState(false); // True when user taps "Start Drawing"
   const [isDrawing, setIsDrawing] = useState(false);
   const [drawnSections, setDrawnSections] = useState<{
     id: number;
