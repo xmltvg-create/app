@@ -1426,14 +1426,25 @@ export default function RouteScreen() {
       height: 100%;
       pointer-events: none;
       z-index: 1000;
-      touch-action: none;
+      touch-action: none !important;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
     }
     #draw-canvas.drawing {
       pointer-events: auto !important;
       cursor: crosshair;
-      touch-action: none;
+      touch-action: none !important;
+      -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
+      /* Block ALL default touch behavior */
+      -ms-touch-action: none !important;
+    }
+    /* When drawing, disable map touch completely */
+    #map.drawing-active {
+      pointer-events: none !important;
+      touch-action: none !important;
     }
     /* Refine Mode Indicator */
     .refine-indicator {
