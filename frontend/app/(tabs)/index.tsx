@@ -603,6 +603,7 @@ export default function RouteScreen() {
       return;
     }
     setIsRefineMode(true);
+    setIsActivelyDrawing(false); // Not drawing yet until user taps button
     setDrawnSections([]);
     setCurrentDrawPath([]);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -611,14 +612,29 @@ export default function RouteScreen() {
   // Exit refine mode
   const exitRefineMode = () => {
     setIsRefineMode(false);
+    setIsActivelyDrawing(false);
     setIsDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
   };
   
+  // Start freehand drawing
+  const startFreehandDrawing = () => {
+    setIsActivelyDrawing(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+  
+  // Stop freehand drawing (when section is complete or cancelled)
+  const stopFreehandDrawing = () => {
+    setIsActivelyDrawing(false);
+  };
+  
   // Handle completing a lasso drawing
   const completeLassoDrawing = (polygon: { lat: number; lng: number }[]) => {
     if (polygon.length < 3) return;
+    
+    // Stop drawing mode after completing
+    setIsActivelyDrawing(false);
     
     // Find stops inside the polygon
     const stopsInside = stops.filter(stop => 
