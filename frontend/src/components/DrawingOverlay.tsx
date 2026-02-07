@@ -1,5 +1,5 @@
 import React, { useRef, useState, useMemo } from 'react';
-import { View, StyleSheet, PanResponder, Text, GestureResponderEvent, Platform } from 'react-native';
+import { View, StyleSheet, PanResponder, Text, Platform } from 'react-native';
 
 interface Point {
   x: number;
@@ -25,50 +25,38 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
   // Keep ref in sync with prop
   isActiveRef.current = isActive;
 
-  // Create PanResponder that uses refs to get current values
+  // Create PanResponder for freehand drawing
   const panResponder = useMemo(() => 
     PanResponder.create({
-      onStartShouldSetPanResponder: () => {
-        console.log('[DrawingOverlay] onStartShouldSetPanResponder, isActive:', isActiveRef.current);
-        return isActiveRef.current;
-      },
-      onMoveShouldSetPanResponder: () => {
-        return isActiveRef.current;
-      },
-      onPanResponderGrant: (evt: GestureResponderEvent) => {
-        console.log('[DrawingOverlay] onPanResponderGrant');
+      onStartShouldSetPanResponder: () => isActiveRef.current,
+      onMoveShouldSetPanResponder: () => isActiveRef.current,
+      onPanResponderGrant: (evt) => {
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
-        console.log('[DrawingOverlay] Start point:', locationX, locationY);
         pathRef.current = [{ x: locationX, y: locationY }];
         setCurrentPath([{ x: locationX, y: locationY }]);
         setIsDrawing(true);
       },
-      onPanResponderMove: (evt: GestureResponderEvent) => {
+      onPanResponderMove: (evt) => {
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current.push({ x: locationX, y: locationY });
-        // Update state to trigger re-render (throttled)
-        if (pathRef.current.length % 3 === 0) {
-          setCurrentPath([...pathRef.current]);
-        }
+        // Update every point for smooth drawing
+        setCurrentPath([...pathRef.current]);
       },
       onPanResponderRelease: () => {
-        console.log('[DrawingOverlay] onPanResponderRelease, points:', pathRef.current.length);
         if (!isActiveRef.current) return;
         setIsDrawing(false);
-        setCurrentPath([...pathRef.current]);
-        if (pathRef.current.length > 10) {
+        if (pathRef.current.length > 5) {
           onDrawComplete([...pathRef.current]);
         }
-        // Clear path after a short delay
+        // Clear path after delay
         setTimeout(() => {
           pathRef.current = [];
           setCurrentPath([]);
-        }, 500);
+        }, 400);
       },
       onPanResponderTerminate: () => {
-        console.log('[DrawingOverlay] onPanResponderTerminate');
         setIsDrawing(false);
         pathRef.current = [];
         setCurrentPath([]);
@@ -76,69 +64,36 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
     }), 
   [onDrawComplete]);
 
-  console.log('[DrawingOverlay] Render, isActive:', isActive, 'pathLength:', currentPath.length);
-
   if (!isActive) {
     return null;
   }
 
-  // Render dots along the path for visual feedback
-  const renderPathDots = () => {
+  // Render all points as small dots for smooth line effect
+  const renderPath = () => {
     if (currentPath.length === 0) return null;
     
-    // Show every 5th point to avoid too many dots
-    const dotsToRender = currentPath.filter((_, i) => i % 5 === 0 || i === currentPath.length - 1);
-    
-    return dotsToRender.map((point, index) => (
-      <View
-        key={index}
-        style={[
-          styles.pathDot,
-          {
-            left: point.x - 4,
-            top: point.y - 4,
-            backgroundColor: index === 0 ? '#8b5cf6' : (index === dotsToRender.length - 1 ? '#ef4444' : '#a78bfa'),
-            width: index === 0 ? 16 : 8,
-            height: index === 0 ? 16 : 8,
-            borderRadius: index === 0 ? 8 : 4,
-            marginLeft: index === 0 ? -4 : 0,
-            marginTop: index === 0 ? -4 : 0,
-          }
-        ]}
-      />
-    ));
-  };
-
-  // Render lines connecting the dots
-  const renderPathLines = () => {
-    if (currentPath.length < 2) return null;
-    
-    const lines = [];
-    for (let i = 1; i < currentPath.length; i += 3) {
-      const prev = currentPath[i - 1];
-      const curr = currentPath[Math.min(i, currentPath.length - 1)];
-      const dx = curr.x - prev.x;
-      const dy = curr.y - prev.y;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+    return currentPath.map((point, index) => {
+      const isFirst = index === 0;
+      const isLast = index === currentPath.length - 1;
       
-      lines.push(
+      return (
         <View
-          key={`line-${i}`}
+          key={index}
           style={[
-            styles.pathLine,
+            styles.dot,
             {
-              left: prev.x,
-              top: prev.y - 2,
-              width: length,
-              transform: [{ rotate: `${angle}deg` }],
-              transformOrigin: 'left center',
+              left: point.x - (isFirst ? 8 : 3),
+              top: point.y - (isFirst ? 8 : 3),
+              width: isFirst ? 16 : 6,
+              height: isFirst ? 16 : 6,
+              borderRadius: isFirst ? 8 : 3,
+              backgroundColor: isFirst ? '#8b5cf6' : (isLast && isDrawing ? '#ef4444' : '#a78bfa'),
+              opacity: isFirst || isLast ? 1 : 0.8,
             }
           ]}
         />
       );
-    }
-    return lines;
+    });
   };
 
   return (
@@ -146,15 +101,13 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
       style={[styles.overlay, style]}
       {...panResponder.panHandlers}
     >
-      {/* Path visualization */}
-      {renderPathLines()}
-      {renderPathDots()}
+      {renderPath()}
       
-      {/* Drawing instruction banner */}
-      <View style={styles.instructionContainer}>
-        <View style={[styles.instructionBanner, isDrawing && styles.instructionBannerDrawing]}>
-          <Text style={styles.instructionText}>
-            {isDrawing ? '✏️ Drawing...' : '👆 Draw around stops to select'}
+      {/* Instruction banner */}
+      <View style={styles.bannerContainer}>
+        <View style={[styles.banner, isDrawing && styles.bannerDrawing]}>
+          <Text style={styles.bannerText}>
+            {isDrawing ? '✏️ Drawing...' : '👆 Draw around stops'}
           </Text>
         </View>
       </View>
@@ -170,21 +123,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 9999,
-    backgroundColor: 'rgba(139, 92, 246, 0.08)',
+    backgroundColor: 'rgba(139, 92, 246, 0.06)',
   },
-  pathDot: {
+  dot: {
     position: 'absolute',
-    backgroundColor: '#8b5cf6',
-    borderWidth: 2,
-    borderColor: 'white',
   },
-  pathLine: {
-    position: 'absolute',
-    height: 4,
-    backgroundColor: '#8b5cf6',
-    borderRadius: 2,
-  },
-  instructionContainer: {
+  bannerContainer: {
     position: 'absolute',
     top: 100,
     left: 0,
@@ -192,29 +136,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     pointerEvents: 'none',
   },
-  instructionBanner: {
+  banner: {
     backgroundColor: 'rgba(139, 92, 246, 0.95)',
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 25,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
+        shadowOpacity: 0.2,
         shadowRadius: 4,
       },
       android: {
-        elevation: 5,
+        elevation: 4,
       },
     }),
   },
-  instructionBannerDrawing: {
+  bannerDrawing: {
     backgroundColor: 'rgba(239, 68, 68, 0.95)',
   },
-  instructionText: {
+  bannerText: {
     color: 'white',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
 });
