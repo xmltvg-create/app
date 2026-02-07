@@ -543,7 +543,160 @@ export default function RouteScreen() {
     );
   };
 
-  // Navigation functions
+  // ========== ROUTE REFINEMENT FUNCTIONS ==========
+  
+  // Check if a point is inside a polygon (ray casting algorithm)
+  const isPointInPolygon = (point: { lat: number; lng: number }, polygon: { lat: number; lng: number }[]): boolean => {
+    if (polygon.length < 3) return false;
+    
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i].lng, yi = polygon[i].lat;
+      const xj = polygon[j].lng, yj = polygon[j].lat;
+      
+      if (((yi > point.lat) !== (yj > point.lat)) &&
+          (point.lng < (xj - xi) * (point.lat - yi) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+  
+  // Enter refine mode
+  const enterRefineMode = () => {
+    if (!routeGeometry) {
+      Alert.alert('No Route', 'Please optimize your route first before refining.');
+      return;
+    }
+    setIsRefineMode(true);
+    setDrawnSections([]);
+    setCurrentDrawPath([]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+  
+  // Exit refine mode
+  const exitRefineMode = () => {
+    setIsRefineMode(false);
+    setIsDrawing(false);
+    setDrawnSections([]);
+    setCurrentDrawPath([]);
+  };
+  
+  // Handle completing a lasso drawing
+  const completeLassoDrawing = (polygon: { lat: number; lng: number }[]) => {
+    if (polygon.length < 3) return;
+    
+    // Find stops inside the polygon
+    const stopsInside = stops.filter(stop => 
+      isPointInPolygon({ lat: stop.latitude, lng: stop.longitude }, polygon)
+    );
+    
+    if (stopsInside.length === 0) {
+      Alert.alert('No Stops Selected', 'Draw around stops to include them in a section.');
+      return;
+    }
+    
+    // Check if any stops are already in a section
+    const alreadySelectedIds = new Set(drawnSections.flatMap(s => s.stopIds));
+    const newStopIds = stopsInside
+      .filter(s => !alreadySelectedIds.has(s.id))
+      .map(s => s.id);
+    
+    if (newStopIds.length === 0) {
+      Alert.alert('Stops Already Selected', 'These stops are already in another section.');
+      return;
+    }
+    
+    const sectionNumber = drawnSections.length + 1;
+    const newSection = {
+      id: sectionNumber,
+      stopIds: newStopIds,
+      color: SECTION_COLORS[(sectionNumber - 1) % SECTION_COLORS.length],
+      polygon: polygon,
+    };
+    
+    setDrawnSections(prev => [...prev, newSection]);
+    setCurrentDrawPath([]);
+    setIsDrawing(false);
+    
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+  
+  // Undo last section
+  const undoLastSection = () => {
+    if (drawnSections.length === 0) return;
+    setDrawnSections(prev => prev.slice(0, -1));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+  
+  // Clear all sections
+  const clearAllSections = () => {
+    setDrawnSections([]);
+    setCurrentDrawPath([]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+  
+  // Apply sections and re-optimize
+  const applySections = async () => {
+    if (drawnSections.length === 0) {
+      Alert.alert('No Sections', 'Draw sections on the map first.');
+      return;
+    }
+    
+    // Convert sections to backend format
+    const sectionsForBackend = drawnSections.map(section => ({
+      id: section.id,
+      stop_ids: section.stopIds,
+    }));
+    
+    // Get current location
+    let userLocation = currentLocation;
+    if (!userLocation) {
+      try {
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        userLocation = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+        };
+        setCurrentLocation(userLocation);
+      } catch (error) {
+        console.log('Could not get current location');
+      }
+    }
+    
+    // Call optimize with sections
+    const result = await optimizeRoute({
+      algorithm: selectedAlgorithm,
+      currentLatitude: userLocation?.latitude,
+      currentLongitude: userLocation?.longitude,
+      useCurrentLocation: !!userLocation,
+      sections: sectionsForBackend,
+    });
+    
+    if (result && result.stops) {
+      exitRefineMode();
+      Alert.alert(
+        '✨ Route Refined!',
+        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km`,
+        [{ text: 'Great!', style: 'default' }]
+      );
+      fetchRouteDirections();
+    }
+  };
+  
+  // Get section for a stop (if any)
+  const getStopSection = (stopId: string): { id: number; color: string } | null => {
+    for (const section of drawnSections) {
+      if (section.stopIds.includes(stopId)) {
+        return { id: section.id, color: section.color };
+      }
+    }
+    return null;
+  };
+
+
   const startNavigation = async () => {
     if (stops.length < 2) {
       Alert.alert('Not enough stops', 'Add at least 2 stops to start navigation.');
