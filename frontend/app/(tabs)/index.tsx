@@ -2812,7 +2812,7 @@ export default function RouteScreen() {
               )}
 
               {/* Refine Route Section */}
-              {routeGeometry && !isRefineMode && (
+              {stops.length >= 2 && !isRefineMode && (
                 <TouchableOpacity
                   style={styles.refineRouteBtn}
                   onPress={enterRefineMode}
