@@ -610,6 +610,7 @@ def main():
         ("LLM Route Optimization", test_route_optimization),
         ("Mapbox Directions", test_mapbox_directions),
         ("Mapbox Geocoding", test_mapbox_geocoding),
+        ("Section-based Route Optimization", test_section_based_optimization),
     ]
     
     passed = 0
