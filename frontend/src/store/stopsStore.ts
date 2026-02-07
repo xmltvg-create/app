@@ -223,6 +223,11 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         body.hubs = options.hubs;
       }
       
+      // Add sections if provided (route refinement)
+      if (options?.sections && options.sections.length > 0) {
+        body.sections = options.sections;
+      }
+      
       const response = await fetch(`${BACKEND_URL}/api/optimize`, {
         method: 'POST',
         headers,
