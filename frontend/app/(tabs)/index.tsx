@@ -579,8 +579,8 @@ export default function RouteScreen() {
   
   // Enter refine mode
   const enterRefineMode = () => {
-    if (!routeGeometry) {
-      Alert.alert('No Route', 'Please optimize your route first before refining.');
+    if (stops.length < 2) {
+      Alert.alert('Not Enough Stops', 'Add at least 2 stops before refining your route.');
       return;
     }
     setIsRefineMode(true);
