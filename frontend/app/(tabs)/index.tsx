@@ -1426,10 +1426,14 @@ export default function RouteScreen() {
       height: 100%;
       pointer-events: none;
       z-index: 1000;
+      touch-action: none;
     }
     #draw-canvas.drawing {
-      pointer-events: auto;
+      pointer-events: auto !important;
       cursor: crosshair;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
     }
     /* Refine Mode Indicator */
     .refine-indicator {
