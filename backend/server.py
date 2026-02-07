@@ -156,6 +156,52 @@ class Route(BaseModel):
 class ReorderRequest(BaseModel):
     stop_ids: List[str]  # Ordered list of stop IDs
 
+# ===================== Map Alerts Models =====================
+
+class AlertType:
+    POLICE = "police"
+    SPEED_CAMERA_FIXED = "speed_camera_fixed"
+    SPEED_CAMERA_MOBILE = "speed_camera_mobile"
+    HAZARD = "hazard"
+    ACCIDENT = "accident"
+    ROAD_WORK = "road_work"
+
+class MapAlert(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    type: str  # police, speed_camera_fixed, speed_camera_mobile, hazard, accident, road_work
+    latitude: float
+    longitude: float
+    reported_by: Optional[str] = None  # user_id who reported
+    description: Optional[str] = None
+    speed_limit: Optional[int] = None  # For speed cameras
+    direction: Optional[str] = None  # Direction of travel (e.g., "northbound")
+    is_permanent: bool = False  # True for fixed cameras, False for user reports
+    confirmations: int = 1  # Number of users who confirmed this alert
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: Optional[datetime] = None  # When the alert expires (for non-permanent)
+    last_confirmed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class AlertCreate(BaseModel):
+    type: str
+    latitude: float
+    longitude: float
+    description: Optional[str] = None
+    speed_limit: Optional[int] = None
+    direction: Optional[str] = None
+
+class AlertResponse(BaseModel):
+    id: str
+    type: str
+    latitude: float
+    longitude: float
+    description: Optional[str] = None
+    speed_limit: Optional[int] = None
+    direction: Optional[str] = None
+    is_permanent: bool
+    confirmations: int
+    created_at: datetime
+    distance_meters: Optional[float] = None  # Distance from query location
+
 # ===================== Generoute API Models =====================
 
 class GenerouteLocation(BaseModel):
