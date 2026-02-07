@@ -1562,41 +1562,241 @@ export default function RouteScreen() {
       }
     });
     
-    // ========== ULTRA-SMOOTH NAVIGATION SYSTEM ==========
-    // Professional-grade smooth navigation with high-frequency updates
+    // ========== SMOOTH PANNING SYSTEM WITH INTERPOLATOR ==========
+    // Professional-grade smooth navigation using PanTo with custom interpolators
     
-    // Current actual position (from GPS)
+    // Interpolator class for smooth value transitions
+    class Interpolator {
+      constructor(options = {}) {
+        this.duration = options.duration || 300;
+        this.easing = options.easing || Interpolator.easeOutCubic;
+        this.startValue = 0;
+        this.endValue = 0;
+        this.startTime = 0;
+        this.isRunning = false;
+      }
+      
+      // Easing functions
+      static linear(t) { return t; }
+      static easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+      static easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
+      static easeOutQuint(t) { return 1 - Math.pow(1 - t, 5); }
+      static easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+      static easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+      static smoothStep(t) { return t * t * (3 - 2 * t); }
+      static smootherStep(t) { return t * t * t * (t * (6 * t - 15) + 10); }
+      
+      start(from, to) {
+        this.startValue = from;
+        this.endValue = to;
+        this.startTime = performance.now();
+        this.isRunning = true;
+      }
+      
+      update(targetValue) {
+        // Seamlessly update target while interpolating
+        if (this.isRunning) {
+          const currentValue = this.getValue();
+          this.startValue = currentValue;
+          this.endValue = targetValue;
+          this.startTime = performance.now();
+        } else {
+          this.start(this.endValue, targetValue);
+        }
+      }
+      
+      getValue() {
+        if (!this.isRunning) return this.endValue;
+        
+        const elapsed = performance.now() - this.startTime;
+        const progress = Math.min(elapsed / this.duration, 1);
+        const easedProgress = this.easing(progress);
+        
+        if (progress >= 1) {
+          this.isRunning = false;
+          return this.endValue;
+        }
+        
+        return this.startValue + (this.endValue - this.startValue) * easedProgress;
+      }
+    }
+    
+    // Angle interpolator (handles wrap-around at 360°)
+    class AngleInterpolator extends Interpolator {
+      getValue() {
+        if (!this.isRunning) return this.endValue;
+        
+        const elapsed = performance.now() - this.startTime;
+        const progress = Math.min(elapsed / this.duration, 1);
+        const easedProgress = this.easing(progress);
+        
+        if (progress >= 1) {
+          this.isRunning = false;
+          return this.endValue;
+        }
+        
+        // Handle angle wrap-around
+        let delta = this.endValue - this.startValue;
+        while (delta > 180) delta -= 360;
+        while (delta < -180) delta += 360;
+        
+        return this.startValue + delta * easedProgress;
+      }
+    }
+    
+    // SmoothPanTo class for smooth camera panning
+    class SmoothPanTo {
+      constructor(map, options = {}) {
+        this.map = map;
+        this.lngInterpolator = new Interpolator({ 
+          duration: options.duration || 400, 
+          easing: Interpolator.smootherStep 
+        });
+        this.latInterpolator = new Interpolator({ 
+          duration: options.duration || 400, 
+          easing: Interpolator.smootherStep 
+        });
+        this.bearingInterpolator = new AngleInterpolator({ 
+          duration: options.bearingDuration || 500, 
+          easing: Interpolator.easeOutQuart 
+        });
+        this.pitchInterpolator = new Interpolator({ 
+          duration: options.pitchDuration || 300, 
+          easing: Interpolator.easeOutCubic 
+        });
+        
+        this.currentLng = 0;
+        this.currentLat = 0;
+        this.currentBearing = 0;
+        this.currentPitch = 65;
+        this.isActive = false;
+        this.animFrameId = null;
+      }
+      
+      init(lng, lat, bearing, pitch) {
+        this.currentLng = lng;
+        this.currentLat = lat;
+        this.currentBearing = bearing;
+        this.currentPitch = pitch || 65;
+        
+        this.lngInterpolator.endValue = lng;
+        this.latInterpolator.endValue = lat;
+        this.bearingInterpolator.endValue = bearing;
+        this.pitchInterpolator.endValue = this.currentPitch;
+      }
+      
+      panTo(lng, lat, bearing, pitch) {
+        this.lngInterpolator.update(lng);
+        this.latInterpolator.update(lat);
+        if (bearing !== undefined) this.bearingInterpolator.update(bearing);
+        if (pitch !== undefined) this.pitchInterpolator.update(pitch);
+        
+        if (!this.isActive) {
+          this.isActive = true;
+          this.animate();
+        }
+      }
+      
+      animate() {
+        if (!this.isActive) return;
+        
+        this.currentLng = this.lngInterpolator.getValue();
+        this.currentLat = this.latInterpolator.getValue();
+        this.currentBearing = this.bearingInterpolator.getValue();
+        this.currentPitch = this.pitchInterpolator.getValue();
+        
+        // Update camera with smooth interpolated values
+        if (this.map && !this.map.isMoving()) {
+          this.map.jumpTo({
+            center: [this.currentLng, this.currentLat],
+            bearing: this.currentBearing,
+            pitch: this.currentPitch
+          });
+        }
+        
+        this.animFrameId = requestAnimationFrame(() => this.animate());
+      }
+      
+      stop() {
+        this.isActive = false;
+        if (this.animFrameId) {
+          cancelAnimationFrame(this.animFrameId);
+          this.animFrameId = null;
+        }
+      }
+      
+      getPosition() {
+        return { lng: this.currentLng, lat: this.currentLat };
+      }
+    }
+    
+    // ========== MARKER INTERPOLATOR ==========
+    class MarkerInterpolator {
+      constructor(marker, options = {}) {
+        this.marker = marker;
+        this.lngInterpolator = new Interpolator({ 
+          duration: options.duration || 150, 
+          easing: Interpolator.easeOutCubic 
+        });
+        this.latInterpolator = new Interpolator({ 
+          duration: options.duration || 150, 
+          easing: Interpolator.easeOutCubic 
+        });
+        this.rotationInterpolator = new AngleInterpolator({ 
+          duration: options.rotationDuration || 200, 
+          easing: Interpolator.easeOutQuad 
+        });
+        
+        this.isActive = false;
+        this.animFrameId = null;
+      }
+      
+      init(lng, lat, rotation) {
+        this.lngInterpolator.endValue = lng;
+        this.latInterpolator.endValue = lat;
+        this.rotationInterpolator.endValue = rotation || 0;
+      }
+      
+      moveTo(lng, lat, rotation) {
+        this.lngInterpolator.update(lng);
+        this.latInterpolator.update(lat);
+        if (rotation !== undefined) this.rotationInterpolator.update(rotation);
+        
+        if (!this.isActive) {
+          this.isActive = true;
+          this.animate();
+        }
+      }
+      
+      animate() {
+        if (!this.isActive || !this.marker) return;
+        
+        const lng = this.lngInterpolator.getValue();
+        const lat = this.latInterpolator.getValue();
+        const rotation = this.rotationInterpolator.getValue();
+        
+        this.marker.setLngLat([lng, lat]);
+        this.marker.setRotation(rotation);
+        
+        this.animFrameId = requestAnimationFrame(() => this.animate());
+      }
+      
+      stop() {
+        this.isActive = false;
+        if (this.animFrameId) {
+          cancelAnimationFrame(this.animFrameId);
+        }
+      }
+    }
+    
+    // Current GPS values
     let gpsLng = currentLoc.longitude;
     let gpsLat = currentLoc.latitude;
     let gpsHeading = ${bearing};
     
-    // Previous GPS position for velocity calculation
-    let prevGpsLng = gpsLng;
-    let prevGpsLat = gpsLat;
-    let prevGpsTime = performance.now();
-    
-    // Velocity for prediction
-    let velocityLng = 0;
-    let velocityLat = 0;
-    
-    // Smoothed display position (what we show)
-    let smoothLng = currentLoc.longitude;
-    let smoothLat = currentLoc.latitude;
-    let smoothHeading = ${bearing};
-    
-    // Target position for extra smoothing
-    let targetLng = currentLoc.longitude;
-    let targetLat = currentLoc.latitude;
-    let targetHeading = ${bearing};
-    
-    // Camera is currently animating
-    let isAnimating = false;
-    let lastFrameTime = 0;
-    let lastCameraUpdate = 0;
-    const CAMERA_UPDATE_INTERVAL = 50; // Slower camera updates for smoothness
-    const POSITION_SMOOTHING = 0.04; // Much slower position interpolation
-    const HEADING_SMOOTHING = 0.03; // Much slower heading for stability
-    const VELOCITY_DECAY = 0.95; // How fast velocity decays
+    // Create smooth panning system
+    let smoothPanTo = null;
+    let markerInterpolator = null;
     
     // Smooth interpolation with easing
     function lerp(a, b, t) { 
