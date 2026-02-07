@@ -1670,20 +1670,24 @@ export default function RouteScreen() {
       if (!isDrawingMode) return;
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       isCurrentlyDrawing = true;
       drawPath = [];
       const point = e.touches ? e.touches[0] : e;
       drawPath.push({ x: point.clientX, y: point.clientY });
       console.log('[Lasso] Started at:', point.clientX, point.clientY);
+      return false;
     }
     
     function handleDrawMove(e) {
       if (!isDrawingMode || !isCurrentlyDrawing) return;
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       const point = e.touches ? e.touches[0] : e;
       drawPath.push({ x: point.clientX, y: point.clientY });
       drawLasso();
+      return false;
     }
     
     function handleDrawEnd(e) {
@@ -1691,6 +1695,7 @@ export default function RouteScreen() {
       if (!isDrawingMode || !isCurrentlyDrawing) return;
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       isCurrentlyDrawing = false;
       
       if (drawPath.length > 10) {
@@ -1712,15 +1717,29 @@ export default function RouteScreen() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawPath = [];
       }, 300);
+      return false;
     }
     
-    // Add event listeners to canvas
-    canvas.addEventListener('touchstart', handleDrawStart, { passive: false });
-    canvas.addEventListener('touchmove', handleDrawMove, { passive: false });
-    canvas.addEventListener('touchend', handleDrawEnd, { passive: false });
-    canvas.addEventListener('mousedown', handleDrawStart);
-    canvas.addEventListener('mousemove', handleDrawMove);
-    canvas.addEventListener('mouseup', handleDrawEnd);
+    // Global touch handler to block ALL touch events during drawing
+    function globalTouchHandler(e) {
+      if (isDrawingMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+    }
+    
+    // Add event listeners to canvas with highest priority capture
+    canvas.addEventListener('touchstart', handleDrawStart, { passive: false, capture: true });
+    canvas.addEventListener('touchmove', handleDrawMove, { passive: false, capture: true });
+    canvas.addEventListener('touchend', handleDrawEnd, { passive: false, capture: true });
+    canvas.addEventListener('mousedown', handleDrawStart, { capture: true });
+    canvas.addEventListener('mousemove', handleDrawMove, { capture: true });
+    canvas.addEventListener('mouseup', handleDrawEnd, { capture: true });
+    
+    // Add global handlers to document to catch any leaking events during draw mode
+    document.addEventListener('touchstart', globalTouchHandler, { passive: false, capture: true });
+    document.addEventListener('touchmove', globalTouchHandler, { passive: false, capture: true });
     
     // Enable/disable drawing mode from React Native
     window.setDrawingMode = function(enabled) {
