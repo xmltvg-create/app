@@ -3666,50 +3666,6 @@ export default function RouteScreen() {
         </View>
       </Modal>
 
-      {/* Report Alert Modal */}
-      <Modal
-        visible={showAlertModal}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setShowAlertModal(false)}
-      >
-        <View style={styles.alertModalOverlay}>
-          <View style={styles.alertModalContent}>
-            <View style={styles.alertModalHeader}>
-              <Text style={styles.alertModalTitle}>Report Alert</Text>
-              <TouchableOpacity onPress={() => setShowAlertModal(false)}>
-                <Ionicons name="close" size={24} color="#64748b" />
-              </TouchableOpacity>
-            </View>
-            
-            <Text style={styles.alertModalSubtitle}>
-              What would you like to report at your current location?
-            </Text>
-            
-            <View style={styles.alertTypeGrid}>
-              {ALERT_TYPES.map((alertType) => (
-                <TouchableOpacity
-                  key={alertType.type}
-                  style={styles.alertTypeBtn}
-                  onPress={() => reportAlert(alertType.type)}
-                >
-                  <View style={[styles.alertTypeIcon, { backgroundColor: alertType.color + '20' }]}>
-                    <Ionicons name={alertType.icon as any} size={28} color={alertType.color} />
-                  </View>
-                  <Text style={styles.alertTypeLabel}>{alertType.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            
-            <TouchableOpacity 
-              style={styles.alertModalCancelBtn}
-              onPress={() => setShowAlertModal(false)}
-            >
-              <Text style={styles.alertModalCancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
