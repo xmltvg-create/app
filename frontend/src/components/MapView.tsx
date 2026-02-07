@@ -129,14 +129,22 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         ref={webViewRef}
         source={{ html }}
         style={[styles.container, style]}
+        // Critical touch handling props
         scrollEnabled={false}
         nestedScrollEnabled={false}
         overScrollMode="never"
+        bounces={false}
+        // Android-specific touch handling
         androidLayerType="hardware"
+        setBuiltInZoomControls={false}
+        setDisplayZoomControls={false}
+        // Required for JavaScript
         javaScriptEnabled={true}
         domStorageEnabled={true}
+        // Inject JS early
         injectedJavaScript={injectedJavaScript}
         injectedJavaScriptBeforeContentLoaded={injectedJavaScript}
+        // Message handling
         onMessage={(event: any) => {
           try {
             const data = JSON.parse(event.nativeEvent.data);
@@ -150,11 +158,18 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
             console.log('WebView message parse error:', e);
           }
         }}
+        // Content settings
         originWhitelist={['*']}
         mixedContentMode="always"
         allowFileAccess={true}
         cacheEnabled={true}
         cacheMode="LOAD_CACHE_ELSE_NETWORK"
+        // Disable scaling that interferes with touch
+        scalesPageToFit={false}
+        // Data detector can interfere with touch
+        dataDetectorTypes="none"
+        // Allow touch pass-through to content
+        allowsInlineMediaPlayback={true}
       />
     );
   }
