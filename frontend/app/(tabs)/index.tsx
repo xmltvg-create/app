@@ -28,7 +28,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { MapViewComponent, MapViewRef } from '../../src/components/MapView';
-import { DrawingOverlay } from '../../src/components/DrawingOverlay';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
