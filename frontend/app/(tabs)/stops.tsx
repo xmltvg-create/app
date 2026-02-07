@@ -143,11 +143,10 @@ export default function StopsScreen() {
   };
 
   const renderItem = useCallback(
-    ({ item, drag, isActive, getIndex }: RenderItemParams<Stop>) => {
-      const index = getIndex();
+    ({ item, index }: { item: Stop; index: number }) => {
       
       return (
-        <ScaleDecorator>
+        <View>
           <Swipeable
             ref={(ref) => {
               if (ref) {
