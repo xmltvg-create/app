@@ -2082,10 +2082,116 @@ async def geocode_address(query: str):
 async def get_directions(coordinates: str):
     """Get route directions from Mapbox Directions API
     coordinates format: lng1,lat1;lng2,lat2;lng3,lat3
+    Automatically batches requests if more than 25 waypoints (Mapbox limit)
     """
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
+    # Split coordinates into list
+    coord_list = coordinates.split(";")
+    MAX_WAYPOINTS = 25
+    
+    # If within limit, make single request
+    if len(coord_list) <= MAX_WAYPOINTS:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
+                params={
+                    "access_token": MAPBOX_TOKEN,
+                    "geometries": "geojson",
+                    "overview": "full",
+                    "steps": "true",
+                    "voice_instructions": "true",
+                    "voice_units": "metric"
+                }
+            )
+    else:
+        # Batch requests - split into chunks with overlap for continuity
+        all_routes = []
+        all_legs = []
+        total_distance = 0
+        total_duration = 0
+        combined_geometry = {"type": "LineString", "coordinates": []}
+        
+        async with httpx.AsyncClient() as client:
+            for i in range(0, len(coord_list), MAX_WAYPOINTS - 1):
+                chunk = coord_list[i:i + MAX_WAYPOINTS]
+                if len(chunk) < 2:
+                    break
+                    
+                chunk_coords = ";".join(chunk)
+                response = await client.get(
+                    f"https://api.mapbox.com/directions/v5/mapbox/driving/{chunk_coords}",
+                    params={
+                        "access_token": MAPBOX_TOKEN,
+                        "geometries": "geojson",
+                        "overview": "full",
+                        "steps": "true",
+                        "voice_instructions": "true",
+                        "voice_units": "metric"
+                    }
+                )
+                
+                if response.status_code != 200:
+                    raise HTTPException(status_code=response.status_code, detail=f"Directions request failed for batch {i}")
+                
+                data = response.json()
+                if data.get("routes") and len(data["routes"]) > 0:
+                    route = data["routes"][0]
+                    total_distance += route.get("distance", 0)
+                    total_duration += route.get("duration", 0)
+                    
+                    # Combine geometry
+                    if route.get("geometry", {}).get("coordinates"):
+                        if combined_geometry["coordinates"]:
+                            # Skip first coordinate to avoid duplicates
+                            combined_geometry["coordinates"].extend(route["geometry"]["coordinates"][1:])
+                        else:
+                            combined_geometry["coordinates"] = route["geometry"]["coordinates"]
+                    
+                    # Combine legs
+                    all_legs.extend(route.get("legs", []))
+        
+        # Return combined result
+        combined_route = {
+            "distance": total_distance,
+            "duration": total_duration,
+            "geometry": combined_geometry,
+            "legs": all_legs
+        }
+        
+        # Extract all steps from combined legs
+        all_steps = []
+        for leg_idx, leg in enumerate(all_legs):
+            for step in leg.get("steps", []):
+                maneuver = step.get("maneuver", {})
+                all_steps.append({
+                    "leg_index": leg_idx,
+                    "distance": step.get("distance", 0),
+                    "duration": step.get("duration", 0),
+                    "instruction": maneuver.get("instruction", ""),
+                    "type": maneuver.get("type", ""),
+                    "modifier": maneuver.get("modifier", ""),
+                    "bearing_before": maneuver.get("bearing_before", 0),
+                    "bearing_after": maneuver.get("bearing_after", 0),
+                    "location": maneuver.get("location", []),
+                    "name": step.get("name", ""),
+                    "geometry": step.get("geometry", {}),
+                    "driving_side": step.get("driving_side", "right"),
+                    "mode": step.get("mode", "driving"),
+                    "voice_instruction": step.get("voiceInstructions", [{}])[0].get("announcement", "") if step.get("voiceInstructions") else "",
+                    "banner_instruction": step.get("bannerInstructions", [{}])[0] if step.get("bannerInstructions") else {}
+                })
+        
+        return {
+            "geometry": combined_geometry,
+            "distance": total_distance,
+            "duration": total_duration,
+            "steps": all_steps,
+            "legs": all_legs
+        }
+    
+    # Handle single request response (original flow for <= 25 waypoints)
     async with httpx.AsyncClient() as client:
         response = await client.get(
             f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
@@ -2094,7 +2200,6 @@ async def get_directions(coordinates: str):
                 "geometries": "geojson",
                 "overview": "full",
                 "steps": "true",
-                "banner_instructions": "true",
                 "voice_instructions": "true",
                 "voice_units": "metric"
             }
