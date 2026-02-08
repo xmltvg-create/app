@@ -2091,23 +2091,9 @@ async def get_directions(coordinates: str):
     coord_list = coordinates.split(";")
     MAX_WAYPOINTS = 25
     
-    # If within limit, make single request
-    if len(coord_list) <= MAX_WAYPOINTS:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
-                params={
-                    "access_token": MAPBOX_TOKEN,
-                    "geometries": "geojson",
-                    "overview": "full",
-                    "steps": "true",
-                    "voice_instructions": "true",
-                    "voice_units": "metric"
-                }
-            )
-    else:
+    # If more than 25 waypoints, batch the requests
+    if len(coord_list) > MAX_WAYPOINTS:
         # Batch requests - split into chunks with overlap for continuity
-        all_routes = []
         all_legs = []
         total_distance = 0
         total_duration = 0
@@ -2152,14 +2138,6 @@ async def get_directions(coordinates: str):
                     # Combine legs
                     all_legs.extend(route.get("legs", []))
         
-        # Return combined result
-        combined_route = {
-            "distance": total_distance,
-            "duration": total_duration,
-            "geometry": combined_geometry,
-            "legs": all_legs
-        }
-        
         # Extract all steps from combined legs
         all_steps = []
         for leg_idx, leg in enumerate(all_legs):
@@ -2191,7 +2169,7 @@ async def get_directions(coordinates: str):
             "legs": all_legs
         }
     
-    # Handle single request response (original flow for <= 25 waypoints)
+    # Single request for <= 25 waypoints
     async with httpx.AsyncClient() as client:
         response = await client.get(
             f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
