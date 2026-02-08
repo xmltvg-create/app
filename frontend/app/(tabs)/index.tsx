@@ -563,6 +563,7 @@ export default function RouteScreen() {
 
   // Clear all stops and start new route
   const handleNewRoute = () => {
+    console.log('handleNewRoute called, stops.length:', stops.length);
     if (stops.length === 0) {
       Alert.alert('No Stops', 'There are no stops to clear.');
       return;
@@ -580,8 +581,10 @@ export default function RouteScreen() {
           text: 'Clear All',
           style: 'destructive',
           onPress: async () => {
+            console.log('Clear All pressed, calling deleteAllStops');
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             const success = await deleteAllStops();
+            console.log('deleteAllStops result:', success);
             if (success) {
               setRouteGeometry(null);
               setRouteStats(null);
