@@ -562,7 +562,7 @@ export default function RouteScreen() {
   };
 
   // Clear all stops and start new route
-  const handleNewRoute = () => {
+  const handleNewRoute = async () => {
     console.log('handleNewRoute called, stops.length:', stops.length);
     if (stops.length === 0) {
       Alert.alert('No Stops', 'There are no stops to clear.');
@@ -581,15 +581,41 @@ export default function RouteScreen() {
           text: 'Clear All',
           style: 'destructive',
           onPress: async () => {
-            console.log('Clear All pressed, calling deleteAllStops');
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            const success = await deleteAllStops();
-            console.log('deleteAllStops result:', success);
-            if (success) {
-              setRouteGeometry(null);
-              setRouteStats(null);
-              Alert.alert('✅ Route Cleared', 'All stops have been deleted. Ready for a new route!');
-            } else {
+            console.log('Clear All pressed');
+            try {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+              
+              // Get auth token directly
+              const token = await AsyncStorage.getItem('session_token');
+              console.log('Token exists:', !!token);
+              
+              const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+              console.log('BACKEND_URL:', BACKEND);
+              
+              const response = await fetch(`${BACKEND}/api/stops`, {
+                method: 'DELETE',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+                },
+              });
+              
+              console.log('Delete response status:', response.status);
+              
+              if (response.ok) {
+                // Clear local state
+                setRouteGeometry(null);
+                setRouteStats(null);
+                // Refresh stops from server
+                await fetchStops();
+                Alert.alert('✅ Route Cleared', 'All stops have been deleted. Ready for a new route!');
+              } else {
+                const errorText = await response.text();
+                console.error('Delete error:', errorText);
+                Alert.alert('Error', `Failed to clear stops: ${response.status}`);
+              }
+            } catch (error) {
+              console.error('Delete all stops error:', error);
               Alert.alert('Error', 'Failed to clear stops. Please try again.');
             }
           },
