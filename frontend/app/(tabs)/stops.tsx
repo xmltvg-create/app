@@ -144,113 +144,90 @@ export default function StopsScreen() {
     ({ item, index }: { item: Stop; index: number }) => {
       
       return (
-        <View>
-          <Swipeable
-            ref={(ref) => {
-              if (ref) {
-                swipeableRefs.current.set(item.id, ref);
-              }
-            }}
-            renderLeftActions={(progress) => renderLeftActions(item, progress)}
-            renderRightActions={(progress) => renderRightActions(item, progress)}
-            leftThreshold={40}
-            rightThreshold={40}
-            friction={2}
+        <TouchableOpacity
+          style={[
+            styles.stopCard,
+            item.completed && styles.stopCardCompleted,
+          ]}
+          onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
+          activeOpacity={0.8}
+        >
+          {/* Stop Number */}
+          <View
+            style={[
+              styles.stopNumber,
+              { backgroundColor: item.completed ? '#10b981' : getPriorityColor(item.priority) },
+            ]}
           >
-            <TouchableOpacity
-              style={[
-                styles.stopCard,
-                isActive && styles.stopCardActive,
-                item.completed && styles.stopCardCompleted,
-              ]}
-              onLongPress={drag}
-              delayLongPress={150}
-              onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
-              activeOpacity={0.8}
-            >
-              {/* Drag Handle */}
-              <View style={styles.dragHandle}>
-                <Ionicons name="menu" size={20} color="#64748b" />
-              </View>
-              
-              {/* Stop Number */}
-              <View
-                style={[
-                  styles.stopNumber,
-                  { backgroundColor: item.completed ? '#10b981' : getPriorityColor(item.priority) },
-                ]}
-              >
-                {item.completed ? (
-                  <Ionicons name="checkmark" size={18} color="#fff" />
-                ) : (
-                  <Text style={styles.stopNumberText}>{(index ?? 0) + 1}</Text>
-                )}
-              </View>
+            {item.completed ? (
+              <Ionicons name="checkmark" size={18} color="#fff" />
+            ) : (
+              <Text style={styles.stopNumberText}>{(index ?? 0) + 1}</Text>
+            )}
+          </View>
 
-              {/* Stop Info */}
-              <View style={styles.stopInfo}>
-                <View style={styles.stopNameRow}>
-                  <Text style={[styles.stopName, item.completed && styles.textCompleted]} numberOfLines={1}>
-                    {item.name || 'Unnamed Stop'}
+          {/* Stop Info */}
+          <View style={styles.stopInfo}>
+            <View style={styles.stopNameRow}>
+              <Text style={[styles.stopName, item.completed && styles.textCompleted]} numberOfLines={1}>
+                {item.name || 'Unnamed Stop'}
+              </Text>
+              {item.priority === 'high' && !item.completed && (
+                <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(item.priority) }]}>
+                  <Ionicons name="flag" size={10} color={getPriorityColor(item.priority)} />
+                  <Text style={[styles.priorityTagText, { color: getPriorityColor(item.priority) }]}>
+                    HIGH
                   </Text>
-                  {item.priority === 'high' && !item.completed && (
-                    <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(item.priority) }]}>
-                      <Ionicons name="flag" size={10} color={getPriorityColor(item.priority)} />
-                      <Text style={[styles.priorityTagText, { color: getPriorityColor(item.priority) }]}>
-                        HIGH
-                      </Text>
-                    </View>
-                  )}
                 </View>
-                
-                <Text style={[styles.stopAddress, item.completed && styles.textCompleted]} numberOfLines={1}>
-                  {item.address}
-                </Text>
-                
-                {/* Meta Info Row */}
-                <View style={styles.metaRow}>
-                  {/* Time Window */}
-                  {item.time_window?.start && (
-                    <View style={styles.metaItem}>
-                      <Ionicons name="time-outline" size={12} color="#64748b" />
-                      <Text style={styles.metaText}>
-                        {item.time_window.start}{item.time_window.end ? `-${item.time_window.end}` : ''}
-                      </Text>
-                    </View>
-                  )}
-                  
-                  {/* Weight */}
-                  {item.weight && (
-                    <View style={styles.metaItem}>
-                      <Ionicons name="scale-outline" size={12} color="#64748b" />
-                      <Text style={styles.metaText}>{item.weight}kg</Text>
-                    </View>
-                  )}
-                  
-                  {/* Quantity */}
-                  {item.quantity && (
-                    <View style={styles.metaItem}>
-                      <Ionicons name="cube-outline" size={12} color="#64748b" />
-                      <Text style={styles.metaText}>×{item.quantity}</Text>
-                    </View>
-                  )}
-                  
-                  {/* Notes indicator */}
-                  {item.notes && (
-                    <View style={styles.metaItem}>
-                      <Ionicons name="document-text-outline" size={12} color="#64748b" />
-                    </View>
-                  )}
+              )}
+            </View>
+            
+            <Text style={[styles.stopAddress, item.completed && styles.textCompleted]} numberOfLines={1}>
+              {item.address}
+            </Text>
+            
+            {/* Meta Info Row */}
+            <View style={styles.metaRow}>
+              {/* Time Window */}
+              {item.time_window?.start && (
+                <View style={styles.metaItem}>
+                  <Ionicons name="time-outline" size={12} color="#64748b" />
+                  <Text style={styles.metaText}>
+                    {item.time_window.start}{item.time_window.end ? `-${item.time_window.end}` : ''}
+                  </Text>
                 </View>
-              </View>
+              )}
+              
+              {/* Weight */}
+              {item.weight && (
+                <View style={styles.metaItem}>
+                  <Ionicons name="scale-outline" size={12} color="#64748b" />
+                  <Text style={styles.metaText}>{item.weight}kg</Text>
+                </View>
+              )}
+              
+              {/* Quantity */}
+              {item.quantity && (
+                <View style={styles.metaItem}>
+                  <Ionicons name="cube-outline" size={12} color="#64748b" />
+                  <Text style={styles.metaText}>×{item.quantity}</Text>
+                </View>
+              )}
+              
+              {/* Notes indicator */}
+              {item.notes && (
+                <View style={styles.metaItem}>
+                  <Ionicons name="document-text-outline" size={12} color="#64748b" />
+                </View>
+              )}
+            </View>
+          </View>
 
-              {/* Chevron */}
-              <View style={styles.chevron}>
-                <Ionicons name="chevron-forward" size={20} color="#475569" />
-              </View>
-            </TouchableOpacity>
-          </Swipeable>
-        </View>
+          {/* Chevron */}
+          <View style={styles.chevron}>
+            <Ionicons name="chevron-forward" size={20} color="#475569" />
+          </View>
+        </TouchableOpacity>
       );
     },
     [router]
