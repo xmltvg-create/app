@@ -20,7 +20,6 @@ export default function StopsScreen() {
   const router = useRouter();
   const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop } = useStopsStore();
   const [refreshing, setRefreshing] = React.useState(false);
-  const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
 
   useEffect(() => {
     if (user) {
@@ -50,20 +49,11 @@ export default function StopsScreen() {
   };
 
   const handleComplete = async (stop: Stop) => {
-    const ref = swipeableRefs.current.get(stop.id);
-    ref?.close();
-    
     if (stop.completed) {
       await uncompleteStop(stop.id);
     } else {
       await completeStop(stop.id);
     }
-  };
-
-  const handleSwipeDelete = (stop: Stop) => {
-    const ref = swipeableRefs.current.get(stop.id);
-    ref?.close();
-    handleDelete(stop);
   };
 
   const handleDragEnd = useCallback(
