@@ -13,6 +13,7 @@ export interface MapViewRef {
   updateLocation: (location: { latitude: number; longitude: number; heading?: number }) => void;
   updateLiveRoute: (geometry: any) => void;
   updateTraveledPath: (path: Array<{ lng: number; lat: number }>) => void;
+  recenterCamera: (location: { latitude: number; longitude: number; heading?: number; zoom?: number }) => void;
 }
 
 export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
