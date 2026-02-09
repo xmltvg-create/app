@@ -136,8 +136,6 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         bounces={false}
         // Android-specific touch handling
         androidLayerType="hardware"
-        setBuiltInZoomControls={false}
-        setDisplayZoomControls={false}
         // Required for JavaScript
         javaScriptEnabled={true}
         domStorageEnabled={true}
@@ -163,11 +161,6 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         mixedContentMode="always"
         allowFileAccess={true}
         cacheEnabled={true}
-        cacheMode="LOAD_CACHE_ELSE_NETWORK"
-        // Disable scaling that interferes with touch
-        scalesPageToFit={false}
-        // Data detector can interfere with touch
-        dataDetectorTypes="none"
         // Allow touch pass-through to content
         allowsInlineMediaPlayback={true}
       />
