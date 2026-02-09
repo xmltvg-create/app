@@ -317,7 +317,7 @@ export default function StopsScreen() {
           </TouchableOpacity>
         </>
       )}
-    </GestureHandlerRootView>
+    </View>
   );
 }
 
