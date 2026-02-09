@@ -2335,51 +2335,119 @@ export default function RouteScreen() {
     }
     
     // SmoothPanTo class for smooth camera panning
+    // Inspired by Mapbox Android SDK camera handling patterns
     class SmoothPanTo {
       constructor(map, options = {}) {
         this.map = map;
         this.lngInterpolator = new Interpolator({ 
-          duration: options.duration || 400, 
+          duration: options.duration || 500, 
           easing: Interpolator.smootherStep 
         });
         this.latInterpolator = new Interpolator({ 
-          duration: options.duration || 400, 
+          duration: options.duration || 500, 
           easing: Interpolator.smootherStep 
         });
         this.bearingInterpolator = new AngleInterpolator({ 
-          duration: options.bearingDuration || 500, 
+          duration: options.bearingDuration || 600, 
           easing: Interpolator.easeOutQuart 
         });
         this.pitchInterpolator = new Interpolator({ 
-          duration: options.pitchDuration || 300, 
+          duration: options.pitchDuration || 400, 
           easing: Interpolator.easeOutCubic 
+        });
+        this.zoomInterpolator = new Interpolator({
+          duration: options.zoomDuration || 500,
+          easing: Interpolator.easeOutCubic
         });
         
         this.currentLng = 0;
         this.currentLat = 0;
         this.currentBearing = 0;
         this.currentPitch = 65;
+        this.currentZoom = 16;
         this.isActive = false;
+        this.isAnimating = false;
+        this.isUserInteracting = false;
         this.animFrameId = null;
+        this.userInteractionTimeout = null;
+        
+        // Track user interactions to pause camera updates
+        if (map) {
+          map.on('dragstart', () => {
+            this.isUserInteracting = true;
+            this.isAnimating = true;
+            clearTimeout(this.userInteractionTimeout);
+          });
+          map.on('dragend', () => {
+            // Resume camera tracking after user stops interacting
+            this.userInteractionTimeout = setTimeout(() => {
+              this.isUserInteracting = false;
+              this.isAnimating = false;
+            }, 1500); // Wait 1.5s before resuming tracking
+          });
+          map.on('zoomstart', () => {
+            this.isUserInteracting = true;
+            this.isAnimating = true;
+            clearTimeout(this.userInteractionTimeout);
+          });
+          map.on('zoomend', () => {
+            this.userInteractionTimeout = setTimeout(() => {
+              this.isUserInteracting = false;
+              this.isAnimating = false;
+              // Save user's zoom preference
+              this.currentZoom = map.getZoom();
+            }, 1500);
+          });
+          map.on('rotatestart', () => {
+            this.isUserInteracting = true;
+            this.isAnimating = true;
+            clearTimeout(this.userInteractionTimeout);
+          });
+          map.on('rotateend', () => {
+            this.userInteractionTimeout = setTimeout(() => {
+              this.isUserInteracting = false;
+              this.isAnimating = false;
+            }, 1500);
+          });
+          map.on('pitchstart', () => {
+            this.isUserInteracting = true;
+            this.isAnimating = true;
+          });
+          map.on('pitchend', () => {
+            this.userInteractionTimeout = setTimeout(() => {
+              this.isUserInteracting = false;
+              this.isAnimating = false;
+              this.currentPitch = map.getPitch();
+            }, 1500);
+          });
+        }
       }
       
-      init(lng, lat, bearing, pitch) {
+      init(lng, lat, bearing, pitch, zoom) {
         this.currentLng = lng;
         this.currentLat = lat;
         this.currentBearing = bearing;
         this.currentPitch = pitch || 65;
+        this.currentZoom = zoom || 16;
         
         this.lngInterpolator.endValue = lng;
         this.latInterpolator.endValue = lat;
         this.bearingInterpolator.endValue = bearing;
         this.pitchInterpolator.endValue = this.currentPitch;
+        this.zoomInterpolator.endValue = this.currentZoom;
       }
       
-      panTo(lng, lat, bearing, pitch) {
+      panTo(lng, lat, bearing, pitch, zoom) {
+        // Don't update camera if user is interacting or animation is in progress
+        if (this.isUserInteracting || this.isAnimating) {
+          return;
+        }
+        
         this.lngInterpolator.update(lng);
         this.latInterpolator.update(lat);
         if (bearing !== undefined) this.bearingInterpolator.update(bearing);
         if (pitch !== undefined) this.pitchInterpolator.update(pitch);
+        if (zoom !== undefined) this.zoomInterpolator.update(zoom);
         
         if (!this.isActive) {
           this.isActive = true;
@@ -2387,8 +2455,38 @@ export default function RouteScreen() {
         }
       }
       
+      // Force camera update (e.g., when user taps "recenter" button)
+      forcePanTo(lng, lat, bearing, pitch, zoom) {
+        this.isUserInteracting = false;
+        this.isAnimating = false;
+        clearTimeout(this.userInteractionTimeout);
+        
+        // Use easeTo for smooth forced centering
+        if (this.map) {
+          this.map.easeTo({
+            center: [lng, lat],
+            bearing: bearing !== undefined ? bearing : this.currentBearing,
+            pitch: pitch !== undefined ? pitch : this.currentPitch,
+            zoom: zoom !== undefined ? zoom : this.currentZoom,
+            duration: 500
+          });
+        }
+        
+        this.currentLng = lng;
+        this.currentLat = lat;
+        if (bearing !== undefined) this.currentBearing = bearing;
+        if (pitch !== undefined) this.currentPitch = pitch;
+        if (zoom !== undefined) this.currentZoom = zoom;
+      }
+      
       animate() {
         if (!this.isActive) return;
+        
+        // Skip animation frame if user is interacting
+        if (this.isUserInteracting) {
+          this.animFrameId = requestAnimationFrame(() => this.animate());
+          return;
+        }
         
         this.currentLng = this.lngInterpolator.getValue();
         this.currentLat = this.latInterpolator.getValue();
@@ -2402,6 +2500,10 @@ export default function RouteScreen() {
             bearing: this.currentBearing,
             pitch: this.currentPitch
           });
+          
+          // Update focal point for gestures to center on user location
+          const userPixel = this.map.project([this.currentLng, this.currentLat]);
+          // Focal point is set implicitly by keeping user centered
         }
         
         this.animFrameId = requestAnimationFrame(() => this.animate());
@@ -2413,10 +2515,15 @@ export default function RouteScreen() {
           cancelAnimationFrame(this.animFrameId);
           this.animFrameId = null;
         }
+        clearTimeout(this.userInteractionTimeout);
       }
       
       getPosition() {
         return { lng: this.currentLng, lat: this.currentLat };
+      }
+      
+      isTracking() {
+        return !this.isUserInteracting && !this.isAnimating;
       }
     }
     
