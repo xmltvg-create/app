@@ -86,50 +86,6 @@ export default function StopsScreen() {
     }
   };
 
-  const renderLeftActions = (stop: Stop, progress: Animated.AnimatedInterpolation<number>) => {
-    const trans = progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [-100, 0],
-    });
-    
-    return (
-      <Animated.View style={[styles.swipeAction, styles.swipeComplete, { transform: [{ translateX: trans }] }]}>
-        <TouchableOpacity 
-          style={styles.swipeButton}
-          onPress={() => handleComplete(stop)}
-        >
-          <Ionicons 
-            name={stop.completed ? "refresh" : "checkmark-circle"} 
-            size={28} 
-            color="#fff" 
-          />
-          <Text style={styles.swipeText}>
-            {stop.completed ? 'Undo' : 'Done'}
-          </Text>
-        </TouchableOpacity>
-      </Animated.View>
-    );
-  };
-
-  const renderRightActions = (stop: Stop, progress: Animated.AnimatedInterpolation<number>) => {
-    const trans = progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [100, 0],
-    });
-    
-    return (
-      <Animated.View style={[styles.swipeAction, styles.swipeDelete, { transform: [{ translateX: trans }] }]}>
-        <TouchableOpacity 
-          style={styles.swipeButton}
-          onPress={() => handleSwipeDelete(stop)}
-        >
-          <Ionicons name="trash" size={28} color="#fff" />
-          <Text style={styles.swipeText}>Delete</Text>
-        </TouchableOpacity>
-      </Animated.View>
-    );
-  };
-
   const renderItem = useCallback(
     ({ item, index }: { item: Stop; index: number }) => {
       
