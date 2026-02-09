@@ -2874,12 +2874,11 @@ export default function RouteScreen() {
                 }
               }}
             />
-            {/* Native Drawing Overlay - DISABLED due to crash
+            {/* Native Drawing Overlay for lasso selection */}
             <DrawingOverlay 
               isActive={isActivelyDrawing}
               onDrawComplete={handleNativeDrawComplete}
             />
-            */}
           </>
         ) : (
           <View style={styles.mapPlaceholder}>
