@@ -1333,54 +1333,6 @@ export default function RouteScreen() {
     }
   };
 
-  // Render draggable stop item
-  const renderDraggableStop = ({ item, drag, isActive, getIndex }: RenderItemParams<Stop>) => {
-    const index = getIndex() || 0;
-    return (
-      <ScaleDecorator>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onLongPress={drag}
-          disabled={isActive}
-          style={[
-            styles.stopItem,
-            item.completed && styles.stopItemCompleted,
-            isActive && styles.stopItemDragging,
-          ]}
-        >
-          <View style={styles.dragHandle}>
-            <Ionicons name="menu" size={18} color="#64748b" />
-          </View>
-          
-          <View style={[
-            styles.stopIndex,
-            item.completed && styles.stopIndexCompleted,
-          ]}>
-            {item.completed ? (
-              <Ionicons name="checkmark" size={14} color="#fff" />
-            ) : (
-              <Text style={styles.stopIndexText}>{index + 1}</Text>
-            )}
-          </View>
-          
-          <View style={styles.stopInfo}>
-            <Text 
-              style={[styles.stopName, item.completed && styles.stopNameCompleted]} 
-              numberOfLines={2}
-            >
-              {item.address}
-            </Text>
-            {item.suburb && (
-              <Text style={styles.stopSuburb} numberOfLines={1}>
-                {item.suburb}
-              </Text>
-            )}
-          </View>
-        </TouchableOpacity>
-      </ScaleDecorator>
-    );
-  };
-
   const formatDistance = (meters: number) => {
     if (meters >= 1000) {
       return `${(meters / 1000).toFixed(1)} km`;
