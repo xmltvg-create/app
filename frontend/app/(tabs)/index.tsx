@@ -3264,115 +3264,84 @@ export default function RouteScreen() {
                 </TouchableOpacity>
               )}
 
-              {/* Refine Mode Controls */}
+              {/* Refine Mode Controls - Bottom Bar Style */}
               {isRefineMode && (
-                <View style={styles.refineModeContainer}>
-                  <View style={styles.refineModeHeader}>
-                    <View style={styles.refineModeTitle}>
-                      <Ionicons name="pencil" size={18} color="#8b5cf6" />
-                      <Text style={styles.refineModeHeaderText}>Draw Sections</Text>
-                    </View>
-                    <TouchableOpacity onPress={exitRefineMode}>
-                      <Ionicons name="close" size={22} color="#64748b" />
-                    </TouchableOpacity>
-                  </View>
-                  
-                  <Text style={styles.refineModeHint}>
-                    Tap "Start Drawing" then draw around stops to group them.
-                  </Text>
-
-                  {/* Start/Stop Drawing Button */}
-                  <TouchableOpacity
-                    style={[
-                      styles.startDrawingBtn,
-                      isActivelyDrawing && styles.startDrawingBtnActive
-                    ]}
-                    onPress={isActivelyDrawing ? stopFreehandDrawing : startFreehandDrawing}
-                  >
-                    <Ionicons 
-                      name={isActivelyDrawing ? "stop-circle" : "brush"} 
-                      size={20} 
-                      color={isActivelyDrawing ? "#ef4444" : "#8b5cf6"} 
-                    />
-                    <Text style={[
-                      styles.startDrawingBtnText,
-                      isActivelyDrawing && styles.startDrawingBtnTextActive
-                    ]}>
-                      {isActivelyDrawing ? "Stop Drawing" : "Start Drawing"}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {isActivelyDrawing && (
-                    <View style={styles.drawingActiveIndicator}>
+                <View style={styles.refineModeBottomBar}>
+                  {/* Drawing Status */}
+                  {isActivelyDrawing ? (
+                    <View style={styles.drawingStatusBar}>
                       <View style={styles.drawingPulse} />
-                      <Text style={styles.drawingActiveText}>Drawing mode active - draw on map</Text>
+                      <Text style={styles.drawingStatusText}>Draw around stops to group them</Text>
+                      <TouchableOpacity 
+                        style={styles.cancelDrawingBtn}
+                        onPress={stopFreehandDrawing}
+                      >
+                        <Ionicons name="close-circle" size={24} color="#ef4444" />
+                      </TouchableOpacity>
                     </View>
-                  )}
-
-                  {/* Section List */}
-                  {drawnSections.length > 0 && (
-                    <View style={styles.sectionList}>
-                      {drawnSections.map((section) => (
-                        <View key={section.id} style={styles.sectionItem}>
-                          <View style={[styles.sectionBadge, { backgroundColor: section.color }]}>
-                            <Text style={styles.sectionBadgeText}>{section.id}</Text>
-                          </View>
-                          <Text style={styles.sectionItemText}>
-                            {section.stopIds.length} stop{section.stopIds.length > 1 ? 's' : ''}
-                          </Text>
+                  ) : (
+                    <>
+                      {/* Section Summary */}
+                      {drawnSections.length > 0 && (
+                        <View style={styles.sectionSummary}>
+                          {drawnSections.map((section) => (
+                            <View key={section.id} style={[styles.sectionPill, { backgroundColor: section.color + '40' }]}>
+                              <View style={[styles.sectionPillDot, { backgroundColor: section.color }]} />
+                              <Text style={[styles.sectionPillText, { color: section.color }]}>
+                                Group {section.id}: {section.stopIds.length} stops
+                              </Text>
+                            </View>
+                          ))}
                         </View>
-                      ))}
-                    </View>
-                  )}
-
-                  {drawnSections.length === 0 && !isActivelyDrawing && (
-                    <View style={styles.refineModeEmpty}>
-                      <Ionicons name="gesture" size={32} color="#d1d5db" />
-                      <Text style={styles.refineModeEmptyText}>Tap "Start Drawing" to begin</Text>
-                    </View>
-                  )}
-
-                  {/* Action Buttons */}
-                  <View style={styles.refineModeActions}>
-                    {drawnSections.length > 0 && (
-                      <>
+                      )}
+                      
+                      {/* Action Buttons Row */}
+                      <View style={styles.refineActionRow}>
+                        {/* Undo Button */}
                         <TouchableOpacity 
-                          style={styles.refineModeActionBtn}
+                          style={[styles.refineActionBtn, drawnSections.length === 0 && styles.refineActionBtnDisabled]}
                           onPress={undoLastSection}
+                          disabled={drawnSections.length === 0}
                         >
-                          <Ionicons name="arrow-undo" size={16} color="#64748b" />
-                          <Text style={styles.refineModeActionBtnText}>Undo</Text>
+                          <Ionicons name="arrow-undo" size={20} color={drawnSections.length > 0 ? "#64748b" : "#d1d5db"} />
+                          <Text style={[styles.refineActionBtnText, drawnSections.length === 0 && styles.refineActionBtnTextDisabled]}>Undo</Text>
                         </TouchableOpacity>
                         
+                        {/* Draw Next Group Button */}
                         <TouchableOpacity 
-                          style={styles.refineModeActionBtn}
-                          onPress={clearAllSections}
+                          style={styles.drawNextGroupBtn}
+                          onPress={startFreehandDrawing}
                         >
-                          <Ionicons name="trash-outline" size={16} color="#ef4444" />
-                          <Text style={[styles.refineModeActionBtnText, { color: '#ef4444' }]}>Clear</Text>
+                          <Ionicons name="brush" size={20} color="#8b5cf6" />
+                          <Text style={styles.drawNextGroupBtnText}>Draw next group</Text>
                         </TouchableOpacity>
-                      </>
-                    )}
-                  </View>
-
-                  {/* Apply Button */}
-                  {drawnSections.length > 0 && (
-                    <TouchableOpacity
-                      style={styles.refineModeApplyBtn}
-                      onPress={applySections}
-                      disabled={optimizing}
-                    >
-                      {optimizing ? (
-                        <ActivityIndicator size="small" color="white" />
-                      ) : (
-                        <>
-                          <Ionicons name="checkmark-circle" size={20} color="white" />
-                          <Text style={styles.refineModeApplyBtnText}>
-                            Apply {drawnSections.length} Section{drawnSections.length > 1 ? 's' : ''}
-                          </Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
+                        
+                        {/* Reoptimize Route Button */}
+                        <TouchableOpacity 
+                          style={[styles.reoptimizeBtn, drawnSections.length === 0 && styles.reoptimizeBtnDisabled]}
+                          onPress={applySections}
+                          disabled={drawnSections.length === 0 || optimizing}
+                        >
+                          {optimizing ? (
+                            <ActivityIndicator size="small" color="white" />
+                          ) : (
+                            <>
+                              <Ionicons name="refresh" size={18} color="white" />
+                              <Text style={styles.reoptimizeBtnText}>Reoptimize route</Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                      
+                      {/* Exit Button */}
+                      <TouchableOpacity 
+                        style={styles.exitRefineBtn}
+                        onPress={exitRefineMode}
+                      >
+                        <Ionicons name="close" size={18} color="#64748b" />
+                        <Text style={styles.exitRefineBtnText}>Exit drawing mode</Text>
+                      </TouchableOpacity>
+                    </>
                   )}
                 </View>
               )}
