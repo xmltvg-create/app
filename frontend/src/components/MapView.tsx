@@ -60,6 +60,21 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         `;
         injectJS(script);
       },
+      recenterCamera: (location) => {
+        const script = `
+          if (window.smoothPanTo && window.smoothPanTo.forcePanTo) {
+            window.smoothPanTo.forcePanTo(${location.longitude}, ${location.latitude}, ${location.heading || 0}, undefined, ${location.zoom || 16});
+          } else if (window.map) {
+            window.map.easeTo({
+              center: [${location.longitude}, ${location.latitude}],
+              bearing: ${location.heading || 0},
+              zoom: ${location.zoom || 16},
+              duration: 500
+            });
+          }
+        `;
+        injectJS(script);
+      },
     }));
 
     // Listen for map ready message from iframe (web only)
