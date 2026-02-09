@@ -234,7 +234,7 @@ export default function StopsScreen() {
   const completedCount = stops.filter(s => s.completed).length;
 
   return (
-    <GestureHandlerRootView style={styles.container}>
+    <View style={styles.container}>
       {stops.length === 0 ? (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIcon}>
