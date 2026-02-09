@@ -7,13 +7,11 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
-  Animated,
   FlatList,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Swipeable, GestureHandlerRootView } from 'react-native-gesture-handler';
-// DraggableFlatList disabled due to React 19 compatibility - using FlatList instead
+// Swipeable disabled due to potential React 19 compatibility issues
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 
