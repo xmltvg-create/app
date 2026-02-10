@@ -2904,11 +2904,7 @@ export default function RouteScreen() {
                 }
               }}
             />
-            {/* Native Drawing Overlay for lasso selection */}
-            <DrawingOverlay 
-              isActive={isActivelyDrawing}
-              onDrawComplete={handleNativeDrawComplete}
-            />
+            {/* Native Drawing Overlay for lasso selection - disabled during refine mode since WebView canvas handles drawing with correct coordinates */}
           </>
         ) : (
           <View style={styles.mapPlaceholder}>
