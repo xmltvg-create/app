@@ -4693,7 +4693,7 @@ const styles = StyleSheet.create({
   drawingStatusBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fef3c7',
+    backgroundColor: 'rgba(254, 243, 199, 0.15)',
     padding: 12,
     borderRadius: 12,
   },
@@ -4701,7 +4701,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: '600',
-    color: '#92400e',
+    color: '#fbbf24',
     marginLeft: 10,
   },
   cancelDrawingBtn: {
