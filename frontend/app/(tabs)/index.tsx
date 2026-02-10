@@ -4934,22 +4934,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#fff',
   },
-  refineRouteBtn: {
+  floatingRefineEntryBtn: {
+    position: 'absolute',
+    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    backgroundColor: '#7c3aed',
     paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-
-    borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    paddingHorizontal: 18,
+    borderRadius: 24,
+    zIndex: 15,
+    elevation: 8,
+    shadowColor: '#7c3aed',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
   },
-  refineRouteBtnText: {
-    color: '#8b5cf6',
+  floatingRefineEntryBtnText: {
+    color: '#fff',
     fontSize: 14,
-    fontWeight: '600',
-    flex: 1,
+    fontWeight: '700',
     marginLeft: 8,
   },
 });
