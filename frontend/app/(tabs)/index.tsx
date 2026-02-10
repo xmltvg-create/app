@@ -1875,11 +1875,11 @@ export default function RouteScreen() {
       return false;
     }
     
-    // Global touch handler to block ALL touch events during drawing
+    // Global touch handler to block default browser actions during drawing
+    // Note: Only preventDefault, NOT stopPropagation - canvas needs to receive the events
     function globalTouchHandler(e) {
-      if (isDrawingMode) {
+      if (isDrawingMode && e.target !== canvas) {
         e.preventDefault();
-        e.stopPropagation();
         return false;
       }
     }
