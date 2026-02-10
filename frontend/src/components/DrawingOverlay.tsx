@@ -158,6 +158,9 @@ const styles = StyleSheet.create({
     zIndex: 9999,
     backgroundColor: 'transparent',
   },
+  overlayPassthrough: {
+    zIndex: 0,
+  },
   svg: {
     position: 'absolute',
     top: 0,
