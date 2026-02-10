@@ -664,14 +664,9 @@ export default function RouteScreen() {
     setIsDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
-    // Expand sidebar back
+    // Ensure sidebar is expanded when it reappears
     setSidebarExpanded(true);
-    Animated.spring(sidebarAnim, {
-      toValue: 1,
-      friction: 8,
-      tension: 65,
-      useNativeDriver: false,
-    }).start();
+    sidebarAnim.setValue(1);
   };
   
   // Start freehand drawing
