@@ -654,14 +654,6 @@ export default function RouteScreen() {
     setIsActivelyDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
-    // Collapse sidebar for better map view
-    setSidebarExpanded(false);
-    Animated.spring(sidebarAnim, {
-      toValue: 0,
-      friction: 8,
-      tension: 65,
-      useNativeDriver: false,
-    }).start();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
   
