@@ -2821,36 +2821,26 @@ export default function RouteScreen() {
   const handleNativeDrawComplete = useCallback((screenPoints: { x: number; y: number }[]) => {
     if (!mapRef.current || screenPoints.length < 10) return;
     
-    // Convert native screen coords to map lng/lat
-    // The WebView needs to know its own dimensions to properly scale
-    // React Native dp coords may not match WebView CSS pixels on Android
+    // Use fraction-based mapping to avoid dp/CSS pixel mismatch
+    // Convert native overlay coordinates to fractions (0-1), then map to WebView space
+    const layout = mapContainerLayoutRef.current;
+    if (layout.width === 0 || layout.height === 0) return;
+    
+    const fractions = screenPoints.map(p => ({
+      fx: p.x / layout.width,
+      fy: p.y / layout.height
+    }));
+    
     const script = `
       (function() {
         try {
-          var points = ${JSON.stringify(screenPoints)};
-          var mapCanvas = map.getCanvas();
-          var canvasRect = mapCanvas.getBoundingClientRect();
+          var fractions = ${JSON.stringify(fractions)};
+          var webW = window.innerWidth;
+          var webH = window.innerHeight;
           
-          // Get WebView's inner dimensions (CSS pixels)
-          var webViewWidth = window.innerWidth;
-          var webViewHeight = window.innerHeight;
-          
-          // The native overlay dimensions in RN dp - find the max x,y from points
-          // to estimate the native view size
-          var maxX = 0, maxY = 0;
-          points.forEach(function(p) { 
-            if (p.x > maxX) maxX = p.x; 
-            if (p.y > maxY) maxY = p.y; 
-          });
-          
-          // Calculate scale factors between RN dp space and WebView CSS pixel space
-          // On Android, RN dp and WebView CSS px can differ
-          var scaleX = canvasRect.width / ${Dimensions.get('window').width};
-          var scaleY = canvasRect.height / ${Dimensions.get('window').height};
-          
-          var polygon = points.map(function(p) {
-            var mapX = (p.x * scaleX) - canvasRect.left;
-            var mapY = (p.y * scaleY) - canvasRect.top;
+          var polygon = fractions.map(function(f) {
+            var mapX = f.fx * webW;
+            var mapY = f.fy * webH;
             var lngLat = map.unproject([mapX, mapY]);
             return { lng: lngLat.lng, lat: lngLat.lat };
           });
