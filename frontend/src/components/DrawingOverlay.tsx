@@ -93,17 +93,20 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
     }),
   [onDrawComplete]);
 
-  if (!isActive) {
+  // Use active drawing path or the completed polygon
+  const displayPath = currentPath.length > 0 ? currentPath : completedPath;
+  const hasContent = displayPath.length > 0;
+
+  // Always render but only intercept touches when active
+  if (!isActive && !hasContent) {
     return null;
   }
 
-  // Use active drawing path or the completed polygon
-  const displayPath = currentPath.length > 0 ? currentPath : completedPath;
-
   return (
     <View
-      style={[styles.overlay, style]}
-      {...panResponder.panHandlers}
+      style={[styles.overlay, style, !isActive && styles.overlayPassthrough]}
+      {...(isActive ? panResponder.panHandlers : {})}
+      pointerEvents={isActive ? 'auto' : 'none'}
       data-testid="drawing-overlay"
     >
       <Svg style={styles.svg}>
