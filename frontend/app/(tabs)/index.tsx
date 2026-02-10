@@ -651,9 +651,17 @@ export default function RouteScreen() {
       return;
     }
     setIsRefineMode(true);
-    setIsActivelyDrawing(false); // Not drawing yet until user taps button
+    setIsActivelyDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
+    // Collapse sidebar for better map view
+    setSidebarExpanded(false);
+    Animated.spring(sidebarAnim, {
+      toValue: 0,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: false,
+    }).start();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
   
@@ -664,6 +672,14 @@ export default function RouteScreen() {
     setIsDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
+    // Expand sidebar back
+    setSidebarExpanded(true);
+    Animated.spring(sidebarAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 65,
+      useNativeDriver: false,
+    }).start();
   };
   
   // Start freehand drawing
