@@ -4743,7 +4743,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
   refineActionBtnDisabled: {
     opacity: 0.5,
@@ -4751,11 +4751,11 @@ const styles = StyleSheet.create({
   refineActionBtnText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#64748b',
+    color: '#e2e8f0',
     marginLeft: 6,
   },
   refineActionBtnTextDisabled: {
-    color: '#d1d5db',
+    color: '#94a3b8',
   },
   drawNextGroupBtn: {
     flexDirection: 'row',
@@ -4763,14 +4763,14 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#f5f3ff',
+    backgroundColor: 'rgba(139, 92, 246, 0.3)',
     borderWidth: 1,
     borderColor: '#8b5cf6',
   },
   drawNextGroupBtnText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#8b5cf6',
+    color: '#c4b5fd',
     marginLeft: 8,
   },
   reoptimizeBtn: {
@@ -4796,13 +4796,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
     marginTop: 4,
   },
   exitRefineBtnText: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#64748b',
+    color: 'rgba(255, 255, 255, 0.6)',
     marginLeft: 6,
   },
   refineModeHeader: {
