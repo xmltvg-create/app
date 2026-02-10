@@ -3441,6 +3441,90 @@ export default function RouteScreen() {
         </Animated.View>
       )}
 
+      {/* Floating Refine Mode Controls - Positioned over the map */}
+      {isRefineMode && viewMode === 'planning' && (
+        <View style={[styles.floatingRefinePanel, { bottom: insets.bottom + 16 }]} data-testid="refine-mode-controls">
+          {isActivelyDrawing ? (
+            <View style={styles.drawingStatusBar} data-testid="drawing-status-bar">
+              <View style={styles.drawingPulse} />
+              <Text style={styles.drawingStatusText}>Draw around stops to group them</Text>
+              <TouchableOpacity 
+                style={styles.cancelDrawingBtn}
+                onPress={stopFreehandDrawing}
+                data-testid="cancel-drawing-btn"
+              >
+                <Ionicons name="close-circle" size={24} color="#ef4444" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              {/* Section Summary */}
+              {drawnSections.length > 0 && (
+                <View style={styles.sectionSummary} data-testid="section-summary">
+                  {drawnSections.map((section) => (
+                    <View key={section.id} style={[styles.sectionPill, { backgroundColor: section.color + '40' }]}>
+                      <View style={[styles.sectionPillDot, { backgroundColor: section.color }]} />
+                      <Text style={[styles.sectionPillText, { color: section.color }]}>
+                        Group {section.id}: {section.stopIds.length} stops
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              
+              {/* Action Buttons Row */}
+              <View style={styles.refineActionRow}>
+                <TouchableOpacity 
+                  style={[styles.refineActionBtn, drawnSections.length === 0 && styles.refineActionBtnDisabled]}
+                  onPress={undoLastSection}
+                  disabled={drawnSections.length === 0}
+                  data-testid="undo-section-btn"
+                >
+                  <Ionicons name="arrow-undo" size={20} color={drawnSections.length > 0 ? "#fff" : "#94a3b8"} />
+                  <Text style={[styles.refineActionBtnText, drawnSections.length === 0 && styles.refineActionBtnTextDisabled]}>Undo</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.drawNextGroupBtn}
+                  onPress={startFreehandDrawing}
+                  data-testid="draw-next-group-btn"
+                >
+                  <Ionicons name="brush" size={20} color="#fff" />
+                  <Text style={styles.drawNextGroupBtnText}>Draw group</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={[styles.reoptimizeBtn, drawnSections.length === 0 && styles.reoptimizeBtnDisabled]}
+                  onPress={applySections}
+                  disabled={drawnSections.length === 0 || optimizing}
+                  data-testid="reoptimize-route-btn"
+                >
+                  {optimizing ? (
+                    <ActivityIndicator size="small" color="white" />
+                  ) : (
+                    <>
+                      <Ionicons name="refresh" size={18} color="white" />
+                      <Text style={styles.reoptimizeBtnText}>Reoptimize</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+              
+              {/* Exit Button */}
+              <TouchableOpacity 
+                style={styles.exitRefineBtn}
+                onPress={exitRefineMode}
+                data-testid="exit-refine-mode-btn"
+              >
+                <Ionicons name="close" size={16} color="rgba(255,255,255,0.7)" />
+                <Text style={styles.exitRefineBtnText}>Exit drawing mode</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      )}
+
+
       {/* Algorithm Picker Modal */}
       <Modal
         visible={showAlgorithmPicker}
