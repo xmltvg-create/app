@@ -2867,7 +2867,9 @@ export default function RouteScreen() {
   return (
     <View style={styles.container}>
       {/* Full Screen Map */}
-      <View style={styles.mapContainer}>
+      <View style={styles.mapContainer} onLayout={(e) => {
+        mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
+      }}>
         {mapboxToken ? (
           <>
             <MapViewComponent 
