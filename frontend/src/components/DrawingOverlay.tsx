@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useState } from 'react';
+import React, { useRef, useMemo, useState, useEffect } from 'react';
 import { View, StyleSheet, PanResponder } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
 
@@ -22,28 +22,41 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
   const pathRef = useRef<Point[]>([]);
   const isActiveRef = useRef(isActive);
   const [currentPath, setCurrentPath] = useState<Point[]>([]);
-  
+  const [completedPath, setCompletedPath] = useState<Point[]>([]);
+  const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   isActiveRef.current = isActive;
+
+  // Clear completed path when drawing mode changes
+  useEffect(() => {
+    if (isActive) {
+      setCompletedPath([]);
+    }
+    return () => {
+      if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
+    };
+  }, [isActive]);
 
   // Convert points array to SVG path string
   const getPathString = (points: Point[]): string => {
     if (points.length < 2) return '';
-    
     let d = `M ${points[0].x} ${points[0].y}`;
     for (let i = 1; i < points.length; i++) {
       d += ` L ${points[i].x} ${points[i].y}`;
     }
-    // Close the path
     d += ' Z';
     return d;
   };
 
-  const panResponder = useMemo(() => 
+  const panResponder = useMemo(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => isActiveRef.current,
       onMoveShouldSetPanResponder: () => isActiveRef.current,
       onPanResponderGrant: (evt) => {
         if (!isActiveRef.current) return;
+        // Clear any previous completed path
+        setCompletedPath([]);
+        if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current = [{ x: locationX, y: locationY }];
         setCurrentPath([{ x: locationX, y: locationY }]);
@@ -52,64 +65,77 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current.push({ x: locationX, y: locationY });
-        // Update visual path every few points for performance
         if (pathRef.current.length % 3 === 0) {
           setCurrentPath([...pathRef.current]);
         }
       },
       onPanResponderRelease: () => {
         if (!isActiveRef.current) return;
-        if (pathRef.current.length > 5) {
-          onDrawComplete([...pathRef.current]);
+        const allPoints = [...pathRef.current];
+        if (allPoints.length > 5) {
+          // Show the final complete polygon briefly before it gets replaced by map layer
+          setCurrentPath([]);
+          setCompletedPath(allPoints);
+          onDrawComplete(allPoints);
+          // Keep the completed polygon visible for a moment, then fade
+          fadeTimerRef.current = setTimeout(() => {
+            setCompletedPath([]);
+          }, 800);
+        } else {
+          setCurrentPath([]);
         }
         pathRef.current = [];
-        setCurrentPath([]);
       },
       onPanResponderTerminate: () => {
         pathRef.current = [];
         setCurrentPath([]);
       },
-    }), 
+    }),
   [onDrawComplete]);
 
   if (!isActive) {
     return null;
   }
 
+  // Use active drawing path or the completed polygon
+  const displayPath = currentPath.length > 0 ? currentPath : completedPath;
+
   return (
     <View
       style={[styles.overlay, style]}
       {...panResponder.panHandlers}
+      data-testid="drawing-overlay"
     >
       <Svg style={styles.svg}>
-        {/* Filled polygon area */}
-        {currentPath.length > 2 && (
+        {/* Filled polygon */}
+        {displayPath.length > 2 && (
           <Path
-            d={getPathString(currentPath)}
-            fill="rgba(239, 68, 68, 0.25)"
-            stroke="#ef4444"
+            d={getPathString(displayPath)}
+            fill="rgba(139, 92, 246, 0.25)"
+            stroke="#8b5cf6"
             strokeWidth={3}
             strokeLinecap="round"
             strokeLinejoin="round"
+            strokeDasharray={completedPath.length > 0 ? "" : "8,4"}
           />
         )}
-        {/* Draw line as user draws (before closing) */}
-        {currentPath.length >= 2 && currentPath.length <= 2 && (
+        {/* Initial line (exactly 2 points) */}
+        {displayPath.length === 2 && (
           <Path
-            d={`M ${currentPath[0].x} ${currentPath[0].y} L ${currentPath[currentPath.length - 1].x} ${currentPath[currentPath.length - 1].y}`}
+            d={`M ${displayPath[0].x} ${displayPath[0].y} L ${displayPath[1].x} ${displayPath[1].y}`}
             fill="none"
-            stroke="#ef4444"
+            stroke="#8b5cf6"
             strokeWidth={3}
             strokeLinecap="round"
           />
         )}
         {/* Starting point indicator */}
-        {currentPath.length > 0 && (
+        {displayPath.length > 0 && (
           <Circle
-            cx={currentPath[0].x}
-            cy={currentPath[0].y}
+            cx={displayPath[0].x}
+            cy={displayPath[0].y}
             r={8}
-            fill="#ef4444"
+            fill="#8b5cf6"
             stroke="#fff"
             strokeWidth={2}
           />
