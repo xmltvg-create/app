@@ -3086,8 +3086,8 @@ export default function RouteScreen() {
         </>
       )}
 
-      {/* Collapsible Left Sidebar (planning only) */}
-      {viewMode === 'planning' && (
+      {/* Collapsible Left Sidebar (planning only, hidden during refine mode) */}
+      {viewMode === 'planning' && !isRefineMode && (
         <Animated.View 
           style={[
             styles.sidebar,
