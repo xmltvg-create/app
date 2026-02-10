@@ -3415,6 +3415,19 @@ export default function RouteScreen() {
         </Animated.View>
       )}
 
+      {/* Floating Refine Route Entry Button - on the map, visible in planning mode */}
+      {!isRefineMode && viewMode === 'planning' && stops.length >= 2 && (
+        <TouchableOpacity
+          style={[styles.floatingRefineEntryBtn, { bottom: insets.bottom + 16 }]}
+          onPress={enterRefineMode}
+          activeOpacity={0.85}
+          data-testid="refine-route-btn"
+        >
+          <Ionicons name="pencil" size={18} color="#fff" />
+          <Text style={styles.floatingRefineEntryBtnText}>Refine Route</Text>
+        </TouchableOpacity>
+      )}
+
       {/* Floating Refine Mode Controls - Positioned over the map */}
       {isRefineMode && viewMode === 'planning' && (
         <View style={[styles.floatingRefinePanel, { bottom: insets.bottom + 16 }]} data-testid="refine-mode-controls">
