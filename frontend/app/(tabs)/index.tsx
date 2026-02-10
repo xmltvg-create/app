@@ -3257,6 +3257,7 @@ export default function RouteScreen() {
                 <TouchableOpacity
                   style={styles.refineRouteBtn}
                   onPress={enterRefineMode}
+                  data-testid="refine-route-btn"
                 >
                   <Ionicons name="pencil" size={18} color="#8b5cf6" />
                   <Text style={styles.refineRouteBtnText}>Refine Route</Text>
@@ -3266,15 +3267,16 @@ export default function RouteScreen() {
 
               {/* Refine Mode Controls - Bottom Bar Style */}
               {isRefineMode && (
-                <View style={styles.refineModeBottomBar}>
+                <View style={styles.refineModeBottomBar} data-testid="refine-mode-controls">
                   {/* Drawing Status */}
                   {isActivelyDrawing ? (
-                    <View style={styles.drawingStatusBar}>
+                    <View style={styles.drawingStatusBar} data-testid="drawing-status-bar">
                       <View style={styles.drawingPulse} />
                       <Text style={styles.drawingStatusText}>Draw around stops to group them</Text>
                       <TouchableOpacity 
                         style={styles.cancelDrawingBtn}
                         onPress={stopFreehandDrawing}
+                        data-testid="cancel-drawing-btn"
                       >
                         <Ionicons name="close-circle" size={24} color="#ef4444" />
                       </TouchableOpacity>
@@ -3283,7 +3285,7 @@ export default function RouteScreen() {
                     <>
                       {/* Section Summary */}
                       {drawnSections.length > 0 && (
-                        <View style={styles.sectionSummary}>
+                        <View style={styles.sectionSummary} data-testid="section-summary">
                           {drawnSections.map((section) => (
                             <View key={section.id} style={[styles.sectionPill, { backgroundColor: section.color + '40' }]}>
                               <View style={[styles.sectionPillDot, { backgroundColor: section.color }]} />
@@ -3302,6 +3304,7 @@ export default function RouteScreen() {
                           style={[styles.refineActionBtn, drawnSections.length === 0 && styles.refineActionBtnDisabled]}
                           onPress={undoLastSection}
                           disabled={drawnSections.length === 0}
+                          data-testid="undo-section-btn"
                         >
                           <Ionicons name="arrow-undo" size={20} color={drawnSections.length > 0 ? "#64748b" : "#d1d5db"} />
                           <Text style={[styles.refineActionBtnText, drawnSections.length === 0 && styles.refineActionBtnTextDisabled]}>Undo</Text>
@@ -3311,6 +3314,7 @@ export default function RouteScreen() {
                         <TouchableOpacity 
                           style={styles.drawNextGroupBtn}
                           onPress={startFreehandDrawing}
+                          data-testid="draw-next-group-btn"
                         >
                           <Ionicons name="brush" size={20} color="#8b5cf6" />
                           <Text style={styles.drawNextGroupBtnText}>Draw next group</Text>
@@ -3321,6 +3325,7 @@ export default function RouteScreen() {
                           style={[styles.reoptimizeBtn, drawnSections.length === 0 && styles.reoptimizeBtnDisabled]}
                           onPress={applySections}
                           disabled={drawnSections.length === 0 || optimizing}
+                          data-testid="reoptimize-route-btn"
                         >
                           {optimizing ? (
                             <ActivityIndicator size="small" color="white" />
@@ -3337,6 +3342,7 @@ export default function RouteScreen() {
                       <TouchableOpacity 
                         style={styles.exitRefineBtn}
                         onPress={exitRefineMode}
+                        data-testid="exit-refine-mode-btn"
                       >
                         <Ionicons name="close" size={18} color="#64748b" />
                         <Text style={styles.exitRefineBtnText}>Exit drawing mode</Text>
