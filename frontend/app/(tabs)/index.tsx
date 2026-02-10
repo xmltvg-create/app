@@ -164,6 +164,7 @@ export default function RouteScreen() {
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
+  const mapContainerLayoutRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const lastMapUpdateRef = useRef<number>(0);
   const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
