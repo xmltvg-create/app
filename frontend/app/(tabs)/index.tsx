@@ -3255,19 +3255,6 @@ export default function RouteScreen() {
                 </View>
               )}
 
-              {/* Refine Route Section */}
-              {stops.length >= 2 && !isRefineMode && (
-                <TouchableOpacity
-                  style={styles.refineRouteBtn}
-                  onPress={enterRefineMode}
-                  data-testid="refine-route-btn"
-                >
-                  <Ionicons name="pencil" size={18} color="#8b5cf6" />
-                  <Text style={styles.refineRouteBtnText}>Refine Route</Text>
-                  <Ionicons name="chevron-forward" size={16} color="#8b5cf6" />
-                </TouchableOpacity>
-              )}
-
               {/* Stops List - Draggable */}
               <View style={styles.stopsSection}>
                 <TouchableOpacity 
