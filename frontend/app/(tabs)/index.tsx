@@ -4962,5 +4962,7 @@ const styles = StyleSheet.create({
     color: '#8b5cf6',
     fontSize: 14,
     fontWeight: '600',
+    flex: 1,
+    marginLeft: 8,
   },
 });
