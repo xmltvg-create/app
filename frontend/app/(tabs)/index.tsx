@@ -668,6 +668,40 @@ export default function RouteScreen() {
     // Ensure sidebar is expanded when it reappears
     setSidebarExpanded(true);
     sidebarAnim.setValue(1);
+    // Clear all drawn layers from the map
+    if (mapRef.current) {
+      mapRef.current.injectJS(`
+        (function() {
+          try {
+            // Remove drawing overlay layers
+            if (map.getLayer('drawing-fill')) map.removeLayer('drawing-fill');
+            if (map.getLayer('drawing-line')) map.removeLayer('drawing-line');
+            if (map.getSource('drawing')) map.removeSource('drawing');
+            // Remove all section layers
+            var layers = map.getStyle().layers || [];
+            layers.forEach(function(l) {
+              if (l.id && l.id.indexOf('drawn-section') === 0) {
+                map.removeLayer(l.id);
+              }
+            });
+            var sources = Object.keys(map.getStyle().sources || {});
+            sources.forEach(function(s) {
+              if (s.indexOf('drawn-section') === 0) {
+                map.removeSource(s);
+              }
+            });
+            // Clear canvas
+            var canvas = document.getElementById('draw-canvas');
+            if (canvas) {
+              var ctx = canvas.getContext('2d');
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            // Disable drawing mode
+            if (window.setDrawingMode) window.setDrawingMode(false);
+          } catch(e) { console.log('Cleanup error:', e); }
+        })();
+      `);
+    }
   };
   
   // Start freehand drawing
