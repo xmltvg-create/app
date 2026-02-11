@@ -196,14 +196,14 @@ export default function RouteScreen() {
     const now = Date.now();
     const timeSinceLastUpdate = now - lastMapUpdateRef.current;
     
-    // Minimum 150ms between updates for smooth performance
-    if (timeSinceLastUpdate < 150) {
+    // Minimum 100ms between updates for smooth performance
+    if (timeSinceLastUpdate < 100) {
       // Schedule update for later if one isn't already pending
       if (!pendingUpdateRef.current) {
         pendingUpdateRef.current = setTimeout(() => {
           pendingUpdateRef.current = null;
           throttledMapUpdate();
-        }, 150 - timeSinceLastUpdate);
+        }, 100 - timeSinceLastUpdate);
       }
       return;
     }
