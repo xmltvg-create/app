@@ -2499,7 +2499,7 @@ export default function RouteScreen() {
         this.currentPitch = this.pitchInterpolator.getValue();
         
         // Update camera with smooth interpolated values
-        if (this.map && !this.map.isMoving()) {
+        if (this.map) {
           this.map.jumpTo({
             center: [this.currentLng, this.currentLat],
             bearing: this.currentBearing,
