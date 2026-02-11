@@ -2345,15 +2345,15 @@ export default function RouteScreen() {
       constructor(map, options = {}) {
         this.map = map;
         this.lngInterpolator = new Interpolator({ 
-          duration: options.duration || 500, 
+          duration: options.duration || 900, 
           easing: Interpolator.smootherStep 
         });
         this.latInterpolator = new Interpolator({ 
-          duration: options.duration || 500, 
+          duration: options.duration || 900, 
           easing: Interpolator.smootherStep 
         });
         this.bearingInterpolator = new AngleInterpolator({ 
-          duration: options.bearingDuration || 600, 
+          duration: options.bearingDuration || 800, 
           easing: Interpolator.easeOutQuart 
         });
         this.pitchInterpolator = new Interpolator({ 
