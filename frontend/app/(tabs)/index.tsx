@@ -970,8 +970,8 @@ export default function RouteScreen() {
       locationSubscription.current = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.BestForNavigation,
-          timeInterval: 2500, // Increased from 1500ms for smoother updates
-          distanceInterval: 8, // Increased from 5m to reduce update frequency
+          timeInterval: 800,
+          distanceInterval: 3,
         },
         (location) => {
           const newLocation = {
