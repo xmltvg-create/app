@@ -6,8 +6,8 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 ## Core Requirements
 1. **Route Refinement (P0)** - Lasso draw on map to group stops, reoptimize by sections. COMPLETED.
 2. **Floating Refine Panel (P0)** - Refine controls in floating panel over map, sidebar collapses for better map view. COMPLETED.
-3. **Map Alerts (P1)** - See/report alerts (Police, Speed Camera, Traffic) on map with audio warnings. NOT STARTED.
-4. **Smooth Camera Tracking** - Camera follows user during navigation. COMPLETED.
+3. **Smooth Navigation Camera (P0)** - Camera follows user during navigation without lag. IN PROGRESS.
+4. **Map Alerts (P1)** - See/report alerts (Police, Speed Camera, Traffic) on map with audio warnings. NOT STARTED.
 5. **Stops List Gestures (P2)** - Swipe-to-complete/delete on stops list. DISABLED (crash risk).
 
 ## Architecture
@@ -24,38 +24,23 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 - `/app/frontend/src/store/stopsStore.ts` - Stops state management
 - `/app/backend/server.py` - All API endpoints
 
-## What's Been Implemented
-- **Route Refinement (P0)**: Full draw -> group -> reoptimize pipeline
-  - DrawingOverlay: Native SVG filled polygon (purple, semi-transparent)
-  - Coordinate conversion: Screen -> map coords via WebView injection
-  - Section management: Undo, Draw next group, Reoptimize UI
-  - Backend: Section-based optimization with 2-opt within sections
-  - Map: Sections rendered as Mapbox fill+line layers
-- **Floating Refine Panel (P0)**: Controls moved to floating panel over map
-  - Sidebar auto-collapses on entering refine mode
-  - Sidebar auto-expands on exiting refine mode
-  - Floating panel with: drawing status bar, section summary pills, action buttons (Undo, Draw group, Reoptimize), exit button
-  - All styles defined with proper z-index and positioning
-- Route generation with >25 stop batching
-- "New Route" clears all stops
-- Smooth camera tracking during navigation
-- Algorithm selection (auto, generoute, mapbox, NN, 2-opt, SA, GA, CW)
-- XLS/CSV import with geocoding + caching
-- Navigation with voice instructions
-- Optimization hubs (long-press to add waypoints)
-- Collapsible sidebar with stops list
-- 3D navigation map with traveled path
-- Circuit-style navigation UI (Skip, Reroute, Undo, Call Customer, Share ETA)
+## What's Been Implemented (Feb 2026)
+- **Floating Refine Panel**: Entry button moved to floating purple pill, sidebar fully hides in refine mode
+- **Drawing Coordinate Fix**: Fraction-based mapping for native overlay → WebView coordinate conversion
+- **Navigation Camera Improvements** (in progress):
+  - GPS update interval: 2500ms → 800ms, distance interval: 8m → 3m
+  - SmoothPanTo interpolation: 500ms → 900ms (matches GPS cadence)
+  - Removed `map.isMoving()` guard that was dropping camera frames
+  - RN-side throttle: 150ms → 100ms
 
 ## P0/P1/P2 Backlog
-- P1: Map Alerts Feature (backend ready, frontend UI needed)
+- P0: Verify navigation camera smoothness on device
+- P1: Map Alerts Feature
 - P2: Restore swipe gestures on Stops tab
-- P3: Sidebar Hub Management UI
-- P3: ESLint error cleanup
-- P3: Refactor App.tsx (4900+ lines) into smaller components
+- P3: Refactor App.tsx into smaller components
 
 ## Known Constraints
 - Do NOT use react-native-draggable-flatlist (caused native crash)
 - Do NOT use `gap` CSS property (Android incompatible)
-- Do NOT use deprecated WebView props
-- Expo Go cache must be cleared if "Packager not running" errors appear
+- EXPO_PACKAGER_PROXY_URL must match active ngrok tunnel
+- Metro runs in CI mode - no hot reload, must restart expo for changes
