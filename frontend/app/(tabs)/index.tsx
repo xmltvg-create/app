@@ -2931,11 +2931,13 @@ export default function RouteScreen() {
                 }
               }}
             />
-            {/* Native Drawing Overlay for lasso selection */}
-            <DrawingOverlay 
-              isActive={isActivelyDrawing}
-              onDrawComplete={handleNativeDrawComplete}
-            />
+            {/* Native Drawing Overlay - only rendered in refine mode */}
+            {isRefineMode && (
+              <DrawingOverlay 
+                isActive={isActivelyDrawing}
+                onDrawComplete={handleNativeDrawComplete}
+              />
+            )}
           </>
         ) : (
           <View style={styles.mapPlaceholder}>
