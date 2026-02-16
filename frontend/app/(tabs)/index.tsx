@@ -2234,28 +2234,54 @@ export default function RouteScreen() {
     }
     
     .stop-marker {
-      width: 40px;
-      height: 40px;
+      width: 30px;
+      height: 42px;
+      position: relative;
+      cursor: pointer;
+      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.35));
+      transition: all 0.3s ease;
+    }
+    .stop-marker::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0;
+      width: 30px;
+      height: 42px;
+      background: #e53e3e;
+      clip-path: path('M15,0 C23.28,0 30,6.72 30,15 C30,25.5 15,42 15,42 C15,42 0,25.5 0,15 C0,6.72 6.72,0 15,0 Z');
+    }
+    .stop-marker .pin-label {
+      position: absolute;
+      top: 3px; left: 50%;
+      transform: translateX(-50%);
+      width: 20px; height: 20px;
+      background: white;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: white;
+      font-size: 11px;
       font-weight: 700;
-      font-size: 15px;
-      border: 3px solid white;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-      transition: all 0.3s ease;
+      color: #e53e3e;
+      z-index: 1;
     }
     .stop-marker.current {
-      width: 52px;
-      height: 52px;
-      font-size: 20px;
-      border-width: 4px;
-      box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5);
+      width: 36px;
+      height: 50px;
+      filter: drop-shadow(0 0 8px rgba(229,62,62,0.5)) drop-shadow(0 3px 4px rgba(0,0,0,0.35));
       animation: marker-pulse 1.5s infinite;
     }
-    .stop-marker.completed { opacity: 0.5 !important; }
+    .stop-marker.current::before {
+      width: 36px;
+      height: 50px;
+      clip-path: path('M18,0 C27.94,0 36,8.06 36,18 C36,30.6 18,50 18,50 C18,50 0,30.6 0,18 C0,8.06 8.06,0 18,0 Z');
+    }
+    .stop-marker.current .pin-label {
+      top: 4px;
+      width: 24px; height: 24px;
+      font-size: 13px;
+    }
+    .stop-marker.completed { opacity: 0.4 !important; }
     
     @keyframes marker-pulse {
       0%, 100% { box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5); }
