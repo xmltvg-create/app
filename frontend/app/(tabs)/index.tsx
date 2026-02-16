@@ -2305,7 +2305,7 @@ export default function RouteScreen() {
     
     // Map style URLs
     const mapStyles = {
-      streets: 'mapbox://styles/mapbox/navigation-day-v1',
+      streets: 'mapbox://styles/mapbox/streets-v12',
       satellite: 'mapbox://styles/mapbox/satellite-v9',
       hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
     };
