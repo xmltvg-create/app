@@ -436,8 +436,11 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
           targetLng = camLng;
           targetLat = camLat;
           targetBearing = camBearing;
+          // Apply look-ahead offset for initial snap
+          const LOOK_AHEAD = 0.0004;
+          const headingRad = camBearing * Math.PI / 180;
           map.jumpTo({
-            center: [camLng, camLat],
+            center: [camLng + Math.sin(headingRad) * LOOK_AHEAD, camLat + Math.cos(headingRad) * LOOK_AHEAD],
             bearing: camBearing,
             pitch: 65,
             zoom: 17
