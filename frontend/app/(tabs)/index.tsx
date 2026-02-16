@@ -2307,6 +2307,7 @@ export default function RouteScreen() {
     let velocityLoopRunning = false;
     let isUserInteracting = false;
     let userInteractionTimeout = null;
+    let isProgrammaticMove = false; // guard: prevents our own jumpTo from triggering interaction lock
 
     function shortestAngleDelta(from, to) {
       let d = ((to - from) % 360 + 540) % 360 - 180;
