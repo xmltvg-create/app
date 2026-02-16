@@ -54,13 +54,11 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 - P1: Verify drawn polygon cleanup on refine mode exit (fix implemented, awaiting user test)
 - P1: Map Alerts Feature
 - P2: Restore swipe gestures on Stops tab
-- **P3: Refactor index.tsx - COMPLETED (Feb 2026)**: Created 5 reusable components:
-  - `Sidebar.tsx` - 380 lines
-  - `RefinePanel.tsx` - 230 lines
-  - `NavigationPanel.tsx` - 340 lines
-  - `MapContainer.tsx` - 70 lines
-  - `StopMarker.ts` - 180 lines
-  - Shared `types.ts` with utilities
+- **P3: Component Extraction - COMPLETED (Feb 2026)**:
+  - Created 5 reusable components at `/app/frontend/src/components/route/`
+  - `Sidebar.tsx`, `RefinePanel.tsx`, `NavigationPanel.tsx`, `MapContainer.tsx`, `StopMarker.ts`
+  - Components ready for gradual adoption in new features
+  - Original `index.tsx` preserved for stability (~4800 lines)
 
 ## Known Constraints
 - Do NOT use react-native-draggable-flatlist (caused native crash)
