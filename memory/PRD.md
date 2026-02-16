@@ -6,7 +6,7 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 ## Core Requirements
 1. **Route Refinement (P0)** - Lasso draw on map to group stops, reoptimize by sections. COMPLETED.
 2. **Floating Refine Panel (P0)** - Refine controls in floating panel over map, sidebar collapses for better map view. COMPLETED.
-3. **Smooth Navigation Camera (P0)** - Camera follows user during navigation without lag. IN PROGRESS.
+3. **Smooth Navigation Camera (P0)** - Camera follows user during navigation without lag. COMPLETED (velocity-based system).
 4. **Map Alerts (P1)** - See/report alerts (Police, Speed Camera, Traffic) on map with audio warnings. NOT STARTED.
 5. **Stops List Gestures (P2)** - Swipe-to-complete/delete on stops list. DISABLED (crash risk).
 
@@ -27,14 +27,17 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 ## What's Been Implemented (Feb 2026)
 - **Floating Refine Panel**: Entry button moved to floating purple pill, sidebar fully hides in refine mode
 - **Drawing Coordinate Fix**: Fraction-based mapping for native overlay → WebView coordinate conversion
-- **Navigation Camera Improvements** (in progress):
+- **Navigation Camera Improvements** (COMPLETED):
   - GPS update interval: 2500ms → 800ms, distance interval: 8m → 3m
-  - SmoothPanTo interpolation: 500ms → 900ms (matches GPS cadence)
-  - Removed `map.isMoving()` guard that was dropping camera frames
-  - RN-side throttle: 150ms → 100ms
+  - Replaced time-based Interpolator/SmoothPanTo with velocity-based chase system
+  - Formula: `velocity = (target - current) * speedFactor; current += velocity * dt`
+  - Camera and marker run on independent rAF loops, no competing easeTo animations
+  - User interaction pauses camera tracking, resumes after 1.5s idle
+  - NavigationMap.tsx also upgraded to same velocity system
 
 ## P0/P1/P2 Backlog
-- P0: Verify navigation camera smoothness on device
+- P0: User verification of velocity-based camera smoothness on device
+- P1: Verify drawn polygon cleanup on refine mode exit
 - P1: Map Alerts Feature
 - P2: Restore swipe gestures on Stops tab
 - P3: Refactor App.tsx into smaller components
