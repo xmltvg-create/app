@@ -36,11 +36,12 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
   - NavigationMap.tsx also upgraded to same velocity system
 
 ## P0/P1/P2 Backlog
-- P0: User verification of velocity-based camera smoothness on device
-- P1: Verify drawn polygon cleanup on refine mode exit
+- P0: User verification of red teardrop pin markers on device (code implemented Feb 2026)
+- P0: User verification of velocity-based camera smoothness on device (implemented Feb 2026)
+- P1: Verify drawn polygon cleanup on refine mode exit (fix implemented, awaiting user test)
 - P1: Map Alerts Feature
 - P2: Restore swipe gestures on Stops tab
-- P3: Refactor App.tsx into smaller components
+- P3: Refactor index.tsx into smaller components (Sidebar, RefinePanel, MapContainer, StopMarker)
 
 ## Known Constraints
 - Do NOT use react-native-draggable-flatlist (caused native crash)
