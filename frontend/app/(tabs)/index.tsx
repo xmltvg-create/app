@@ -2521,8 +2521,10 @@ export default function RouteScreen() {
     markers.forEach((m) => {
       const el = document.createElement('div');
       el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
-      el.style.backgroundColor = m.suburbColor;
-      el.textContent = m.label;
+      const label = document.createElement('span');
+      label.className = 'pin-label';
+      label.textContent = m.label;
+      el.appendChild(label);
       el.style.cursor = 'pointer';
       el.onclick = () => {
         window.safePostMessage({ 
