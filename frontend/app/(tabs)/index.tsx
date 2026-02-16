@@ -2291,369 +2291,111 @@ export default function RouteScreen() {
       }
     });
     
-    // ========== SMOOTH PANNING SYSTEM WITH INTERPOLATOR ==========
-    // Professional-grade smooth navigation using PanTo with custom interpolators
+    // ========== VELOCITY-BASED SMOOTH CAMERA SYSTEM ==========
+    // Continuously chases the target using proportional velocity (no fixed-duration animations)
+    // Inspired by: velocity = (target - current) * speed; current += velocity * dt;
     
-    // Interpolator class for smooth value transitions
-    class Interpolator {
-      constructor(options = {}) {
-        this.duration = options.duration || 300;
-        this.easing = options.easing || Interpolator.easeOutCubic;
-        this.startValue = 0;
-        this.endValue = 0;
-        this.startTime = 0;
-        this.isRunning = false;
-      }
-      
-      // Easing functions
-      static linear(t) { return t; }
-      static easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
-      static easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
-      static easeOutQuint(t) { return 1 - Math.pow(1 - t, 5); }
-      static easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-      static easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
-      static smoothStep(t) { return t * t * (3 - 2 * t); }
-      static smootherStep(t) { return t * t * t * (t * (6 * t - 15) + 10); }
-      
-      start(from, to) {
-        this.startValue = from;
-        this.endValue = to;
-        this.startTime = performance.now();
-        this.isRunning = true;
-      }
-      
-      update(targetValue) {
-        // Seamlessly update target while interpolating
-        if (this.isRunning) {
-          const currentValue = this.getValue();
-          this.startValue = currentValue;
-          this.endValue = targetValue;
-          this.startTime = performance.now();
-        } else {
-          this.start(this.endValue, targetValue);
-        }
-      }
-      
-      getValue() {
-        if (!this.isRunning) return this.endValue;
-        
-        const elapsed = performance.now() - this.startTime;
-        const progress = Math.min(elapsed / this.duration, 1);
-        const easedProgress = this.easing(progress);
-        
-        if (progress >= 1) {
-          this.isRunning = false;
-          return this.endValue;
-        }
-        
-        return this.startValue + (this.endValue - this.startValue) * easedProgress;
-      }
+    const SPEED_POS = 5.0;      // Position chase speed
+    const SPEED_BEARING = 4.0;  // Bearing chase speed
+    const SPEED_MARKER = 8.0;   // Marker chase speed (slightly faster than camera)
+    const SPEED_MARKER_ROT = 6.0;
+
+    let targetLng = 0, targetLat = 0, targetBearing = 0;
+    let camLng = 0, camLat = 0, camBearing = 0;
+    let markerLng = 0, markerLat = 0, markerBearing = 0;
+    let lastFrameTime = 0;
+    let velocityLoopRunning = false;
+    let isUserInteracting = false;
+    let userInteractionTimeout = null;
+
+    function shortestAngleDelta(from, to) {
+      let d = ((to - from) % 360 + 540) % 360 - 180;
+      return d;
     }
-    
-    // Angle interpolator (handles wrap-around at 360°)
-    class AngleInterpolator extends Interpolator {
-      getValue() {
-        if (!this.isRunning) return this.endValue;
-        
-        const elapsed = performance.now() - this.startTime;
-        const progress = Math.min(elapsed / this.duration, 1);
-        const easedProgress = this.easing(progress);
-        
-        if (progress >= 1) {
-          this.isRunning = false;
-          return this.endValue;
-        }
-        
-        // Handle angle wrap-around
-        let delta = this.endValue - this.startValue;
-        while (delta > 180) delta -= 360;
-        while (delta < -180) delta += 360;
-        
-        return this.startValue + delta * easedProgress;
-      }
+
+    function startVelocityLoop() {
+      if (velocityLoopRunning) return;
+      velocityLoopRunning = true;
+      lastFrameTime = performance.now();
+      requestAnimationFrame(velocityTick);
     }
-    
-    // SmoothPanTo class for smooth camera panning
-    // Inspired by Mapbox Android SDK camera handling patterns
-    class SmoothPanTo {
-      constructor(map, options = {}) {
-        this.map = map;
-        this.lngInterpolator = new Interpolator({ 
-          duration: options.duration || 900, 
-          easing: Interpolator.smootherStep 
-        });
-        this.latInterpolator = new Interpolator({ 
-          duration: options.duration || 900, 
-          easing: Interpolator.smootherStep 
-        });
-        this.bearingInterpolator = new AngleInterpolator({ 
-          duration: options.bearingDuration || 800, 
-          easing: Interpolator.easeOutQuart 
-        });
-        this.pitchInterpolator = new Interpolator({ 
-          duration: options.pitchDuration || 400, 
-          easing: Interpolator.easeOutCubic 
-        });
-        this.zoomInterpolator = new Interpolator({
-          duration: options.zoomDuration || 500,
-          easing: Interpolator.easeOutCubic
-        });
-        
-        this.currentLng = 0;
-        this.currentLat = 0;
-        this.currentBearing = 0;
-        this.currentPitch = 65;
-        this.currentZoom = 16;
-        this.isActive = false;
-        this.isAnimating = false;
-        this.isUserInteracting = false;
-        this.animFrameId = null;
-        this.userInteractionTimeout = null;
-        
-        // Track user interactions to pause camera updates
+
+    function stopVelocityLoop() {
+      velocityLoopRunning = false;
+    }
+
+    function velocityTick(now) {
+      if (!velocityLoopRunning) return;
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1); // cap at 100ms
+      lastFrameTime = now;
+
+      // Always chase marker position
+      const mVelLng = (targetLng - markerLng) * SPEED_MARKER;
+      const mVelLat = (targetLat - markerLat) * SPEED_MARKER;
+      markerLng += mVelLng * dt;
+      markerLat += mVelLat * dt;
+      const mBearingDelta = shortestAngleDelta(markerBearing, targetBearing);
+      markerBearing += mBearingDelta * SPEED_MARKER_ROT * dt;
+
+      if (window.driverMarker) {
+        window.driverMarker.setLngLat([markerLng, markerLat]);
+        window.driverMarker.setRotation(markerBearing);
+      }
+
+      // Chase camera position (skip if user is interacting)
+      if (!isUserInteracting) {
+        const velLng = (targetLng - camLng) * SPEED_POS;
+        const velLat = (targetLat - camLat) * SPEED_POS;
+        camLng += velLng * dt;
+        camLat += velLat * dt;
+        const bearingDelta = shortestAngleDelta(camBearing, targetBearing);
+        camBearing += bearingDelta * SPEED_BEARING * dt;
+
         if (map) {
-          map.on('dragstart', () => {
-            this.isUserInteracting = true;
-            this.isAnimating = true;
-            clearTimeout(this.userInteractionTimeout);
-          });
-          map.on('dragend', () => {
-            // Resume camera tracking after user stops interacting
-            this.userInteractionTimeout = setTimeout(() => {
-              this.isUserInteracting = false;
-              this.isAnimating = false;
-            }, 1500); // Wait 1.5s before resuming tracking
-          });
-          map.on('zoomstart', () => {
-            this.isUserInteracting = true;
-            this.isAnimating = true;
-            clearTimeout(this.userInteractionTimeout);
-          });
-          map.on('zoomend', () => {
-            this.userInteractionTimeout = setTimeout(() => {
-              this.isUserInteracting = false;
-              this.isAnimating = false;
-              // Save user's zoom preference
-              this.currentZoom = map.getZoom();
-            }, 1500);
-          });
-          map.on('rotatestart', () => {
-            this.isUserInteracting = true;
-            this.isAnimating = true;
-            clearTimeout(this.userInteractionTimeout);
-          });
-          map.on('rotateend', () => {
-            this.userInteractionTimeout = setTimeout(() => {
-              this.isUserInteracting = false;
-              this.isAnimating = false;
-            }, 1500);
-          });
-          map.on('pitchstart', () => {
-            this.isUserInteracting = true;
-            this.isAnimating = true;
-          });
-          map.on('pitchend', () => {
-            this.userInteractionTimeout = setTimeout(() => {
-              this.isUserInteracting = false;
-              this.isAnimating = false;
-              this.currentPitch = map.getPitch();
-            }, 1500);
+          map.jumpTo({
+            center: [camLng, camLat],
+            bearing: camBearing,
+            pitch: 65
           });
         }
       }
-      
-      init(lng, lat, bearing, pitch, zoom) {
-        this.currentLng = lng;
-        this.currentLat = lat;
-        this.currentBearing = bearing;
-        this.currentPitch = pitch || 65;
-        this.currentZoom = zoom || 16;
-        
-        this.lngInterpolator.endValue = lng;
-        this.latInterpolator.endValue = lat;
-        this.bearingInterpolator.endValue = bearing;
-        this.pitchInterpolator.endValue = this.currentPitch;
-        this.zoomInterpolator.endValue = this.currentZoom;
-      }
-      
-      panTo(lng, lat, bearing, pitch, zoom) {
-        // Don't update camera if user is interacting or animation is in progress
-        if (this.isUserInteracting || this.isAnimating) {
-          return;
-        }
-        
-        this.lngInterpolator.update(lng);
-        this.latInterpolator.update(lat);
-        if (bearing !== undefined) this.bearingInterpolator.update(bearing);
-        if (pitch !== undefined) this.pitchInterpolator.update(pitch);
-        if (zoom !== undefined) this.zoomInterpolator.update(zoom);
-        
-        if (!this.isActive) {
-          this.isActive = true;
-          this.animate();
-        }
-      }
-      
-      // Force camera update (e.g., when user taps "recenter" button)
-      forcePanTo(lng, lat, bearing, pitch, zoom) {
-        this.isUserInteracting = false;
-        this.isAnimating = false;
-        clearTimeout(this.userInteractionTimeout);
-        
-        // Use easeTo for smooth forced centering
-        if (this.map) {
-          this.map.easeTo({
-            center: [lng, lat],
-            bearing: bearing !== undefined ? bearing : this.currentBearing,
-            pitch: pitch !== undefined ? pitch : this.currentPitch,
-            zoom: zoom !== undefined ? zoom : this.currentZoom,
-            duration: 500
-          });
-        }
-        
-        this.currentLng = lng;
-        this.currentLat = lat;
-        if (bearing !== undefined) this.currentBearing = bearing;
-        if (pitch !== undefined) this.currentPitch = pitch;
-        if (zoom !== undefined) this.currentZoom = zoom;
-      }
-      
-      animate() {
-        if (!this.isActive) return;
-        
-        // Skip animation frame if user is interacting
-        if (this.isUserInteracting) {
-          this.animFrameId = requestAnimationFrame(() => this.animate());
-          return;
-        }
-        
-        this.currentLng = this.lngInterpolator.getValue();
-        this.currentLat = this.latInterpolator.getValue();
-        this.currentBearing = this.bearingInterpolator.getValue();
-        this.currentPitch = this.pitchInterpolator.getValue();
-        
-        // Update camera with smooth interpolated values
-        if (this.map) {
-          this.map.jumpTo({
-            center: [this.currentLng, this.currentLat],
-            bearing: this.currentBearing,
-            pitch: this.currentPitch
-          });
-          
-          // Update focal point for gestures to center on user location
-          const userPixel = this.map.project([this.currentLng, this.currentLat]);
-          // Focal point is set implicitly by keeping user centered
-        }
-        
-        this.animFrameId = requestAnimationFrame(() => this.animate());
-      }
-      
-      stop() {
-        this.isActive = false;
-        if (this.animFrameId) {
-          cancelAnimationFrame(this.animFrameId);
-          this.animFrameId = null;
-        }
-        clearTimeout(this.userInteractionTimeout);
-      }
-      
-      getPosition() {
-        return { lng: this.currentLng, lat: this.currentLat };
-      }
-      
-      isTracking() {
-        return !this.isUserInteracting && !this.isAnimating;
+
+      requestAnimationFrame(velocityTick);
+    }
+
+    // Force recenter (e.g. user taps recenter button)
+    function forcePanTo(lng, lat, bearing) {
+      isUserInteracting = false;
+      clearTimeout(userInteractionTimeout);
+      camLng = lng; camLat = lat; camBearing = bearing;
+      targetLng = lng; targetLat = lat; targetBearing = bearing;
+      if (map) {
+        map.jumpTo({ center: [lng, lat], bearing: bearing, pitch: 65 });
       }
     }
-    
-    // ========== MARKER INTERPOLATOR ==========
-    class MarkerInterpolator {
-      constructor(marker, options = {}) {
-        this.marker = marker;
-        this.lngInterpolator = new Interpolator({ 
-          duration: options.duration || 150, 
-          easing: Interpolator.easeOutCubic 
-        });
-        this.latInterpolator = new Interpolator({ 
-          duration: options.duration || 150, 
-          easing: Interpolator.easeOutCubic 
-        });
-        this.rotationInterpolator = new AngleInterpolator({ 
-          duration: options.rotationDuration || 200, 
-          easing: Interpolator.easeOutQuad 
-        });
-        
-        this.isActive = false;
-        this.animFrameId = null;
-      }
-      
-      init(lng, lat, rotation) {
-        this.lngInterpolator.endValue = lng;
-        this.latInterpolator.endValue = lat;
-        this.rotationInterpolator.endValue = rotation || 0;
-      }
-      
-      moveTo(lng, lat, rotation) {
-        this.lngInterpolator.update(lng);
-        this.latInterpolator.update(lat);
-        if (rotation !== undefined) this.rotationInterpolator.update(rotation);
-        
-        if (!this.isActive) {
-          this.isActive = true;
-          this.animate();
-        }
-      }
-      
-      animate() {
-        if (!this.isActive || !this.marker) return;
-        
-        const lng = this.lngInterpolator.getValue();
-        const lat = this.latInterpolator.getValue();
-        const rotation = this.rotationInterpolator.getValue();
-        
-        this.marker.setLngLat([lng, lat]);
-        this.marker.setRotation(rotation);
-        
-        this.animFrameId = requestAnimationFrame(() => this.animate());
-      }
-      
-      stop() {
-        this.isActive = false;
-        if (this.animFrameId) {
-          cancelAnimationFrame(this.animFrameId);
-        }
-      }
-    }
+    window.forcePanTo = forcePanTo;
+
+    // Track user interactions to pause camera updates
+    map.on('dragstart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('dragend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('zoomstart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('zoomend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('rotatestart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('rotateend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('pitchstart', () => { isUserInteracting = true; });
+    map.on('pitchend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
     
     // Current GPS values
     let gpsLng = currentLoc.longitude;
     let gpsLat = currentLoc.latitude;
     let gpsHeading = ${bearing};
     
-    // Create smooth panning system
-    let smoothPanTo = null;
-    let markerInterpolator = null;
-    
-    // Start the smooth panning system after map loads
+    // Initialize velocity system after map loads
     map.on('load', function() {
-      // Initialize smooth pan system
-      smoothPanTo = new SmoothPanTo(map, {
-        duration: 350,
-        bearingDuration: 400,
-        pitchDuration: 300
-      });
-      smoothPanTo.init(gpsLng, gpsLat, gpsHeading, 65);
-      
-      // Initialize marker interpolator after marker is created
-      setTimeout(() => {
-        if (window.driverMarker) {
-          markerInterpolator = new MarkerInterpolator(window.driverMarker, {
-            duration: 120,
-            rotationDuration: 180
-          });
-          markerInterpolator.init(gpsLng, gpsLat, gpsHeading);
-        }
-      }, 100);
+      camLng = gpsLng; camLat = gpsLat; camBearing = gpsHeading;
+      markerLng = gpsLng; markerLat = gpsLat; markerBearing = gpsHeading;
+      targetLng = gpsLng; targetLat = gpsLat; targetBearing = gpsHeading;
+      startVelocityLoop();
     });
     
     // Enable 3D terrain and sky for immersive view
