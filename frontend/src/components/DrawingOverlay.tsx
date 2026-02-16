@@ -37,14 +37,52 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
     };
   }, [isActive]);
 
-  // Convert points array to SVG path string
-  const getPathString = (points: Point[]): string => {
+  // Convert points array to smooth SVG path using quadratic Bezier curves
+  const getPathString = (points: Point[], closed: boolean = true): string => {
     if (points.length < 2) return '';
-    let d = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 1; i < points.length; i++) {
-      d += ` L ${points[i].x} ${points[i].y}`;
+    
+    // For very few points, use simple lines
+    if (points.length < 4) {
+      let d = `M ${points[0].x} ${points[0].y}`;
+      for (let i = 1; i < points.length; i++) {
+        d += ` L ${points[i].x} ${points[i].y}`;
+      }
+      if (closed) d += ' Z';
+      return d;
     }
-    d += ' Z';
+    
+    // Use smooth quadratic Bezier curves for freehand feel
+    let d = `M ${points[0].x} ${points[0].y}`;
+    
+    for (let i = 1; i < points.length - 1; i++) {
+      const prev = points[i - 1];
+      const curr = points[i];
+      const next = points[i + 1];
+      
+      // Control point is the current point
+      // End point is midway between current and next
+      const endX = (curr.x + next.x) / 2;
+      const endY = (curr.y + next.y) / 2;
+      
+      d += ` Q ${curr.x} ${curr.y} ${endX} ${endY}`;
+    }
+    
+    // Connect to the last point
+    const lastPoint = points[points.length - 1];
+    d += ` L ${lastPoint.x} ${lastPoint.y}`;
+    
+    // Smooth close back to start
+    if (closed && points.length > 3) {
+      const firstMid = {
+        x: (points[0].x + points[1].x) / 2,
+        y: (points[0].y + points[1].y) / 2
+      };
+      d += ` Q ${points[0].x} ${points[0].y} ${firstMid.x} ${firstMid.y}`;
+      d += ' Z';
+    } else if (closed) {
+      d += ' Z';
+    }
+    
     return d;
   };
 
