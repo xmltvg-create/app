@@ -416,9 +416,12 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
       
       markers.forEach((m) => {
         const el = document.createElement('div');
-        el.className = 'stop-marker ' + (m.priority || 'medium') + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
-        el.textContent = m.label;
-        const marker = new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
+        el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
+        const label = document.createElement('span');
+        label.className = 'pin-label';
+        label.textContent = m.label;
+        el.appendChild(label);
+        const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
         stopMarkers.push(marker);
       });
     }
