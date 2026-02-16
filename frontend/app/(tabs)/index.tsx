@@ -38,6 +38,40 @@ const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
 const COLLAPSED_WIDTH = 56;
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
+type ViewMode = 'planning' | 'navigating';
+
+interface NavigationLeg {
+  from_stop: Stop | null;
+  to_stop: Stop | null;
+  distance: number;
+  duration: number;
+  summary: string;
+  steps: any[];
+}
+
+interface NavigationData {
+  total_distance: number;
+  total_duration: number;
+  geometry: any;
+  legs: NavigationLeg[];
+  stops: Stop[];
+}
+
+interface LiveRoute {
+  distance: number;
+  duration: number;
+  geometry: any;
+  steps: any[];
+}
+
+interface OptimizationHub {
+  id: string;
+  latitude: number;
+  longitude: number;
+  order: number;
+  address?: string;
+}
+
 export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
