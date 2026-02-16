@@ -149,16 +149,15 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
       data-testid="drawing-overlay"
     >
       <Svg style={styles.svg}>
-        {/* Filled polygon */}
+        {/* Smooth filled polygon */}
         {displayPath.length > 2 && (
           <Path
-            d={getPathString(displayPath)}
-            fill="rgba(139, 92, 246, 0.25)"
+            d={getPathString(displayPath, true)}
+            fill="rgba(139, 92, 246, 0.2)"
             stroke="#8b5cf6"
-            strokeWidth={3}
+            strokeWidth={2.5}
             strokeLinecap="round"
             strokeLinejoin="round"
-            strokeDasharray={completedPath.length > 0 ? "" : "8,4"}
           />
         )}
         {/* Initial line (exactly 2 points) */}
@@ -167,7 +166,7 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
             d={`M ${displayPath[0].x} ${displayPath[0].y} L ${displayPath[1].x} ${displayPath[1].y}`}
             fill="none"
             stroke="#8b5cf6"
-            strokeWidth={3}
+            strokeWidth={2.5}
             strokeLinecap="round"
           />
         )}
