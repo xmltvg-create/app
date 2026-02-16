@@ -2351,9 +2351,16 @@ export default function RouteScreen() {
         const bearingDelta = shortestAngleDelta(camBearing, targetBearing);
         camBearing += bearingDelta * SPEED_BEARING * dt;
 
+        // Offset camera center BEHIND the heading direction so the user
+        // appears in the lower third and more road ahead is visible
+        const LOOK_AHEAD = 0.0004; // ~40-50m in degrees
+        const headingRad = camBearing * Math.PI / 180;
+        const centerLng = camLng + Math.sin(headingRad) * LOOK_AHEAD;
+        const centerLat = camLat + Math.cos(headingRad) * LOOK_AHEAD;
+
         if (map) {
           map.jumpTo({
-            center: [camLng, camLat],
+            center: [centerLng, centerLat],
             bearing: camBearing,
             pitch: 65
           });
@@ -2369,8 +2376,13 @@ export default function RouteScreen() {
       clearTimeout(userInteractionTimeout);
       camLng = lng; camLat = lat; camBearing = bearing;
       targetLng = lng; targetLat = lat; targetBearing = bearing;
+      // Apply look-ahead offset
+      const LOOK_AHEAD = 0.0004;
+      const headingRad = bearing * Math.PI / 180;
+      const centerLng = lng + Math.sin(headingRad) * LOOK_AHEAD;
+      const centerLat = lat + Math.cos(headingRad) * LOOK_AHEAD;
       if (map) {
-        map.jumpTo({ center: [lng, lat], bearing: bearing, pitch: 65 });
+        map.jumpTo({ center: [centerLng, centerLat], bearing: bearing, pitch: 65 });
       }
     }
     window.forcePanTo = forcePanTo;
