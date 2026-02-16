@@ -476,7 +476,7 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
       } else {
         // Stop velocity loop when leaving nav mode
         velocityLoopRunning = false;
-        map.setStyle('mapbox://styles/mapbox/dark-v11');
+        map.setStyle('mapbox://styles/mapbox/streets-v12');
         map.once('style.load', () => {
           setTimeout(addRouteSources, 100);
         });
