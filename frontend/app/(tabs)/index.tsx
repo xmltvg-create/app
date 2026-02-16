@@ -8,14 +8,11 @@ import {
   Alert,
   ScrollView,
   Dimensions,
-  RefreshControl,
   Animated,
   Platform,
-  Pressable,
   Share,
   Linking,
   Modal,
-  FlatList,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,8 +24,21 @@ import * as Haptics from 'expo-haptics';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
-import { MapViewComponent, MapViewRef } from '../../src/components/MapView';
-import { DrawingOverlay } from '../../src/components/DrawingOverlay';
+import { MapViewRef } from '../../src/components/MapView';
+
+// Import refactored components
+import {
+  Sidebar,
+  RefinePanel,
+  RefineEntryButton,
+  NavigationPanel,
+  MapContainer,
+  formatDistance,
+  formatDuration,
+  getManeuverIcon,
+  SECTION_COLORS,
+} from '../../src/components/route';
+import type { ViewMode, NavigationLeg, NavigationData, LiveRoute, OptimizationHub, DrawnSection } from '../../src/components/route';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
