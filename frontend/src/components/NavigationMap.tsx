@@ -409,7 +409,6 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
         // Switch to navigation style and 3D view
         map.setStyle('mapbox://styles/mapbox/navigation-night-v1');
         map.once('style.load', () => {
-          // Re-add sources after style change
           setTimeout(() => {
             if (!map.getSource('mapbox-dem')) {
               map.addSource('mapbox-dem', {
@@ -420,22 +419,29 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
               });
             }
             map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 });
-            
-            // Re-add route sources
             addRouteSources();
           }, 100);
         });
         
+        // Snap camera and start velocity loop
         if (currentLocation) {
-          map.easeTo({
-            center: [currentLocation.longitude, currentLocation.latitude],
-            bearing: currentHeading,
+          camLng = currentLocation.longitude;
+          camLat = currentLocation.latitude;
+          camBearing = currentHeading;
+          targetLng = camLng;
+          targetLat = camLat;
+          targetBearing = camBearing;
+          map.jumpTo({
+            center: [camLng, camLat],
+            bearing: camBearing,
             pitch: 65,
-            zoom: 17,
-            duration: 1000
+            zoom: 17
           });
+          startVelocityLoop();
         }
       } else {
+        // Stop velocity loop when leaving nav mode
+        velocityLoopRunning = false;
         map.setStyle('mapbox://styles/mapbox/dark-v11');
         map.once('style.load', () => {
           setTimeout(addRouteSources, 100);
