@@ -521,11 +521,27 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
     // Center on location
     function centerOnLocation() {
       if (currentLocation) {
-        map.flyTo({
-          center: [currentLocation.longitude, currentLocation.latitude],
-          zoom: isNavigationMode ? 17 : 15,
-          duration: 800
-        });
+        if (isNavigationMode) {
+          // Snap the velocity system to current location
+          camLng = currentLocation.longitude;
+          camLat = currentLocation.latitude;
+          camBearing = currentHeading;
+          targetLng = camLng;
+          targetLat = camLat;
+          targetBearing = camBearing;
+          map.jumpTo({
+            center: [camLng, camLat],
+            bearing: camBearing,
+            pitch: 65,
+            zoom: 17
+          });
+        } else {
+          map.flyTo({
+            center: [currentLocation.longitude, currentLocation.latitude],
+            zoom: 15,
+            duration: 800
+          });
+        }
       }
     }
     
