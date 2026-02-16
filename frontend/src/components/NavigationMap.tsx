@@ -266,33 +266,82 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
       return locationMarker;
     }
     
-    // Update location smoothly
+    // ========== VELOCITY-BASED SMOOTH CAMERA SYSTEM ==========
+    // Continuously chases the target using proportional velocity
+    let targetLng = 0, targetLat = 0, targetBearing = 0;
+    let camLng = 0, camLat = 0, camBearing = 0;
+    let lastFrameTime = 0;
+    let velocityLoopRunning = false;
+    const SPEED_POS = 5.0;
+    const SPEED_BEARING = 4.0;
+
+    function shortestAngleDelta(from, to) {
+      let d = ((to - from) % 360 + 540) % 360 - 180;
+      return d;
+    }
+
+    function startVelocityLoop() {
+      if (velocityLoopRunning) return;
+      velocityLoopRunning = true;
+      lastFrameTime = performance.now();
+      requestAnimationFrame(velocityTick);
+    }
+
+    function velocityTick(now) {
+      if (!velocityLoopRunning) return;
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+
+      const velLng = (targetLng - camLng) * SPEED_POS;
+      const velLat = (targetLat - camLat) * SPEED_POS;
+      camLng += velLng * dt;
+      camLat += velLat * dt;
+
+      const bearingDelta = shortestAngleDelta(camBearing, targetBearing);
+      camBearing += bearingDelta * SPEED_BEARING * dt;
+
+      if (isNavigationMode && map) {
+        map.jumpTo({
+          center: [camLng, camLat],
+          bearing: camBearing,
+          pitch: 65,
+          zoom: 17
+        });
+      }
+
+      if (locationMarker) {
+        locationMarker.setLngLat([camLng, camLat]);
+        if (isNavigationMode && locationMarker.getElement()) {
+          locationMarker.getElement().style.transform = 'rotate(' + camBearing + 'deg)';
+        }
+      }
+
+      requestAnimationFrame(velocityTick);
+    }
+
+    // Update location
     function updateLocation(loc) {
       if (!loc) return;
       currentLocation = loc;
       if (loc.heading !== undefined) currentHeading = loc.heading;
-      
+
       if (!locationMarker) {
         createLocationMarker(isNavigationMode);
       }
-      
-      locationMarker.setLngLat([loc.longitude, loc.latitude]).addTo(map);
-      
-      // Update rotation for nav arrow
-      if (isNavigationMode && locationMarker.getElement()) {
-        locationMarker.getElement().style.transform = 'rotate(' + currentHeading + 'deg)';
-      }
-      
-      // Smooth camera follow in navigation mode
+
+      targetLng = loc.longitude;
+      targetLat = loc.latitude;
+      targetBearing = currentHeading;
+
       if (isNavigationMode) {
-        map.easeTo({
-          center: [loc.longitude, loc.latitude],
-          bearing: currentHeading,
-          pitch: 65,
-          zoom: 17,
-          duration: 800,
-          easing: (t) => t * (2 - t) // ease out quad
-        });
+        if (!velocityLoopRunning) {
+          camLng = loc.longitude;
+          camLat = loc.latitude;
+          camBearing = currentHeading;
+          startVelocityLoop();
+        }
+      } else {
+        locationMarker.setLngLat([loc.longitude, loc.latitude]).addTo(map);
       }
     }
     
