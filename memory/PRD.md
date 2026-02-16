@@ -7,8 +7,7 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 1. **Route Refinement (P0)** - Lasso draw on map to group stops, reoptimize by sections. COMPLETED.
 2. **Floating Refine Panel (P0)** - Refine controls in floating panel over map, sidebar collapses for better map view. COMPLETED.
 3. **Smooth Navigation Camera (P0)** - Camera follows user during navigation without lag. COMPLETED (velocity-based system).
-4. **Map Alerts (P1)** - See/report alerts (Police, Speed Camera, Traffic) on map with audio warnings. NOT STARTED.
-5. **Stops List Gestures (P2)** - Swipe-to-complete/delete on stops list. DISABLED (crash risk).
+4. **Stops List Gestures (P2)** - Swipe-to-complete/delete on stops list. DISABLED (crash risk).
 
 ## Architecture
 - Frontend: React Native + Expo SDK 54 + React 19
