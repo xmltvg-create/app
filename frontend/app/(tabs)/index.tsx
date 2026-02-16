@@ -2545,19 +2545,10 @@ export default function RouteScreen() {
         gpsLat = lat;
         gpsHeading = heading;
         
-        // Use SmoothPanTo for camera movement
-        if (smoothPanTo) {
-          smoothPanTo.panTo(lng, lat, heading);
-        }
-        
-        // Use MarkerInterpolator for marker movement
-        if (markerInterpolator) {
-          markerInterpolator.moveTo(lng, lat, heading);
-        } else if (window.driverMarker) {
-          // Fallback if interpolator not ready
-          window.driverMarker.setLngLat([lng, lat]);
-          window.driverMarker.setRotation(heading);
-        }
+        // Set velocity targets — the rAF loop chases these
+        targetLng = lng;
+        targetLat = lat;
+        targetBearing = heading;
       };
       
       window.updateLiveRoute = function(geometry) {
