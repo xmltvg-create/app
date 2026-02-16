@@ -2360,11 +2360,13 @@ export default function RouteScreen() {
         const centerLat = camLat + Math.cos(headingRad) * LOOK_AHEAD;
 
         if (map) {
+          isProgrammaticMove = true;
           map.jumpTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
             pitch: 65
           });
+          isProgrammaticMove = false;
         }
       }
 
@@ -2383,20 +2385,23 @@ export default function RouteScreen() {
       const centerLng = lng + Math.sin(headingRad) * LOOK_AHEAD;
       const centerLat = lat + Math.cos(headingRad) * LOOK_AHEAD;
       if (map) {
+        isProgrammaticMove = true;
         map.jumpTo({ center: [centerLng, centerLat], bearing: bearing, pitch: 65 });
+        isProgrammaticMove = false;
       }
     }
     window.forcePanTo = forcePanTo;
 
     // Track user interactions to pause camera updates
-    map.on('dragstart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('dragend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('zoomstart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('zoomend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('rotatestart', () => { isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('rotateend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('pitchstart', () => { isUserInteracting = true; });
-    map.on('pitchend', () => { userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    // isProgrammaticMove guard prevents our own jumpTo from triggering these
+    map.on('dragstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('dragend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('zoomstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('zoomend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('rotatestart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('rotateend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    map.on('pitchstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; });
+    map.on('pitchend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
     
     // Current GPS values
     let gpsLng = currentLoc.longitude;
