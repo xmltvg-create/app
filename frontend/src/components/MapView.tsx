@@ -62,8 +62,8 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
       },
       recenterCamera: (location) => {
         const script = `
-          if (window.smoothPanTo && window.smoothPanTo.forcePanTo) {
-            window.smoothPanTo.forcePanTo(${location.longitude}, ${location.latitude}, ${location.heading || 0}, undefined, ${location.zoom || 16});
+          if (window.forcePanTo) {
+            window.forcePanTo(${location.longitude}, ${location.latitude}, ${location.heading || 0});
           } else if (window.map) {
             window.map.easeTo({
               center: [${location.longitude}, ${location.latitude}],

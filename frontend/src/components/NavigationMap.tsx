@@ -301,8 +301,13 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
       camBearing += bearingDelta * SPEED_BEARING * dt;
 
       if (isNavigationMode && map) {
+        // Offset center AHEAD of user so camera sits "behind" the direction of travel
+        const LOOK_AHEAD = 0.0004;
+        const headingRad = camBearing * Math.PI / 180;
+        const centerLng = camLng + Math.sin(headingRad) * LOOK_AHEAD;
+        const centerLat = camLat + Math.cos(headingRad) * LOOK_AHEAD;
         map.jumpTo({
-          center: [camLng, camLat],
+          center: [centerLng, centerLat],
           bearing: camBearing,
           pitch: 65,
           zoom: 17
