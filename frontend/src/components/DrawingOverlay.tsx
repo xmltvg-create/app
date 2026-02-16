@@ -103,7 +103,8 @@ export const DrawingOverlay: React.FC<DrawingOverlayProps> = ({
         if (!isActiveRef.current) return;
         const { locationX, locationY } = evt.nativeEvent;
         pathRef.current.push({ x: locationX, y: locationY });
-        if (pathRef.current.length % 3 === 0) {
+        // Update more frequently for smoother curves
+        if (pathRef.current.length % 2 === 0) {
           setCurrentPath([...pathRef.current]);
         }
       },
