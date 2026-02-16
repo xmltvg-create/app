@@ -191,7 +191,7 @@ export const NavigationMap = forwardRef<NavigationMapRef, NavigationMapProps>(
     // Initialize map
     map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/dark-v11',
+      style: 'mapbox://styles/mapbox/streets-v12',
       center: [153.1, -26.78],
       zoom: 13,
       pitch: 0,
