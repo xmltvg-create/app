@@ -34,6 +34,11 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
   - Camera and marker run on independent rAF loops, no competing easeTo animations
   - User interaction pauses camera tracking, resumes after 1.5s idle
   - NavigationMap.tsx also upgraded to same velocity system
+- **Red Teardrop Pin Markers** (COMPLETED - Feb 2026):
+  - Stop markers restyled to red teardrop pins with white circular labels
+  - Applied to planning map (index.tsx), navigation map (index.tsx), and NavigationMap.tsx component
+  - Uses clip-path for teardrop shape, drop-shadow for depth
+  - Current stop marker is larger with pulse animation
 
 ## P0/P1/P2 Backlog
 - P0: User verification of red teardrop pin markers on device (code implemented Feb 2026)
