@@ -24,6 +24,14 @@ React Native (Expo SDK 54) route optimization mobile app for delivery drivers. U
 - `/app/frontend/src/store/stopsStore.ts` - Stops state management
 - `/app/backend/server.py` - All API endpoints
 
+### Refactored Route Components (Feb 2026)
+- `/app/frontend/src/components/route/Sidebar.tsx` - Collapsible sidebar with stops list, stats, actions
+- `/app/frontend/src/components/route/RefinePanel.tsx` - Floating refine mode controls
+- `/app/frontend/src/components/route/NavigationPanel.tsx` - Navigation UI (turn instructions, speed, stop actions)
+- `/app/frontend/src/components/route/MapContainer.tsx` - WebView map wrapper with drawing overlay
+- `/app/frontend/src/components/route/StopMarker.ts` - Reusable marker CSS and JS generation
+- `/app/frontend/src/components/route/types.ts` - Shared TypeScript types and utilities
+
 ## What's Been Implemented (Feb 2026)
 - **Floating Refine Panel**: Entry button moved to floating purple pill, sidebar fully hides in refine mode
 - **Drawing Coordinate Fix**: Fraction-based mapping for native overlay → WebView coordinate conversion
