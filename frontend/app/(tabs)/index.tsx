@@ -1713,8 +1713,10 @@ export default function RouteScreen() {
     markers.forEach((m, i) => {
       const el = document.createElement('div');
       el.className = 'marker' + (m.completed ? ' marker-completed' : '');
-      el.style.backgroundColor = m.suburbColor;
-      el.textContent = m.label;
+      const label = document.createElement('span');
+      label.className = 'pin-label';
+      label.textContent = m.label;
+      el.appendChild(label);
       el.style.cursor = 'pointer';
       el.onclick = () => {
         window.safePostMessage({ 
@@ -1723,7 +1725,7 @@ export default function RouteScreen() {
           stopIndex: m.stopIndex 
         });
       };
-      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
+      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
     // Render optimization hubs (red pins)
