@@ -13,11 +13,13 @@ interface NavigationMapParams {
   initialLocationRef: MutableRefObject<{ latitude: number; longitude: number; heading?: number } | null>;
   mapStyle: "streets" | "satellite" | "hybrid";
   nightMode: boolean;
+  liveRoute: any;
+  traveledPath: any[];
 }
 
 export function useNavigationMapHtml({
   mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
-  stops, routeGeometry, initialLocationRef, mapStyle, nightMode
+  stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath
 }: NavigationMapParams): string {
   return useMemo(() => {
     if (!mapboxToken) return '';
