@@ -2124,19 +2124,28 @@ async def generoute_status(current_user: User = Depends(get_current_user)):
 # ===================== Mapbox Proxy Endpoints =====================
 
 @api_router.get("/geocode")
-async def geocode_address(query: str):
-    """Search for addresses using Mapbox Geocoding API"""
+async def geocode_address(query: str, current_user: User = Depends(get_current_user)):
+    """Search for addresses using Mapbox Geocoding API with location and proximity bias"""
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
+    
+    # Get proximity/country context from user's existing stops
+    geo_context = await get_user_geocoding_context(current_user.user_id)
+    
+    params = {
+        "access_token": MAPBOX_TOKEN,
+        "limit": 5,
+        "types": "address,poi,place"
+    }
+    if geo_context.get("proximity"):
+        params["proximity"] = geo_context["proximity"]
+    if geo_context.get("country"):
+        params["country"] = geo_context["country"]
     
     async with httpx.AsyncClient() as client:
         response = await client.get(
             f"https://api.mapbox.com/geocoding/v5/mapbox.places/{query}.json",
-            params={
-                "access_token": MAPBOX_TOKEN,
-                "limit": 5,
-                "types": "address,poi,place"
-            }
+            params=params
         )
         
         if response.status_code != 200:
