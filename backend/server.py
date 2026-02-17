@@ -838,7 +838,7 @@ async def process_import(
             continue
         
         # Geocode the address
-        geo_result = await geocode_address_async(address)
+        geo_result = await geocode_address_async(address, user_id=current_user.user_id)
         
         if not geo_result:
             failed_count += 1
