@@ -70,8 +70,9 @@ export function useNavigationMapHtml({
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; overflow: hidden; }
-    #map { width: 100%; height: 100%; }
+    #map { width: 100%; height: 100%; will-change: transform; transform: translateZ(0); }
     .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
+    .mapboxgl-canvas { will-change: transform; }
     
     .nav-arrow {
       width: 48px;
