@@ -139,8 +139,27 @@ export function useNavigationMapHtml({
       0% { transform: translate(-50%, -50%) scale(0.6); opacity: 1; }
       100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
     }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    mapboxgl.accessToken = '${mapboxToken}';
     
-    .nav-ring {
+    const currentLoc = ${currentLocJson};
+    const markers = ${markersJson};
+    const fullRoute = ${fullRouteJson};
+    const liveRoute = ${liveRouteJson};
+    const traveledPath = ${traveledPathJson};
+    
+    // Map style URLs
+    const mapStyles = {
+      streets: 'mapbox://styles/mapbox/streets-v12',
+      satellite: 'mapbox://styles/mapbox/satellite-v9',
+      hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
+    };
+    
+    const map = new mapboxgl.Map({
       container: 'map',
       style: mapStyles['${mapStyle}'],
       center: [currentLoc.longitude, currentLoc.latitude],
@@ -151,14 +170,13 @@ export function useNavigationMapHtml({
       maxPitch: 75,
       fadeDuration: 0,
       renderWorldCopies: false,
-      // Enhanced caching and performance settings
-      maxTileCacheSize: 300,           // Increased tile cache (default ~50)
-      collectResourceTiming: false,     // Disable for performance
-      crossSourceCollisions: false,     // Faster rendering
-      localIdeographFontFamily: false,  // Disable local font rendering
-      trackResize: false,               // Disable auto-resize tracking
-      preserveDrawingBuffer: false,     // Better performance
-      refreshExpiredTiles: false        // Don't refresh during navigation
+      maxTileCacheSize: 300,
+      collectResourceTiming: false,
+      crossSourceCollisions: false,
+      localIdeographFontFamily: false,
+      trackResize: false,
+      preserveDrawingBuffer: false,
+      refreshExpiredTiles: false
     });
     
     // Pre-fetch tiles in navigation direction
