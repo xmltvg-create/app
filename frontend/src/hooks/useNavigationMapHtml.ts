@@ -140,45 +140,7 @@ export function useNavigationMapHtml({
       100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
     }
     
-    .stop-marker {
-      cursor: pointer;
-      transition: opacity 0.3s ease;
-    }
-    .stop-marker svg {
-      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));
-      display: block;
-    }
-    .stop-marker.current svg {
-      filter: drop-shadow(0 0 8px rgba(229,62,62,0.5)) drop-shadow(0 2px 3px rgba(0,0,0,0.35));
-      animation: marker-pulse 1.5s infinite;
-    }
-    .stop-marker.completed { opacity: 0.4 !important; }
-    
-    @keyframes marker-pulse {
-      0%, 100% { box-shadow: 0 0 0 10px rgba(37,99,235,0.3), 0 6px 20px rgba(0,0,0,0.5); }
-      50% { box-shadow: 0 0 0 18px rgba(37,99,235,0.15), 0 6px 20px rgba(0,0,0,0.5); }
-    }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-  <script>
-    mapboxgl.accessToken = '${mapboxToken}';
-    
-    const currentLoc = ${currentLocJson};
-    const markers = ${markersJson};
-    const fullRoute = ${fullRouteJson};
-    const liveRoute = ${liveRouteJson};
-    const traveledPath = ${traveledPathJson};
-    
-    // Map style URLs
-    const mapStyles = {
-      streets: 'mapbox://styles/mapbox/streets-v12',
-      satellite: 'mapbox://styles/mapbox/satellite-v9',
-      hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
-    };
-    
-    const map = new mapboxgl.Map({
+    .nav-ring {
       container: 'map',
       style: mapStyles['${mapStyle}'],
       center: [currentLoc.longitude, currentLoc.latitude],
