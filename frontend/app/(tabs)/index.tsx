@@ -1474,16 +1474,29 @@ export default function RouteScreen() {
 
   // Planning map
   // Planning map HTML - memoized to prevent unnecessary re-renders
+  // Create a stable hash of stop coordinates for cache-busting
+  const stopsCoordHash = useMemo(() => {
+    return stops.map(s => `${s.longitude?.toFixed(6)},${s.latitude?.toFixed(6)}`).join('|');
+  }, [stops]);
+  
   const planningMapHtml = useMemo(() => {
     if (!mapboxToken) return '';
     
-    const center = stops.length > 0
-      ? [stops[0].longitude, stops[0].latitude]
+    // Validate and extract coordinates - ensure all stops have valid coords
+    const validStops = stops.filter(s => 
+      typeof s.longitude === 'number' && 
+      typeof s.latitude === 'number' &&
+      !isNaN(s.longitude) && 
+      !isNaN(s.latitude)
+    );
+    
+    const center = validStops.length > 0
+      ? [validStops[0].longitude, validStops[0].latitude]
       : currentLocation 
         ? [currentLocation.longitude, currentLocation.latitude]
-        : [-74.006, 40.7128];
+        : [153.09, -26.78]; // Default to Aroona area
     
-    const markersJson = JSON.stringify(stops.map((stop, index) => ({
+    const markersJson = JSON.stringify(validStops.map((stop, index) => ({
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
