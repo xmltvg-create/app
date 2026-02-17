@@ -1741,7 +1741,7 @@ export default function RouteScreen() {
       const shadow = document.createElement('div');
       shadow.className = 'hub-marker-shadow';
       el.appendChild(shadow);
-      const marker = new mapboxgl.Marker(el).setLngLat([hub.lng, hub.lat]).addTo(map);
+      const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([hub.lng, hub.lat]).addTo(map);
       hubMarkers.push({ marker, id: hub.id });
     });
     
