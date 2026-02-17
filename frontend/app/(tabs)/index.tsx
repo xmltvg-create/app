@@ -1550,37 +1550,12 @@ export default function RouteScreen() {
     body { width: 100%; height: 100vh; }
     #map { width: 100%; height: 100%; }
     .marker {
-      width: 30px;
-      height: 42px;
-      position: relative;
       cursor: pointer;
-      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.35));
-      transition: opacity 0.3s ease, transform 0.2s ease;
+      transition: opacity 0.3s ease;
     }
-    .marker::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0;
-      width: 30px;
-      height: 42px;
-      background: #e53e3e;
-      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-      clip-path: path('M15,0 C23.28,0 30,6.72 30,15 C30,25.5 15,42 15,42 C15,42 0,25.5 0,15 C0,6.72 6.72,0 15,0 Z');
-    }
-    .marker .pin-label {
-      position: absolute;
-      top: 3px; left: 50%;
-      transform: translateX(-50%);
-      width: 20px; height: 20px;
-      background: white;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 11px;
-      font-weight: 700;
-      color: #e53e3e;
-      z-index: 1;
+    .marker svg {
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));
+      display: block;
     }
     .marker-completed { opacity: 0.4 !important; }
     .current-loc {
