@@ -659,7 +659,7 @@ async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
 
 
 async def geocode_address_async(address: str, user_id: str = None) -> Optional[Dict[str, float]]:
-    """Geocode a single address using Mapbox API with database caching"""
+    """Geocode a single address using Mapbox API with database caching, proximity and country bias"""
     if not MAPBOX_TOKEN:
         return None
     
@@ -684,16 +684,27 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
     except Exception as e:
         logger.error(f"Cache lookup error: {e}")
     
+    # Get proximity and country context from user's existing stops
+    geo_context = {}
+    if user_id:
+        geo_context = await get_user_geocoding_context(user_id)
+    
     # Cache miss - call Mapbox API
     try:
+        params = {
+            "access_token": MAPBOX_TOKEN,
+            "limit": 1,
+            "types": "address,poi,place"
+        }
+        if geo_context.get("proximity"):
+            params["proximity"] = geo_context["proximity"]
+        if geo_context.get("country"):
+            params["country"] = geo_context["country"]
+        
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"https://api.mapbox.com/geocoding/v5/mapbox.places/{address}.json",
-                params={
-                    "access_token": MAPBOX_TOKEN,
-                    "limit": 1,
-                    "types": "address,poi,place"
-                },
+                params=params,
                 timeout=10.0
             )
             
