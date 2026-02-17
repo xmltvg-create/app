@@ -610,7 +610,55 @@ async def refresh_suburbs(current_user: User = Depends(get_current_user)):
 
 # ===================== XLS Import Endpoints =====================
 
-async def geocode_address_async(address: str) -> Optional[Dict[str, float]]:
+async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
+    """Get proximity centroid and country from user's existing stops for geocoding bias"""
+    try:
+        pipeline = [
+            {"$match": {"user_id": user_id}},
+            {"$group": {
+                "_id": None,
+                "avg_lat": {"$avg": "$latitude"},
+                "avg_lng": {"$avg": "$longitude"},
+                "count": {"$sum": 1}
+            }}
+        ]
+        result = await db.stops.aggregate(pipeline).to_list(1)
+        if result and result[0]["count"] > 0:
+            avg_lng = result[0]["avg_lng"]
+            avg_lat = result[0]["avg_lat"]
+            # Detect country via reverse geocoding of centroid (cached)
+            country = None
+            cache_key = f"country_{round(avg_lat, 2)}_{round(avg_lng, 2)}"
+            cached_country = await db.geocode_cache.find_one({"address_query": cache_key})
+            if cached_country:
+                country = cached_country.get("country_code")
+            else:
+                try:
+                    async with httpx.AsyncClient() as client:
+                        resp = await client.get(
+                            f"https://api.mapbox.com/geocoding/v5/mapbox.places/{avg_lng},{avg_lat}.json",
+                            params={"access_token": MAPBOX_TOKEN, "types": "country", "limit": 1},
+                            timeout=5.0
+                        )
+                        if resp.status_code == 200:
+                            features = resp.json().get("features", [])
+                            if features:
+                                country = features[0].get("properties", {}).get("short_code", "").lower()
+                                await db.geocode_cache.insert_one({
+                                    "address_query": cache_key,
+                                    "country_code": country,
+                                    "created_at": datetime.now(timezone.utc),
+                                    "hit_count": 1
+                                })
+                except Exception as e:
+                    logger.error(f"Country detection error: {e}")
+            return {"proximity": f"{avg_lng},{avg_lat}", "country": country}
+    except Exception as e:
+        logger.error(f"Geocoding context error: {e}")
+    return {}
+
+
+async def geocode_address_async(address: str, user_id: str = None) -> Optional[Dict[str, float]]:
     """Geocode a single address using Mapbox API with database caching"""
     if not MAPBOX_TOKEN:
         return None
