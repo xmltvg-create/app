@@ -1709,10 +1709,11 @@ export default function RouteScreen() {
     markers.forEach((m, i) => {
       const el = document.createElement('div');
       el.className = 'marker' + (m.completed ? ' marker-completed' : '');
-      const label = document.createElement('span');
-      label.className = 'pin-label';
-      label.textContent = m.label;
-      el.appendChild(label);
+      el.innerHTML = '<svg width="28" height="36" viewBox="0 0 28 36" xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="M14,0 C21.73,0 28,6.27 28,14 C28,24.5 14,36 14,36 C14,36 0,24.5 0,14 C0,6.27 6.27,0 14,0 Z" fill="#e53e3e"/>' +
+        '<circle cx="14" cy="13" r="9" fill="white"/>' +
+        '<text x="14" y="17" text-anchor="middle" font-size="11" font-weight="700" fill="#e53e3e">' + m.label + '</text>' +
+        '</svg>';
       el.style.cursor = 'pointer';
       el.onclick = () => {
         window.safePostMessage({ 
