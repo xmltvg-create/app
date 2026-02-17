@@ -456,6 +456,17 @@ async def reverse_geocode_suburb(latitude: float, longitude: float) -> Optional[
     
     return None
 
+# Debug endpoint to check stops coordinates
+@api_router.get("/debug/stops-coords")
+async def debug_stops_coords(current_user: User = Depends(get_current_user)):
+    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    return [{
+        "order": s.get("order"),
+        "address": s.get("address", "")[:50],
+        "lat": s.get("latitude"),
+        "lng": s.get("longitude")
+    } for s in stops]
+
 # ===================== Stops Endpoints =====================
 
 @api_router.get("/stops", response_model=List[Stop])
