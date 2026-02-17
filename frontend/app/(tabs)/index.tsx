@@ -123,18 +123,7 @@ export default function RouteScreen() {
   const alertCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   
   // Alert types with icons
-  const ALERT_TYPES = [
-    { type: 'police', label: 'Police', icon: 'shield', color: '#3b82f6' },
-    { type: 'speed_camera_fixed', label: 'Speed Camera', icon: 'camera', color: '#ef4444' },
-    { type: 'speed_camera_mobile', label: 'Mobile Camera', icon: 'videocam', color: '#f97316' },
-    { type: 'hazard', label: 'Hazard', icon: 'warning', color: '#eab308' },
-    { type: 'accident', label: 'Accident', icon: 'car', color: '#dc2626' },
-    { type: 'road_work', label: 'Road Work', icon: 'construct', color: '#f59e0b' },
-  ];
-  
   // Section colors
-  const SECTION_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f97316', '#a855f7', '#06b6d4', '#ec4899', '#eab308'];
-  
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
@@ -378,17 +367,6 @@ export default function RouteScreen() {
   }, [stops]);
 
   // Helper to calculate distance between two points in meters
-  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
-    const R = 6371000; // Earth's radius in meters
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-              Math.sin(dLon/2) * Math.sin(dLon/2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return R * c;
-  };
-
   const handleOptimize = async () => {
     if (stops.length < 2) {
       Alert.alert('Not enough stops', 'Add at least 2 stops to optimize your route.');
@@ -604,22 +582,6 @@ export default function RouteScreen() {
   // ========== ROUTE REFINEMENT FUNCTIONS ==========
   
   // Check if a point is inside a polygon (ray casting algorithm)
-  const isPointInPolygon = (point: { lat: number; lng: number }, polygon: { lat: number; lng: number }[]): boolean => {
-    if (polygon.length < 3) return false;
-    
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const xi = polygon[i].lng, yi = polygon[i].lat;
-      const xj = polygon[j].lng, yj = polygon[j].lat;
-      
-      if (((yi > point.lat) !== (yj > point.lat)) &&
-          (point.lng < (xj - xi) * (point.lat - yi) / (yj - yi) + xi)) {
-        inside = !inside;
-      }
-    }
-    return inside;
-  };
-  
   // Enter refine mode
   const enterRefineMode = () => {
     if (stops.length < 2) {
@@ -1243,26 +1205,6 @@ export default function RouteScreen() {
   };
 
   // Extract phone number from mobile_number field or notes
-  const extractPhoneNumber = (stop: Stop | null | undefined): string | null => {
-    if (!stop) return null;
-    
-    // First, check the mobile_number field (from XLS import)
-    if (stop.mobile_number) {
-      // Clean and return the mobile number
-      const cleaned = stop.mobile_number.toString().replace(/[-.\s()]/g, '');
-      if (cleaned.length >= 8) return cleaned;  // Valid phone number length
-    }
-    
-    // Fallback: Try to find phone number in notes
-    const notes = stop.notes || '';
-    // Match common phone number patterns
-    const phoneRegex = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}/;
-    const match = notes.match(phoneRegex);
-    if (match) return match[0].replace(/[-.\s()]/g, '');
-    
-    return null;
-  };
-
   // Handle calling customer
   const handleCallCustomer = async () => {
     const currentStop = currentLeg?.to_stop;
@@ -1347,22 +1289,6 @@ export default function RouteScreen() {
     }
   };
 
-  const formatDistance = (meters: number) => {
-    if (meters >= 1000) {
-      return `${(meters / 1000).toFixed(1)} km`;
-    }
-    return `${Math.round(meters)} m`;
-  };
-
-  const formatDuration = (seconds: number) => {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-    return `${minutes} min`;
-  };
-
   const getETA = () => {
     if (!liveRoute) return '--:--';
     const now = new Date();
@@ -1371,58 +1297,6 @@ export default function RouteScreen() {
   };
 
   // Generate consistent color for each suburb
-  const getSuburbColor = (suburb: string | null | undefined): string => {
-    if (!suburb) return '#6b7280'; // Gray for no suburb
-    
-    // Highly distinct color palette - maximized for visual differentiation
-    const colors = [
-      '#e11d48', // Bright Red
-      '#f97316', // Vivid Orange  
-      '#eab308', // Golden Yellow
-      '#22c55e', // Lime Green
-      '#10b981', // Emerald
-      '#14b8a6', // Teal
-      '#06b6d4', // Cyan
-      '#3b82f6', // Bright Blue
-      '#6366f1', // Indigo
-      '#8b5cf6', // Purple
-      '#a855f7', // Violet
-      '#d946ef', // Fuchsia
-      '#ec4899', // Pink
-      '#f43f5e', // Rose
-      '#fb923c', // Coral
-      '#4ade80', // Light Green
-      '#2dd4bf', // Aqua
-      '#60a5fa', // Sky Blue
-      '#c084fc', // Lavender
-      '#fb7185', // Salmon
-    ];
-    
-    // Simple hash function for consistent color assignment
-    let hash = 0;
-    for (let i = 0; i < suburb.length; i++) {
-      hash = suburb.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    
-    const index = Math.abs(hash) % colors.length;
-    return colors[index];
-  };
-
-  const getManeuverIcon = (type: string, modifier: string): string => {
-    if (modifier?.includes('left')) return 'arrow-back';
-    if (modifier?.includes('right')) return 'arrow-forward';
-    if (modifier?.includes('slight left')) return 'arrow-back';
-    if (modifier?.includes('slight right')) return 'arrow-forward';
-    if (modifier?.includes('sharp left')) return 'return-down-back';
-    if (modifier?.includes('sharp right')) return 'return-down-forward';
-    if (type === 'arrive') return 'flag';
-    if (type === 'depart') return 'navigate';
-    if (type === 'roundabout' || type === 'rotary') return 'sync';
-    if (type === 'merge') return 'git-merge';
-    if (type === 'fork') return 'git-branch';
-    return 'arrow-up';
-  };
-
   const completedCount = stops.filter(s => s.completed).length;
   const totalWeight = stops.reduce((sum, stop) => sum + (stop.weight || 0), 0);
   const currentLeg = navigationData?.legs[currentLegIndex];
