@@ -176,7 +176,9 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         originWhitelist={['*']}
         mixedContentMode="always"
         allowFileAccess={true}
-        cacheEnabled={true}
+        cacheEnabled={false}
+        // Force reload on html change
+        key={html.length}
         // Allow touch pass-through to content
         allowsInlineMediaPlayback={true}
       />
