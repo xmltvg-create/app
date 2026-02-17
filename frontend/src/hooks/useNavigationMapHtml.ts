@@ -522,5 +522,5 @@ export function useNavigationMapHtml({
   // CRITICAL: Do NOT include liveRoute or traveledPath in dependencies!
   // These are updated via JavaScript injection (updateLiveRoute/updateTraveledPath)
   // Including them would cause the entire map to reload on every location update
-  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry]);
+  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, mapStyle, nightMode]);
 }
