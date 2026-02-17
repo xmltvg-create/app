@@ -389,29 +389,7 @@ export function useNavigationMapHtml({
     window.driverEl = driverEl;
     window.map = map;
     
-    markers.forEach((m) => {
-      const el = document.createElement('div');
-      el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
-      const w = m.isCurrent ? 34 : 28;
-      const h = m.isCurrent ? 44 : 36;
-      const cr = m.isCurrent ? 11 : 9;
-      const cy = m.isCurrent ? 15 : 13;
-      const fs = m.isCurrent ? 13 : 11;
-      el.innerHTML = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">' +
-        '<path d="M' + (w/2) + ',0 C' + (w*0.776) + ',0 ' + w + ',' + (w*0.224) + ' ' + w + ',' + (w/2) + ' C' + w + ',' + (h*0.68) + ' ' + (w/2) + ',' + h + ' ' + (w/2) + ',' + h + ' C' + (w/2) + ',' + h + ' 0,' + (h*0.68) + ' 0,' + (w/2) + ' C0,' + (w*0.224) + ' ' + (w*0.224) + ',0 ' + (w/2) + ',0 Z" fill="#e53e3e"/>' +
-        '<circle cx="' + (w/2) + '" cy="' + cy + '" r="' + cr + '" fill="white"/>' +
-        '<text x="' + (w/2) + '" y="' + (cy+4) + '" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="#e53e3e">' + m.label + '</text>' +
-        '</svg>';
-      el.style.cursor = 'pointer';
-      el.onclick = () => {
-        window.safePostMessage({ 
-          type: 'MARKER_CLICKED', 
-          stopId: m.stopId, 
-          stopIndex: m.stopIndex 
-        });
-      };
-      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
-    });
+    // Stop markers rendered as GeoJSON symbol layer inside map.on('load') for GPU acceleration
     
     map.on('load', () => {
       // Grey traveled path (where you've been) - initially empty, updated via JS injection
