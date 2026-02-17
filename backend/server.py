@@ -749,9 +749,12 @@ async def process_import(
             detail=f"Address column '{field_mapping.address}' not found in file"
         )
     
-    # Get current max order
-    existing_stops = await db.stops.find({"user_id": current_user.user_id}).to_list(1000)
-    max_order = max([s.get("order", 0) for s in existing_stops], default=-1)
+    # Get current max order efficiently - only fetch the highest order value
+    max_order_doc = await db.stops.find(
+        {"user_id": current_user.user_id},
+        {"order": 1, "_id": 0}
+    ).sort("order", -1).limit(1).to_list(1)
+    max_order = max_order_doc[0]["order"] if max_order_doc else -1
     
     success_count = 0
     failed_count = 0
