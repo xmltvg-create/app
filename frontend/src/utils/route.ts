@@ -92,12 +92,10 @@ export const extractPhoneNumber = (stop: any): string | null => {
 export const SECTION_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f97316', '#a855f7', '#06b6d4', '#ec4899', '#eab308'];
 
 export const ALERT_TYPES = [
-  { type: 'dog', label: 'Aggressive Dog', icon: 'paw' },
-  { type: 'gate', label: 'Locked Gate', icon: 'lock-closed' },
-  { type: 'road_closure', label: 'Road Closed', icon: 'warning' },
-  { type: 'construction', label: 'Construction', icon: 'construct' },
-  { type: 'flooding', label: 'Flooding', icon: 'water' },
-  { type: 'narrow_road', label: 'Narrow Road', icon: 'resize' },
-  { type: 'no_access', label: 'No Vehicle Access', icon: 'car' },
-  { type: 'other', label: 'Other Hazard', icon: 'alert-circle' },
+  { type: 'police', label: 'Police', icon: 'shield', color: '#3b82f6' },
+  { type: 'speed_camera_fixed', label: 'Speed Camera', icon: 'camera', color: '#ef4444' },
+  { type: 'speed_camera_mobile', label: 'Mobile Camera', icon: 'videocam', color: '#f97316' },
+  { type: 'hazard', label: 'Hazard', icon: 'warning', color: '#eab308' },
+  { type: 'accident', label: 'Accident', icon: 'car', color: '#dc2626' },
+  { type: 'road_work', label: 'Road Work', icon: 'construct', color: '#f59e0b' },
 ];
