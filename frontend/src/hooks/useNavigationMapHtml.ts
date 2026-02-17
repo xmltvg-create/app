@@ -1,6 +1,7 @@
 import { useMemo, MutableRefObject } from "react";
 import { Stop } from "../store/stopsStore";
 import { NavigationData, NavigationLeg } from "../types/route";
+import { getSuburbColor } from "../utils/route";
 
 interface NavigationMapParams {
   mapboxToken: string;
