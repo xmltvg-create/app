@@ -2536,7 +2536,7 @@ export default function RouteScreen() {
           stopIndex: m.stopIndex 
         });
       };
-      new mapboxgl.Marker(el).setLngLat([m.lng, m.lat]).addTo(map);
+      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
     });
     
     map.on('load', () => {
