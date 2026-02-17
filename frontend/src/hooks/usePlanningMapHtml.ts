@@ -84,15 +84,6 @@ export function usePlanningMapHtml({
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; }
     #map { width: 100%; height: 100%; }
-    .marker {
-      cursor: pointer;
-      transition: opacity 0.3s ease;
-    }
-    .marker svg {
-      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));
-      display: block;
-    }
-    .marker-completed { opacity: 0.4 !important; }
     .current-loc {
       width: 16px;
       height: 16px;
