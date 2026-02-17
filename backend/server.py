@@ -465,9 +465,12 @@ async def get_stops(current_user: User = Depends(get_current_user)):
 
 @api_router.post("/stops", response_model=Stop)
 async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_current_user)):
-    # Get current max order
-    existing_stops = await db.stops.find({"user_id": current_user.user_id}).to_list(1000)
-    max_order = max([s.get("order", 0) for s in existing_stops], default=-1)
+    # Get current max order efficiently - only fetch the highest order value
+    max_order_doc = await db.stops.find(
+        {"user_id": current_user.user_id},
+        {"order": 1, "_id": 0}
+    ).sort("order", -1).limit(1).to_list(1)
+    max_order = max_order_doc[0]["order"] if max_order_doc else -1
     
     # Determine suburb: use provided suburb, or extract from address, or use reverse geocoding
     suburb = stop_data.suburb
