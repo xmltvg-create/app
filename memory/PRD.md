@@ -6,17 +6,45 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 ## Architecture
 - **Frontend**: React Native (Expo), Mapbox GL JS in WebView, Zustand state management
 - **Backend**: Python FastAPI, MongoDB
-- **Key Files**:
-  - `/app/frontend/app/(tabs)/index.tsx` - Main monolithic route screen (~4800 lines)
-  - `/app/backend/server.py` - Backend API (~2700 lines)
-  - `/app/frontend/src/store/stopsStore.ts` - Zustand store for stops
-  - `/app/frontend/src/components/MapView.tsx` - WebView map wrapper
+
+### File Structure
+```
+/app/frontend/
+  app/(tabs)/index.tsx          # Main route screen (~3500 lines, orchestration layer)
+  src/
+    hooks/
+      usePlanningMapHtml.ts     # Planning map HTML generation (649 lines)
+      useNavigationMapHtml.ts   # Navigation map HTML generation (529 lines)
+    types/
+      route.ts                  # Shared types (ViewMode, NavigationData, etc.)
+    utils/
+      route.ts                  # Utility functions (formatDistance, getSuburbColor, etc.)
+    store/
+      stopsStore.ts             # Zustand store for stops
+    components/
+      MapView.tsx               # WebView map wrapper
+      DrawingOverlay.tsx        # Freehand lasso drawing
+      NavigationMap.tsx          # Native navigation map
+      route/                    # Pre-extracted components (NOT integrated yet)
+        Sidebar.tsx
+        NavigationPanel.tsx
+        RefinePanel.tsx
+        MapContainer.tsx
+
+/app/backend/
+  server.py                     # FastAPI backend (~2700 lines)
+```
 
 ## What's Been Implemented
 
-### Feb 17, 2026
-- **Pin marker fix**: Changed markers from CSS pseudo-elements with clip-path to inline SVG pins for reliable rendering
-- **Geocoding improvements**: Added proximity bias (centroid of existing stops) and country detection to both address search and batch import geocoding
+### Feb 17, 2026 (Session 2)
+- **Pin marker fix**: Changed markers from CSS pseudo-elements with clip-path to inline SVG pins
+- **Geocoding improvements**: Added proximity bias and country detection to geocoding
+- **Refactoring Phase 1**: Extracted 1283 lines from index.tsx (4783 → 3500 lines)
+  - Created `usePlanningMapHtml` hook (649 lines)
+  - Created `useNavigationMapHtml` hook (529 lines)
+  - Created shared `types/route.ts` (42 lines)
+  - Created shared `utils/route.ts` (101 lines)
 - **Updated ngrok URL**: Fixed stale EXPO_PACKAGER_PROXY_URL
 
 ### Previous Sessions
@@ -27,17 +55,14 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 - Refine mode with lasso selection for section-based optimization
 - Freehand Bezier curve lasso drawing
 - Detailed `streets-v12` map style
-- Red pin-style markers with numbered labels
+- Red pin-style SVG markers with numbered labels
 - Velocity-based smooth navigation camera
 - Optimization hubs for multi-depot routing
 
 ## Prioritized Backlog
 
-### P0 (Critical)
-- None currently
-
 ### P1 (High)
-- Integrate refactored components from `/app/frontend/src/components/refactored/` into `index.tsx` to reduce monolith
+- **Refactoring Phase 2**: Extract navigation logic, refine mode logic, and sidebar JSX from index.tsx (~3500 → ~1200 lines target)
 - Verify lasso drawing artifact fix (drawing clears on exit refine mode)
 
 ### P2 (Medium)
