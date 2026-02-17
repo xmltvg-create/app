@@ -460,6 +460,87 @@ export function useNavigationMapHtml({
         paint: { 'line-color': '#60a5fa', 'line-width': 6 }
       });
       
+      // ========== GPU-ACCELERATED STOP MARKERS (GeoJSON Symbol Layer) ==========
+      var pinSvg = '<svg width="56" height="72" viewBox="0 0 28 36" xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="M14,0 C21.73,0 28,6.27 28,14 C28,24.5 14,36 14,36 C14,36 0,24.5 0,14 C0,6.27 6.27,0 14,0 Z" fill="#e53e3e"/>' +
+        '<circle cx="14" cy="13" r="9" fill="white"/>' +
+        '</svg>';
+      var pinCurrentSvg = '<svg width="68" height="88" viewBox="0 0 34 44" xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="M17,0 C26.39,0 34,7.61 34,17 C34,29.92 17,44 17,44 C17,44 0,29.92 0,17 C0,7.61 7.61,0 17,0 Z" fill="#e53e3e"/>' +
+        '<circle cx="17" cy="15" r="11" fill="white"/>' +
+        '</svg>';
+      
+      var imagesLoaded = 0;
+      var totalImages = 2;
+      function onImageLoaded() {
+        imagesLoaded++;
+        if (imagesLoaded < totalImages) return;
+        
+        map.addSource('nav-stops', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: markers.map(function(m) {
+              return {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [m.lng, m.lat] },
+                properties: {
+                  label: m.label,
+                  stopId: m.stopId,
+                  stopIndex: m.stopIndex,
+                  completed: m.completed ? 1 : 0,
+                  isCurrent: m.isCurrent ? 1 : 0
+                }
+              };
+            })
+          }
+        });
+        
+        map.addLayer({
+          id: 'nav-stops-icons',
+          type: 'symbol',
+          source: 'nav-stops',
+          layout: {
+            'icon-image': ['case', ['==', ['get', 'isCurrent'], 1], 'pin-current', 'pin-red'],
+            'icon-size': 1,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'text-allow-overlap': true,
+            'text-field': ['get', 'label'],
+            'text-size': ['case', ['==', ['get', 'isCurrent'], 1], 13, 11],
+            'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+            'text-offset': ['case', ['==', ['get', 'isCurrent'], 1], ['literal', [0, -2.5]], ['literal', [0, -2.1]]],
+            'text-anchor': 'center'
+          },
+          paint: {
+            'text-color': '#e53e3e',
+            'icon-opacity': ['case', ['==', ['get', 'completed'], 1], 0.4, 1],
+            'text-opacity': ['case', ['==', ['get', 'completed'], 1], 0.4, 1]
+          }
+        });
+        
+        map.on('click', 'nav-stops-icons', function(e) {
+          if (e.features && e.features[0]) {
+            var props = e.features[0].properties;
+            window.safePostMessage({
+              type: 'MARKER_CLICKED',
+              stopId: props.stopId,
+              stopIndex: props.stopIndex
+            });
+          }
+        });
+        map.on('mouseenter', 'nav-stops-icons', function() { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', 'nav-stops-icons', function() { map.getCanvas().style.cursor = ''; });
+      }
+      
+      var pinImg = new Image(56, 72);
+      pinImg.onload = function() { map.addImage('pin-red', pinImg, { pixelRatio: 2 }); onImageLoaded(); };
+      pinImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pinSvg);
+      
+      var pinCurImg = new Image(68, 88);
+      pinCurImg.onload = function() { map.addImage('pin-current', pinCurImg, { pixelRatio: 2 }); onImageLoaded(); };
+      pinCurImg.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pinCurrentSvg);
+      
       // Expose global update functions for JS injection (prevents WebView reload!)
       window.updateDriverLocation = function(lat, lng, heading) {
         // Update GPS values
