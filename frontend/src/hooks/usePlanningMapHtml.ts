@@ -92,13 +92,15 @@ export function usePlanningMapHtml({
       border-radius: 50%;
       box-shadow: 0 0 10px rgba(59,130,246,0.5);
     }
-      width: 16px;
-      height: 16px;
-      background: #3b82f6;
-      border: 3px solid white;
-      border-radius: 50%;
-      box-shadow: 0 0 10px rgba(59,130,246,0.5);
+    .marker {
+      cursor: pointer;
+      transition: opacity 0.3s ease;
     }
+    .marker svg {
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));
+      display: block;
+    }
+    .marker-completed { opacity: 0.4 !important; }
     .hub-marker {
       width: 30px;
       height: 40px;
