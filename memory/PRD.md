@@ -13,8 +13,8 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
   app/(tabs)/index.tsx          # Main route screen (~3500 lines, orchestration layer)
   src/
     hooks/
-      usePlanningMapHtml.ts     # Planning map HTML generation (649 lines)
-      useNavigationMapHtml.ts   # Navigation map HTML generation (529 lines)
+      usePlanningMapHtml.ts     # Planning map HTML generation (688 lines)
+      useNavigationMapHtml.ts   # Navigation map HTML generation (569 lines)
     types/
       route.ts                  # Shared types (ViewMode, NavigationData, etc.)
     utils/
@@ -22,7 +22,7 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
     store/
       stopsStore.ts             # Zustand store for stops
     components/
-      MapView.tsx               # WebView map wrapper
+      MapView.tsx               # WebView map wrapper (React.memo, GPU-accelerated)
       DrawingOverlay.tsx        # Freehand lasso drawing
       NavigationMap.tsx          # Native navigation map
       route/                    # Pre-extracted components (NOT integrated yet)
@@ -37,14 +37,28 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 
 ## What's Been Implemented
 
+### Feb 17, 2026 (Session 3) - Performance Optimization
+- **GeoJSON Symbol Layers**: Replaced 100+ DOM-based markers with GPU-accelerated GeoJSON source + symbol layers in both planning and navigation maps
+  - Planning map: Single pin SVG icon loaded as map image, text labels via `text-field`
+  - Navigation map: Two pin icons (regular + current stop), data-driven styling for completed/current states
+  - Click handling via `map.on('click', layer)` instead of individual DOM onclick handlers
+  - Eliminates layout thrashing during pan/zoom (DOM reflow per marker per frame → zero)
+- **Summary of all performance optimizations now in place**:
+  - GPU hardware acceleration (`will-change: transform`, `transform: translateZ(0)`)
+  - `React.memo` on `MapViewComponent` (skip re-renders when html unchanged)
+  - iframe `srcdoc` diffing (prevent iframe remount on data change)
+  - WebView `cacheEnabled={true}` (tile caching)
+  - Navigation map: increased `maxTileCacheSize: 300`, disabled `trackResize`, `refreshExpiredTiles`
+  - Smooth `fitBounds` with `duration: 1000` and easeOut easing
+  - Velocity-based camera system (navigation mode) with `requestAnimationFrame` loop
+
 ### Feb 17, 2026 (Session 2)
 - **Pin marker fix**: Changed markers from CSS pseudo-elements with clip-path to inline SVG pins
 - **Geocoding improvements**: Added proximity bias and country detection to geocoding
 - **Refactoring Phase 1**: Extracted 1283 lines from index.tsx (4783 → 3500 lines)
-  - Created `usePlanningMapHtml` hook (649 lines)
-  - Created `useNavigationMapHtml` hook (529 lines)
-  - Created shared `types/route.ts` (42 lines)
-  - Created shared `utils/route.ts` (101 lines)
+  - Created `usePlanningMapHtml` hook
+  - Created `useNavigationMapHtml` hook
+  - Created shared `types/route.ts` and `utils/route.ts`
 - **Updated ngrok URL**: Fixed stale EXPO_PACKAGER_PROXY_URL
 
 ### Previous Sessions
