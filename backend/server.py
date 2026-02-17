@@ -2183,7 +2183,8 @@ async def get_directions(coordinates: str):
             "distance": total_distance,
             "duration": total_duration,
             "steps": all_steps,
-            "legs": all_legs
+            "legs": all_legs,
+            "waypoints": []  # Waypoints not available for batched requests
         }
     
     # Single request for <= 25 waypoints
