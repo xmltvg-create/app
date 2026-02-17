@@ -1714,6 +1714,10 @@ export default function RouteScreen() {
         .addTo(map);
     }
     
+    // DEBUG: Log markers and route for coordinate debugging
+    console.log('MARKERS DATA:', JSON.stringify(markers.slice(0,3)));
+    console.log('ROUTE START:', routeGeometry?.coordinates?.slice(0,3));
+    
     markers.forEach((m, i) => {
       const el = document.createElement('div');
       el.className = 'marker' + (m.completed ? ' marker-completed' : '');
