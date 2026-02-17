@@ -29,9 +29,14 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { MapViewComponent, MapViewRef } from '../../src/components/MapView';
 import { DrawingOverlay } from '../../src/components/DrawingOverlay';
-
-// Note: Refactored components available at '../../src/components/route'
-// Can be used for new features or gradual migration
+import { ViewMode, NavigationLeg, NavigationData, LiveRoute, OptimizationHub, DrawnSection } from '../../src/types/route';
+import { usePlanningMapHtml } from '../../src/hooks/usePlanningMapHtml';
+import { useNavigationMapHtml } from '../../src/hooks/useNavigationMapHtml';
+import {
+  calculateDistance, formatDistance, formatDuration, getSuburbColor,
+  getManeuverIcon, isPointInPolygon, extractPhoneNumber,
+  SECTION_COLORS, ALERT_TYPES,
+} from '../../src/utils/route';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
