@@ -456,8 +456,9 @@ export default function RouteScreen() {
     });
     
     if (result && result.stops) {
-      // Backend already updates the order in database, just refresh stops
-      await fetchStops();
+      // The store already has the optimized stops from optimizeRoute()
+      // No need to fetchStops() - it was causing a race condition where
+      // the DB wasn't fully updated yet
       
       // Show optimization result
       Alert.alert(
