@@ -370,7 +370,8 @@ async def exchange_session(request: Request, response: Response):
         "user_id": user_id,
         "email": session_data.email,
         "name": session_data.name,
-        "picture": session_data.picture
+        "picture": session_data.picture,
+        "session_token": session_data.session_token
     }
 
 @api_router.get("/auth/me")
