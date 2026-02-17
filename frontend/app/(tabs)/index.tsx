@@ -2718,6 +2718,7 @@ export default function RouteScreen() {
         {mapboxToken ? (
           <>
             <MapViewComponent 
+              key={`map-${stopsCoordHash.substring(0, 20)}`}
               ref={mapRef}
               html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
               style={styles.map}
