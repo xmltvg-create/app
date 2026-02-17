@@ -16,18 +16,19 @@ export interface MapViewRef {
   recenterCamera: (location: { latitude: number; longitude: number; heading?: number; zoom?: number }) => void;
 }
 
-export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
+const MapViewInner = forwardRef<MapViewRef, MapViewProps>(
   ({ html, style, onMapReady, onMessage }, ref) => {
     const webViewRef = useRef<any>(null);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const isReadyRef = useRef(false);
+    const lastHtmlRef = useRef('');
 
     const injectJS = useCallback((script: string) => {
       if (Platform.OS === 'web') {
         try {
           iframeRef.current?.contentWindow?.postMessage({ type: 'EXEC_JS', script }, '*');
         } catch (e) {
-          console.log('Iframe injection error:', e);
+          // silent
         }
       } else {
         webViewRef.current?.injectJavaScript(`${script}; true;`);
@@ -37,31 +38,28 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
     useImperativeHandle(ref, () => ({
       injectJS,
       updateLocation: (location) => {
-        const script = `
+        injectJS(`
           if (window.updateDriverLocation) {
             window.updateDriverLocation(${location.latitude}, ${location.longitude}, ${location.heading || 0});
           }
-        `;
-        injectJS(script);
+        `);
       },
       updateLiveRoute: (geometry) => {
-        const script = `
+        injectJS(`
           if (window.updateLiveRoute) {
             window.updateLiveRoute(${JSON.stringify(geometry)});
           }
-        `;
-        injectJS(script);
+        `);
       },
       updateTraveledPath: (path) => {
-        const script = `
+        injectJS(`
           if (window.updateTraveledPath) {
             window.updateTraveledPath(${JSON.stringify(path)});
           }
-        `;
-        injectJS(script);
+        `);
       },
       recenterCamera: (location) => {
-        const script = `
+        injectJS(`
           if (window.forcePanTo) {
             window.forcePanTo(${location.longitude}, ${location.latitude}, ${location.heading || 0});
           } else if (window.map) {
@@ -72,8 +70,7 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
               duration: 500
             });
           }
-        `;
-        injectJS(script);
+        `);
       },
     }));
 
@@ -93,6 +90,14 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
       }
     }, [onMapReady, onMessage]);
 
+    // Web: update iframe srcDoc only when html actually changes (prevents remount)
+    useEffect(() => {
+      if (Platform.OS === 'web' && iframeRef.current && html !== lastHtmlRef.current) {
+        lastHtmlRef.current = html;
+        iframeRef.current.srcdoc = html;
+      }
+    }, [html]);
+
     if (Platform.OS === 'web') {
       return (
         <View style={[styles.container, style]}>
@@ -103,6 +108,8 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
               width: '100%',
               height: '100%',
               border: 'none',
+              willChange: 'transform',
+              transform: 'translateZ(0)',
             }}
             title="Map"
           />
@@ -112,10 +119,8 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
 
     const { WebView } = require('react-native-webview');
     
-    // Injected script to ensure ReactNativeWebView is properly set up on Android
     const injectedJavaScript = `
       (function() {
-        // Ensure window.ReactNativeWebView exists
         if (!window.ReactNativeWebView) {
           window.ReactNativeWebView = {
             postMessage: function(data) {
@@ -123,19 +128,14 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
             }
           };
         }
-        
-        // Create a safe postMessage wrapper
         window.safePostMessage = function(message) {
           try {
             var msgStr = typeof message === 'string' ? message : JSON.stringify(message);
             if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
               window.ReactNativeWebView.postMessage(msgStr);
             }
-          } catch(e) {
-            console.log('PostMessage error:', e);
-          }
+          } catch(e) {}
         };
-        
         true;
       })();
     `;
@@ -145,20 +145,15 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
         ref={webViewRef}
         source={{ html }}
         style={[styles.container, style]}
-        // Critical touch handling props
         scrollEnabled={false}
         nestedScrollEnabled={false}
         overScrollMode="never"
         bounces={false}
-        // Android-specific touch handling
         androidLayerType="hardware"
-        // Required for JavaScript
         javaScriptEnabled={true}
         domStorageEnabled={true}
-        // Inject JS early
         injectedJavaScript={injectedJavaScript}
         injectedJavaScriptBeforeContentLoaded={injectedJavaScript}
-        // Message handling
         onMessage={(event: any) => {
           try {
             const data = JSON.parse(event.nativeEvent.data);
@@ -168,23 +163,23 @@ export const MapViewComponent = forwardRef<MapViewRef, MapViewProps>(
             } else if (data.type && onMessage) {
               onMessage(data);
             }
-          } catch (e) {
-            console.log('WebView message parse error:', e);
-          }
+          } catch (e) {}
         }}
-        // Content settings
         originWhitelist={['*']}
         mixedContentMode="always"
         allowFileAccess={true}
-        cacheEnabled={false}
-        // Force reload on html change
-        key={html.length}
-        // Allow touch pass-through to content
+        cacheEnabled={true}
         allowsInlineMediaPlayback={true}
       />
     );
   }
 );
+
+// Wrap in React.memo — only re-render when html content or callbacks actually change
+export const MapViewComponent = React.memo(MapViewInner, (prev, next) => {
+  // Only re-render if html changed (skip callback identity changes)
+  return prev.html === next.html;
+});
 
 const styles = StyleSheet.create({
   container: {
