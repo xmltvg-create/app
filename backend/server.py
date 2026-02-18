@@ -2782,7 +2782,23 @@ async def get_alert_types():
 
 @api_router.get("/health")
 async def health_check():
-    return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+    """Health check endpoint with MongoDB connection verification"""
+    try:
+        # Verify MongoDB connection
+        await db.command('ping')
+        return {
+            "status": "healthy",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "database": "connected"
+        }
+    except Exception as e:
+        logger.error(f"Health check failed: {str(e)}")
+        return {
+            "status": "unhealthy",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "database": "disconnected",
+            "error": str(e)
+        }
 
 # Include router
 app.include_router(api_router)
@@ -2795,6 +2811,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.on_event("startup")
+async def startup_db_client():
+    """Verify MongoDB connection on startup"""
+    max_retries = 5
+    retry_delay = 2
+    
+    for attempt in range(max_retries):
+        try:
+            # Test MongoDB connection
+            await db.command('ping')
+            logger.info("✅ MongoDB connection established successfully")
+            
+            # Log connection info (without exposing credentials)
+            logger.info(f"Connected to database: {os.environ['DB_NAME']}")
+            return
+        except Exception as e:
+            logger.warning(f"MongoDB connection attempt {attempt + 1}/{max_retries} failed: {str(e)}")
+            if attempt < max_retries - 1:
+                logger.info(f"Retrying in {retry_delay} seconds...")
+                await asyncio.sleep(retry_delay)
+            else:
+                logger.error("❌ Failed to connect to MongoDB after all retries")
+                logger.error("Application will continue but database operations will fail")
+                # Don't raise exception - let app start but log the issue
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    client.close()
+    """Close MongoDB connection on shutdown"""
+    try:
+        client.close()
+        logger.info("MongoDB connection closed successfully")
+    except Exception as e:
+        logger.error(f"Error closing MongoDB connection: {str(e)}")
