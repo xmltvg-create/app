@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 
 # Backend URL from frontend .env
-BACKEND_URL = "https://smooth-nav-maps.preview.emergentagent.com/api"
+BACKEND_URL = "https://map-nav-fix.preview.emergentagent.com/api"
 TEST_SESSION_TOKEN = "test_session_123"
 
 class Colors:
