@@ -2844,3 +2844,36 @@ async def shutdown_db_client():
         logger.info("MongoDB connection closed successfully")
     except Exception as e:
         logger.error(f"Error closing MongoDB connection: {str(e)}")
+
+# Root-level health check for Kubernetes probes (without /api prefix)
+@app.get("/health")
+async def root_health_check():
+    """Root health check endpoint for Kubernetes liveness/readiness probes"""
+    try:
+        # Quick ping to verify MongoDB connection
+        await db.command('ping')
+        return {"status": "ok", "service": "route-optimizer"}
+    except Exception as e:
+        logger.error(f"Root health check failed: {str(e)}")
+        # Return 200 but indicate unhealthy to prevent pod restarts during transient issues
+        return {"status": "degraded", "service": "route-optimizer", "error": "database_unavailable"}
+
+@app.get("/ready")
+async def readiness_check():
+    """Kubernetes readiness probe - checks if app is ready to serve traffic"""
+    try:
+        # Verify database is accessible
+        await db.command('ping')
+        return {"ready": True, "database": "connected"}
+    except Exception as e:
+        logger.error(f"Readiness check failed: {str(e)}")
+        return JSONResponse(
+            status_code=503,
+            content={"ready": False, "database": "disconnected", "error": str(e)}
+        )
+
+@app.get("/live")
+async def liveness_check():
+    """Kubernetes liveness probe - checks if app is alive (less strict than readiness)"""
+    # Simple check - if the app can respond, it's alive
+    return {"alive": True}
