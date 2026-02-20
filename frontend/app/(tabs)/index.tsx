@@ -900,9 +900,35 @@ export default function RouteScreen() {
       return;
     }
     
+    // Get current location FIRST before starting navigation
+    let userLocation = currentLocation;
+    if (!userLocation) {
+      try {
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+        userLocation = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          heading: location.coords.heading || 0,
+        };
+        setCurrentLocation(userLocation);
+        console.log('✅ Got current location for navigation:', userLocation);
+      } catch (error) {
+        console.error('❌ Could not get current location:', error);
+        Alert.alert(
+          'Location Required', 
+          'Please enable location services to start navigation.',
+          [{ text: 'OK', style: 'cancel' }]
+        );
+        return;
+      }
+    }
+    
     // Reset to first stop when starting navigation
     setCurrentLegIndex(0);
     
+    // Fetch navigation data with current location
     await fetchNavigationData();
     setShowAlgorithmPicker(false);
     setViewMode('navigating');
