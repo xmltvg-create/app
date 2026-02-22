@@ -518,51 +518,19 @@ export default function RouteScreen() {
 
   // Clear all stops and start new route
   const handleNewRoute = async () => {
-    console.log('=== NEW ROUTE TAPPED === stops:', stops.length);
-    Alert.alert(
-      'Clear Route?',
-      `Delete all ${stops.length} stops and start fresh?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: async () => {
-            // Clear UI immediately
-            setRouteGeometry(null);
-            setRouteStats(null);
-            setOptimizationHubs([]);
-            setNavigationData(null);
-            setCurrentLegIndex(0);
-            setViewMode('planning');
-            setIsRefineMode(false);
-            setIsActivelyDrawing(false);
-            setDrawnSections([]);
-
-            if (stops.length > 0) {
-              try {
-                const token = await AsyncStorage.getItem('session_token');
-                const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
-                const resp = await fetch(`${BACKEND}/api/stops/clear`, {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-                  },
-                });
-                console.log('Clear response:', resp.status);
-              } catch (e) {
-                console.error('Clear error:', e);
-              }
-            }
-            // Always refresh
-            await fetchStops();
-            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-          },
-        },
-      ]
-    );
+    // Clear all local UI state immediately - no API call needed
+    setRouteGeometry(null);
+    setRouteStats(null);
+    setOptimizationHubs([]);
+    setNavigationData(null);
+    setCurrentLegIndex(0);
+    setViewMode('planning');
+    setIsRefineMode(false);
+    setIsActivelyDrawing(false);
+    setDrawnSections([]);
+    // Clear stops in the store directly
+    useStopsStore.setState({ stops: [] });
+    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
   };
 
   // ========== ROUTE REFINEMENT FUNCTIONS ==========
