@@ -248,6 +248,18 @@ export function usePlanningMapHtml({
         '</svg>';
       el.style.cursor = 'pointer';
       el.onclick = function() {
+        // Smooth camera animation to marker
+        var markerLng = parseFloat(m.lng);
+        var markerLat = parseFloat(m.lat);
+        map.flyTo({
+          center: [markerLng, markerLat],
+          zoom: Math.max(map.getZoom(), 15), // Zoom in if currently zoomed out
+          essential: true,
+          duration: 1200,
+          curve: 1.42,
+          easing: function(t) { return t * (2 - t); } // easeOutQuad
+        });
+        
         window.safePostMessage({ 
           type: 'MARKER_CLICKED', 
           stopId: m.stopId, 
