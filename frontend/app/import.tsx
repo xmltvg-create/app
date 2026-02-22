@@ -42,13 +42,14 @@ const FIELD_OPTIONS = [
 
 export default function ImportScreen() {
   const router = useRouter();
-  const { fetchStops } = useStopsStore();
+  const { fetchStops, stops } = useStopsStore();
   
   const [step, setStep] = useState<'upload' | 'mapping' | 'processing' | 'done'>('upload');
   const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [mapping, setMapping] = useState<FieldMapping>({ address: '' });
   const [loading, setLoading] = useState(false);
+  const [replaceExisting, setReplaceExisting] = useState(true);
   const [importResult, setImportResult] = useState<{
     success_count: number;
     failed_count: number;
