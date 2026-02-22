@@ -75,7 +75,10 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 
 ### Feb 22, 2026 (Session 5) - P0/P1 Fixes
 - **P0 Fix (Expo OTA)**: Cleaned up `app.json` - removed bad `url: "http://localhost:3000"` and `runtimeVersion` fields that were causing "Failed to download remote update" errors on device
-- **P1 Fix (New Route button)**: Added "New Route" button (red refresh icon) to the collapsed sidebar quick actions so it's always accessible even when sidebar is collapsed
+- **P1 Fix (New Route button)**: 
+  - Added "New Route" button (red refresh icon) to collapsed sidebar quick actions — always accessible
+  - Rewrote `handleNewRoute` to skip confirmation dialog and immediately delete stops via store's `deleteAllStops()`, clearing all route state instantly
+  - Wrapped Haptics calls in try/catch to prevent silent failures
 
 ## Prioritized Backlog
 
