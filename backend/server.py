@@ -540,6 +540,13 @@ async def delete_all_stops(current_user: User = Depends(get_current_user)):
     result = await db.stops.delete_many({"user_id": current_user.user_id})
     return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
 
+@api_router.post("/stops/clear")
+async def clear_all_stops(current_user: User = Depends(get_current_user)):
+    """Clear all stops - POST alternative for proxies that block DELETE"""
+    result = await db.stops.delete_many({"user_id": current_user.user_id})
+    return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
+
+
 @api_router.delete("/stops/{stop_id}")
 async def delete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
     result = await db.stops.delete_one({"id": stop_id, "user_id": current_user.user_id})
