@@ -399,6 +399,30 @@ export function useNavigationMapHtml({
         '</svg>';
       el.style.cursor = 'pointer';
       el.onclick = function() {
+        // Smooth camera animation to marker (only in navigation mode without auto-chase)
+        var markerLng = parseFloat(m.lng);
+        var markerLat = parseFloat(m.lat);
+        
+        // Temporarily disable user interaction lock to allow manual inspect
+        isUserInteracting = false;
+        clearTimeout(userInteractionTimeout);
+        
+        // Smooth fly to clicked stop
+        map.flyTo({
+          center: [markerLng, markerLat],
+          zoom: Math.max(map.getZoom(), 16),
+          pitch: 45, // Less aggressive pitch for better stop viewing
+          essential: true,
+          duration: 1000,
+          curve: 1.42,
+          easing: function(t) { return t * (2 - t); }
+        });
+        
+        // Set a longer timeout before auto-chase resumes
+        userInteractionTimeout = setTimeout(function() {
+          isUserInteracting = false;
+        }, 8000); // 8 seconds to view stop info
+        
         window.safePostMessage({ 
           type: 'MARKER_CLICKED', 
           stopId: m.stopId, 
