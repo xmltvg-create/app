@@ -73,6 +73,10 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 - Velocity-based smooth navigation camera
 - Optimization hubs for multi-depot routing
 
+### Feb 22, 2026 (Session 5) - P0/P1 Fixes
+- **P0 Fix (Expo OTA)**: Cleaned up `app.json` - removed bad `url: "http://localhost:3000"` and `runtimeVersion` fields that were causing "Failed to download remote update" errors on device
+- **P1 Fix (New Route button)**: Added "New Route" button (red refresh icon) to the collapsed sidebar quick actions so it's always accessible even when sidebar is collapsed
+
 ## Prioritized Backlog
 
 ### P1 (High)
