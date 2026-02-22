@@ -233,7 +233,7 @@ export function usePlanningMapHtml({
       const locEl = document.createElement('div');
       locEl.className = 'current-loc';
       new mapboxgl.Marker(locEl)
-        .setLngLat([currentLoc.longitude, currentLoc.latitude])
+        .setLngLat([parseFloat(currentLoc.longitude), parseFloat(currentLoc.latitude)])
         .addTo(map);
     }
     
@@ -270,7 +270,10 @@ export function usePlanningMapHtml({
       const shadow = document.createElement('div');
       shadow.className = 'hub-marker-shadow';
       el.appendChild(shadow);
-      const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([hub.lng, hub.lat]).addTo(map);
+      // ⚠️ CRITICAL: Ensure lng/lat are floats, not strings
+      var hubLng = parseFloat(hub.lng);
+      var hubLat = parseFloat(hub.lat);
+      const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([hubLng, hubLat]).addTo(map);
       hubMarkers.push({ marker, id: hub.id });
     });
     
