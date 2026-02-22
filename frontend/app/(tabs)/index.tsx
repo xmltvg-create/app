@@ -1786,13 +1786,9 @@ export default function RouteScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.actionBtnNewRoute, stops.length === 0 && styles.actionBtnDisabled]}
-                  onPress={() => {
-                    console.log('New Route button pressed! stops.length:', stops.length);
-                    Alert.alert('Debug', `stops.length = ${stops.length}`);
-                    handleNewRoute();
-                  }}
-                  disabled={stops.length === 0}
+                  style={styles.actionBtnNewRoute}
+                  onPress={handleNewRoute}
+                  activeOpacity={0.7}
                 >
                   <Ionicons name="refresh" size={20} color="#ef4444" />
                   <Text style={styles.actionBtnNewRouteText}>New Route</Text>
