@@ -580,16 +580,6 @@ export default function RouteScreen() {
       ]
     );
   };
-              }
-            } catch (error) {
-              console.error('Delete all stops error:', error);
-              Alert.alert('Error', 'Failed to clear stops. Please try again.');
-            }
-          },
-        },
-      ]
-    );
-  };
 
   // ========== ROUTE REFINEMENT FUNCTIONS ==========
   
