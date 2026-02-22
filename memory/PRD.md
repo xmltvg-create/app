@@ -73,12 +73,13 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 - Velocity-based smooth navigation camera
 - Optimization hubs for multi-depot routing
 
-### Feb 22, 2026 (Session 5) - P0/P1 Fixes
-- **P0 Fix (Expo OTA)**: Cleaned up `app.json` - removed bad `url: "http://localhost:3000"` and `runtimeVersion` fields that were causing "Failed to download remote update" errors on device
-- **P1 Fix (New Route button)**: 
-  - Added "New Route" button (red refresh icon) to collapsed sidebar quick actions — always accessible
-  - Rewrote `handleNewRoute` to skip confirmation dialog and immediately delete stops via store's `deleteAllStops()`, clearing all route state instantly
-  - Wrapped Haptics calls in try/catch to prevent silent failures
+### Feb 22, 2026 (Session 5b) - Import as New Route
+- **Feature**: Added `clear_existing` param to `/api/import/process` — clears existing stops before import when "Replace existing route" toggle is checked
+- **Feature**: Added "Replace existing route" UI toggle (default: on) in import mapping screen  
+- **Backend**: Added `POST /api/stops/clear` endpoint for standalone stop clearing
+- **Bug Fix**: Added "New Route" button to collapsed sidebar, rewrote handler with confirmation dialog
+- **Improvement**: Migrated all store fetch calls to use `authFetch` with `credentials: 'include'`
+- **Known Issue**: Standalone "New Route" button gets 401 auth error on device (token stale). Import-based clearing works because it's in the same authenticated multipart request.
 
 ## Prioritized Backlog
 
