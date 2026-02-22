@@ -830,9 +830,8 @@ async def process_import(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid mapping: {str(e)}")
     
-    # Clear existing stops if requested (new route)
-    if clear_existing.lower() == "true":
-        await db.stops.delete_many({"user_id": current_user.user_id})
+    # Always clear existing stops before import (import = new route)
+    await db.stops.delete_many({"user_id": current_user.user_id})
     
     content = await file.read()
     df = parse_excel_file(content, file.filename)
@@ -844,15 +843,8 @@ async def process_import(
             detail=f"Address column '{field_mapping.address}' not found in file"
         )
     
-    # Get current max order - if clearing, start from 0
-    if clear_existing.lower() == "true":
-        max_order = -1
-    else:
-        max_order_doc = await db.stops.find(
-            {"user_id": current_user.user_id},
-            {"order": 1, "_id": 0}
-        ).sort("order", -1).limit(1).to_list(1)
-        max_order = max_order_doc[0]["order"] if max_order_doc else -1
+    # Always start from order 0 since we clear all stops
+    max_order = -1
     
     success_count = 0
     failed_count = 0
