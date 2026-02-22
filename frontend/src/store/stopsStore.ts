@@ -128,8 +128,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   fetchStops: async () => {
     set({ loading: true });
     try {
-      const headers = await getAuthHeaders();
-      const response = await fetch(`${BACKEND_URL}/api/stops`, { headers });
+      const response = await authFetch(`${BACKEND_URL}/api/stops`);
       if (response.ok) {
         const data = await response.json();
         set({ stops: data });
@@ -142,10 +141,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   addStop: async (stopData: StopCreate) => {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${BACKEND_URL}/api/stops`, {
+    const response = await authFetch(`${BACKEND_URL}/api/stops`, {
       method: 'POST',
-      headers,
       body: JSON.stringify(stopData),
     });
 
