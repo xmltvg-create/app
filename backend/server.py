@@ -811,6 +811,7 @@ async def preview_import(
 async def process_import(
     file: UploadFile = File(...),
     mapping: str = Form(...),  # JSON string of FieldMapping
+    clear_existing: str = Form("false"),  # "true" to clear existing stops before import
     current_user: User = Depends(get_current_user)
 ):
     """Process XLS import with field mapping and geocoding"""
@@ -825,6 +826,10 @@ async def process_import(
         field_mapping = FieldMapping(**mapping_dict)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid mapping: {str(e)}")
+    
+    # Clear existing stops if requested (new route)
+    if clear_existing.lower() == "true":
+        await db.stops.delete_many({"user_id": current_user.user_id})
     
     content = await file.read()
     df = parse_excel_file(content, file.filename)
