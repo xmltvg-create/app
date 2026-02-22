@@ -199,6 +199,7 @@ export default function ImportScreen() {
       });
       
       formData.append('mapping', JSON.stringify(cleanMapping));
+      formData.append('clear_existing', replaceExisting ? 'true' : 'false');
 
       const response = await fetch(`${BACKEND_URL}/api/import/process`, {
         method: 'POST',
