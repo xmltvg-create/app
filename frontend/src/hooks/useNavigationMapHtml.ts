@@ -361,7 +361,7 @@ export function useNavigationMapHtml({
     driverEl.className = 'nav-arrow';
     driverEl.innerHTML = '<div class="nav-glow"></div><div class="nav-ring"></div>';
     const driverMarker = new mapboxgl.Marker({ element: driverEl, rotationAlignment: 'map', pitchAlignment: 'map' })
-      .setLngLat([currentLoc.longitude, currentLoc.latitude])
+      .setLngLat([parseFloat(currentLoc.longitude), parseFloat(currentLoc.latitude)])
       .addTo(map);
     
     // Store references globally for JS injection updates
@@ -391,7 +391,10 @@ export function useNavigationMapHtml({
           stopIndex: m.stopIndex 
         });
       };
-      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
+      // ⚠️ CRITICAL: Ensure lng/lat are floats, not strings
+      var lng = parseFloat(m.lng);
+      var lat = parseFloat(m.lat);
+      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
     });
     
     map.on('load', () => {
