@@ -549,6 +549,7 @@ export default function RouteScreen() {
         const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
         const resp = await fetch(`${BACKEND}/api/stops`, {
           method: 'DELETE',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
