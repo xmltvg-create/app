@@ -2164,12 +2164,48 @@ async def geocode_address(query: str, current_user: User = Depends(get_current_u
         data = response.json()
         results = []
         for feature in data.get("features", []):
-            results.append({
+            # Extract detailed address components
+            context = feature.get("context", [])
+            address_components = {}
+            
+            for ctx in context:
+                ctx_id = ctx.get("id", "")
+                if ctx_id.startswith("postcode"):
+                    address_components["postcode"] = ctx.get("text")
+                elif ctx_id.startswith("place"):
+                    address_components["city"] = ctx.get("text")
+                elif ctx_id.startswith("region"):
+                    address_components["region"] = ctx.get("text")
+                elif ctx_id.startswith("country"):
+                    address_components["country"] = ctx.get("text")
+                    address_components["country_code"] = ctx.get("short_code")
+            
+            # Extract address number if available
+            properties = feature.get("properties", {})
+            address_number = properties.get("address")
+            
+            result = {
                 "id": feature["id"],
                 "place_name": feature["place_name"],
                 "longitude": feature["center"][0],
-                "latitude": feature["center"][1]
-            })
+                "latitude": feature["center"][1],
+                "place_type": feature.get("place_type", []),
+                "relevance": feature.get("relevance", 1.0),
+                # Detailed address components
+                "address_number": address_number,
+                "street": feature.get("text"),  # Street name
+                "postcode": address_components.get("postcode"),
+                "city": address_components.get("city"),
+                "suburb": address_components.get("city"),  # Suburb is usually the place
+                "region": address_components.get("region"),  # State/Province
+                "country": address_components.get("country"),
+                "country_code": address_components.get("country_code"),
+                # Full formatted address
+                "full_address": feature["place_name"],
+                # Bounding box if available
+                "bbox": feature.get("bbox")
+            }
+            results.append(result)
         
         return results
 
