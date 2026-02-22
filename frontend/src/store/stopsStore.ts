@@ -111,6 +111,15 @@ const getAuthHeaders = async (): Promise<HeadersInit> => {
   };
 };
 
+const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+  const headers = await getAuthHeaders();
+  return fetch(url, {
+    ...options,
+    headers: { ...headers, ...options.headers },
+    credentials: 'include',
+  });
+};
+
 export const useStopsStore = create<StopsStore>((set, get) => ({
   stops: [],
   loading: false,
