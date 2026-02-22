@@ -517,63 +517,53 @@ export default function RouteScreen() {
   };
 
   // Clear all stops and start new route
-  const handleNewRoute = useCallback(async () => {
-    console.log('NEW ROUTE PRESSED - stops:', stops.length);
-    
-    // Clear ALL local UI state IMMEDIATELY so user sees instant change
-    setRouteGeometry(null);
-    setRouteStats(null);
-    setOptimizationHubs([]);
-    setNavigationData(null);
-    setCurrentLegIndex(0);
-    setViewMode('planning');
-    setIsRefineMode(false);
-    setIsActivelyDrawing(false);
-    setDrawnSections([]);
+  const handleNewRoute = async () => {
+    console.log('=== NEW ROUTE TAPPED === stops:', stops.length);
+    Alert.alert(
+      'Clear Route?',
+      `Delete all ${stops.length} stops and start fresh?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: async () => {
+            // Clear UI immediately
+            setRouteGeometry(null);
+            setRouteStats(null);
+            setOptimizationHubs([]);
+            setNavigationData(null);
+            setCurrentLegIndex(0);
+            setViewMode('planning');
+            setIsRefineMode(false);
+            setIsActivelyDrawing(false);
+            setDrawnSections([]);
 
-    if (stops.length === 0) {
-      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-      return;
-    }
-
-    // Try store method first, then direct fetch as fallback
-    try {
-      try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); } catch {}
-      
-      let deleted = await deleteAllStops();
-      
-      if (!deleted) {
-        // Fallback: direct API call with token
-        console.log('Store delete failed, trying direct fetch');
-        const token = await AsyncStorage.getItem('session_token');
-        const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
-        const resp = await fetch(`${BACKEND}/api/stops`, {
-          method: 'DELETE',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+            if (stops.length > 0) {
+              try {
+                const token = await AsyncStorage.getItem('session_token');
+                const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+                const resp = await fetch(`${BACKEND}/api/stops/clear`, {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+                  },
+                });
+                console.log('Clear response:', resp.status);
+              } catch (e) {
+                console.error('Clear error:', e);
+              }
+            }
+            // Always refresh
+            await fetchStops();
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
           },
-        });
-        deleted = resp.ok;
-        if (deleted) {
-          // Manually clear store stops since store call failed
-          useStopsStore.getState().clearStops();
-        }
-      }
-      
-      if (deleted) {
-        try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-      }
-      
-      // Always refresh to sync with server
-      await fetchStops();
-    } catch (error) {
-      console.error('handleNewRoute error:', error);
-      // Even on error, try to refresh
-      try { await fetchStops(); } catch {}
-    }
-  }, [stops.length, deleteAllStops, fetchStops]);
+        },
+      ]
+    );
+  };
 
   // ========== ROUTE REFINEMENT FUNCTIONS ==========
   
