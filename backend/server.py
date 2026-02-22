@@ -798,13 +798,16 @@ async def preview_import(
     content = await file.read()
     df = parse_excel_file(content, file.filename)
     
-    # Get sample rows (first 5)
-    sample_rows = df.head(5).fillna('').to_dict(orient='records')
+    # Get sample rows (first 5) - convert numpy types to native Python types
+    sample_df = df.head(5).fillna('')
+    sample_rows = []
+    for _, row in sample_df.iterrows():
+        sample_rows.append({k: str(v) for k, v in row.items()})
     
     return ImportPreviewResponse(
         columns=list(df.columns),
         sample_rows=sample_rows,
-        total_rows=len(df)
+        total_rows=int(len(df))
     )
 
 @api_router.post("/import/process", response_model=ImportResult)
