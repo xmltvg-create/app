@@ -1988,6 +1988,13 @@ export default function RouteScreen() {
                 <Ionicons name="stop" size={22} color="#fff" />
               </TouchableOpacity>
             )}
+            <TouchableOpacity
+              style={styles.collapsedBtnNewRoute}
+              onPress={handleNewRoute}
+              data-testid="collapsed-new-route-btn"
+            >
+              <Ionicons name="refresh" size={22} color="#ef4444" />
+            </TouchableOpacity>
           </View>
         )}
         </Animated.View>
@@ -2981,6 +2988,17 @@ const styles = StyleSheet.create({
   },
   collapsedBtnDisabled: {
     opacity: 0.4,
+  },
+  collapsedBtnNewRoute: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 4,
   },
   // Suburb grouping styles
   suburbGroup: {
