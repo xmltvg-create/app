@@ -259,10 +259,14 @@ export function useNavigationMapHtml({
 
         if (map) {
           isProgrammaticMove = true;
-          map.jumpTo({
+          // Use easeTo for smooth chase camera during navigation
+          map.easeTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
-            pitch: 65
+            pitch: 65,
+            duration: 50, // Very short duration for responsive following
+            essential: true,
+            easing: function(t) { return t; } // Linear for smooth tracking
           });
           isProgrammaticMove = false;
         }
@@ -284,7 +288,17 @@ export function useNavigationMapHtml({
       const centerLat = lat + Math.cos(headingRad) * LOOK_AHEAD;
       if (map) {
         isProgrammaticMove = true;
-        map.jumpTo({ center: [centerLng, centerLat], bearing: bearing, pitch: 65 });
+        // Use flyTo for recenter button - more dramatic and intentional
+        map.flyTo({
+          center: [centerLng, centerLat],
+          bearing: bearing,
+          pitch: 65,
+          zoom: 17, // Zoom in for street-level view
+          duration: 1500,
+          curve: 1.42,
+          essential: true,
+          easing: function(t) { return t * (2 - t); } // easeOutQuad
+        });
         isProgrammaticMove = false;
       }
     }
