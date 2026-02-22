@@ -254,7 +254,10 @@ export function usePlanningMapHtml({
           stopIndex: m.stopIndex 
         });
       };
-      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
+      // ⚠️ CRITICAL: Ensure lng/lat are floats, not strings
+      var lng = parseFloat(m.lng);
+      var lat = parseFloat(m.lat);
+      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
     });
     
     // Render optimization hubs (red pins)
