@@ -289,6 +289,26 @@ export default function ImportScreen() {
         Match your file columns to the stop fields. Address is required.
       </Text>
 
+      <TouchableOpacity
+        style={styles.replaceToggle}
+        onPress={() => setReplaceExisting(!replaceExisting)}
+        data-testid="replace-existing-toggle"
+      >
+        <Ionicons
+          name={replaceExisting ? 'checkbox' : 'square-outline'}
+          size={24}
+          color={replaceExisting ? '#3b82f6' : '#94a3b8'}
+        />
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={styles.replaceToggleText}>Replace existing route</Text>
+          <Text style={styles.replaceToggleHint}>
+            {replaceExisting
+              ? 'Current stops will be cleared before import'
+              : 'New stops will be added to existing route'}
+          </Text>
+        </View>
+      </TouchableOpacity>
+
       {FIELD_OPTIONS.map((field) => (
         <View key={field.key} style={styles.mappingRow}>
           <View style={styles.mappingLabel}>
