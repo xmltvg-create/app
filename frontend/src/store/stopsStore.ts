@@ -294,13 +294,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
   deleteAllStops: async () => {
     try {
-      const headers = await getAuthHeaders();
-      console.log('deleteAllStops - headers:', JSON.stringify(headers));
-      console.log('deleteAllStops - BACKEND_URL:', BACKEND_URL);
-      
-      const response = await fetch(`${BACKEND_URL}/api/stops`, {
+      const response = await authFetch(`${BACKEND_URL}/api/stops`, {
         method: 'DELETE',
-        headers,
       });
 
       console.log('deleteAllStops - response status:', response.status);
