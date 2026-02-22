@@ -590,6 +590,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginBottom: 20,
   },
+  replaceToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f0f9ff',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#bae6fd',
+  },
+  replaceToggleText: {
+    color: '#0f172a',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  replaceToggleHint: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 2,
+  },
   mappingRow: {
     marginBottom: 20,
   },
