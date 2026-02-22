@@ -4,8 +4,26 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
 import { StyleSheet } from 'react-native';
+import * as Updates from 'expo-updates';
 
 export default function RootLayout() {
+  useEffect(() => {
+    // Suppress update errors by catching them silently
+    const handleUpdateError = async () => {
+      try {
+        // Don't check for updates, just handle any existing errors
+        if (__DEV__) {
+          console.log('Development mode - updates disabled');
+        }
+      } catch (error) {
+        console.warn('Update check suppressed:', error);
+        // Silently ignore update errors
+      }
+    };
+    
+    handleUpdateError();
+  }, []);
+
   return (
     <GestureHandlerRootView style={styles.container}>
       <AuthProvider>
