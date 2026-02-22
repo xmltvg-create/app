@@ -81,6 +81,11 @@ A React Native/Expo map-based delivery route planning application. Drivers can i
 - **Improvement**: Migrated all store fetch calls to use `authFetch` with `credentials: 'include'`
 - **Known Issue**: Standalone "New Route" button gets 401 auth error on device (token stale). Import-based clearing works because it's in the same authenticated multipart request.
 
+### Feb 22, 2026 (Session 5c) - P0/P1 Bug Fixes
+- **P0 Fix (Import)**: Backend `/api/import/process` hardcoded to ALWAYS clear existing stops before import (line 834) — confirmed working via curl test (2 new stops, old stop removed)
+- **P1 Fix (New Route button)**: Restored API call — now calls `deleteAllStops()` (DELETE /api/stops) + shows confirmation dialog before clearing. Fixes regression where button only cleared local UI state.
+- **Dev Mode**: Confirmed active — all API calls bypass auth (DEV_MODE=True in backend)
+
 ## Prioritized Backlog
 
 ### P1 (High)
