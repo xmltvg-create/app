@@ -517,83 +517,50 @@ export default function RouteScreen() {
   };
 
   // Clear all stops and start new route
-  const handleNewRoute = async () => {
+  const handleNewRoute = useCallback(async () => {
     console.log('🔴 NEW ROUTE BUTTON PRESSED - stops.length:', stops.length);
     
+    // Always clear local route state immediately for instant feedback
+    const clearLocalState = () => {
+      setRouteGeometry(null);
+      setRouteStats(null);
+      setOptimizationHubs([]);
+      setNavigationData(null);
+      setCurrentLegIndex(0);
+      setViewMode('planning');
+      setIsRefineMode(false);
+      setIsActivelyDrawing(false);
+      setDrawnSections([]);
+    };
+
     if (stops.length === 0) {
-      console.log('No stops to clear, showing ready message');
-      Alert.alert('✨ Ready for New Route', 'Start adding stops to create your route!');
+      clearLocalState();
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+      Alert.alert('Ready', 'Add stops to create your route.');
       return;
     }
 
-    console.log('Showing confirmation alert for', stops.length, 'stops');
-    Alert.alert(
-      '🗑️ Start New Route?',
-      `This will delete all ${stops.length} stop${stops.length > 1 ? 's' : ''} from your current route. This action cannot be undone.`,
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-          onPress: () => console.log('User cancelled new route')
-        },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: async () => {
-            console.log('🔴 USER CONFIRMED - Clearing all stops');
-            try {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-              
-              // Get auth token
-              const token = await AsyncStorage.getItem('session_token');
-              const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
-              
-              console.log('Making DELETE request to:', `${BACKEND}/api/stops`);
-              console.log('Token exists:', !!token);
-              
-              const response = await fetch(`${BACKEND}/api/stops`, {
-                method: 'DELETE',
-                headers: {
-                  'Content-Type': 'application/json',
-                  ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-                },
-              });
-              
-              console.log('DELETE response status:', response.status);
-              
-              if (response.ok) {
-                console.log('✅ Delete successful, clearing state');
-                // Clear all route-related state
-                setRouteGeometry(null);
-                setRouteStats(null);
-                setOptimizationHubs([]);
-                setNavigationData(null);
-                setCurrentLegIndex(0);
-                setViewMode('planning');
-                
-                // Refresh stops from server
-                console.log('Fetching updated stops list');
-                await fetchStops();
-                
-                console.log('✅ Route cleared successfully');
-                Alert.alert('✅ Route Cleared', 'All stops deleted. Ready for a new route!');
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              } else {
-                const errorText = await response.text();
-                console.error('❌ Delete error:', response.status, errorText);
-                Alert.alert('Error', `Failed to clear stops: ${response.status}`);
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-              }
-            } catch (error) {
-              console.error('❌ Delete all stops error:', error);
-              Alert.alert('Error', 'Failed to clear stops. Please try again.');
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-            }
-          },
-        },
-      ]
-    );
-  };
+    // Delete stops from server using the store
+    try {
+      try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); } catch {}
+      const success = await deleteAllStops();
+      clearLocalState();
+      if (success) {
+        console.log('✅ All stops deleted');
+        try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+        Alert.alert('Route Cleared', 'All stops deleted. Ready for a new route!');
+      } else {
+        console.error('❌ deleteAllStops returned false');
+        // Still clear local state so UI feels responsive
+        await fetchStops();
+        Alert.alert('Error', 'Could not delete stops from server. Please try again.');
+      }
+    } catch (error) {
+      console.error('❌ handleNewRoute error:', error);
+      clearLocalState();
+      Alert.alert('Error', 'Failed to clear route. Please try again.');
+    }
+  }, [stops.length, deleteAllStops, fetchStops]);
 
   // ========== ROUTE REFINEMENT FUNCTIONS ==========
   
