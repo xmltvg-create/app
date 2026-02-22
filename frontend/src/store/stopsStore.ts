@@ -156,10 +156,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   updateStop: async (id: string, updates: StopUpdate) => {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${BACKEND_URL}/api/stops/${id}`, {
+    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}`, {
       method: 'PUT',
-      headers,
       body: JSON.stringify(updates),
     });
 
@@ -174,10 +172,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   deleteStop: async (id: string) => {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${BACKEND_URL}/api/stops/${id}`, {
+    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}`, {
       method: 'DELETE',
-      headers,
     });
 
     if (!response.ok) {
@@ -200,10 +196,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     set({ stops: reorderedStops });
 
     try {
-      const headers = await getAuthHeaders();
-      await fetch(`${BACKEND_URL}/api/stops/reorder`, {
+      await authFetch(`${BACKEND_URL}/api/stops/reorder`, {
         method: 'POST',
-        headers,
         body: JSON.stringify({ stop_ids: stopIds }),
       });
     } catch (error) {
@@ -216,7 +210,6 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   optimizeRoute: async (options?: OptimizeOptions) => {
     set({ optimizing: true });
     try {
-      const headers = await getAuthHeaders();
       const body: Record<string, unknown> = {
         algorithm: options?.algorithm || 'auto',
         current_latitude: options?.currentLatitude,
@@ -234,9 +227,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         body.sections = options.sections;
       }
       
-      const response = await fetch(`${BACKEND_URL}/api/optimize`, {
+      const response = await authFetch(`${BACKEND_URL}/api/optimize`, {
         method: 'POST',
-        headers,
         body: JSON.stringify(body),
       });
 
@@ -256,10 +248,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   completeStop: async (id: string) => {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
+    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
       method: 'POST',
-      headers,
     });
 
     if (response.ok) {
@@ -271,10 +261,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   uncompleteStop: async (id: string) => {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${BACKEND_URL}/api/stops/${id}/uncomplete`, {
+    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/uncomplete`, {
       method: 'POST',
-      headers,
     });
 
     if (response.ok) {
