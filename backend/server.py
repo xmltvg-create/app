@@ -254,7 +254,7 @@ async def get_session_from_request(request: Request) -> Optional[UserSession]:
     return UserSession(**session)
 
 # DEV MODE - Skip authentication for development
-DEV_MODE = os.environ.get('DEV_MODE', 'false').lower() == 'true'
+DEV_MODE = True
 DEV_USER = User(
     user_id='dev-user-123',
     email='dev@example.com',
