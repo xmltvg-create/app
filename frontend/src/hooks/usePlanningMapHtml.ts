@@ -364,12 +364,21 @@ export function usePlanningMapHtml({
       
       if (markers.length > 0) {
         const bounds = new mapboxgl.LngLatBounds();
-        markers.forEach(m => bounds.extend([m.lng, m.lat]));
-        if (currentLoc) bounds.extend([currentLoc.longitude, currentLoc.latitude]);
+        markers.forEach(m => {
+          // Ensure coordinates are floats
+          var lng = parseFloat(m.lng);
+          var lat = parseFloat(m.lat);
+          bounds.extend([lng, lat]);
+        });
+        if (currentLoc) {
+          bounds.extend([parseFloat(currentLoc.longitude), parseFloat(currentLoc.latitude)]);
+        }
         map.fitBounds(bounds, { 
-          padding: 60,
-          duration: 1000,
-          easing: function(t) { return t * (2 - t); }
+          padding: { top: 80, bottom: 80, left: 80, right: 80 }, // Generous padding to avoid UI overlap
+          maxZoom: 16, // Don't zoom in too close
+          duration: 1500, // Smooth 1.5s animation
+          essential: true, // Respect reduced motion preferences
+          easing: function(t) { return t * (2 - t); } // easeOutQuad for natural deceleration
         });
       }
     });
