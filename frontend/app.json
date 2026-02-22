@@ -53,7 +53,9 @@
     },
     "updates": {
       "enabled": false,
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "checkAutomatically": "never",
+      "url": "http://localhost:3000"
     },
     "runtimeVersion": {
       "policy": "appVersion"
