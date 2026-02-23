@@ -947,6 +947,18 @@ export default function RouteScreen() {
             longitude: location.coords.longitude,
             heading: location.coords.heading || 0,
           };
+
+          // Inject directly into the navigation map — bypasses the entire
+          // React state chain (useCallback/useEffect/isMapReady) which has
+          // multiple cancellation points and timing gaps.
+          // The window.updateDriverLocation guard handles the case where
+          // the map hasn't finished loading yet.
+          if (mapRef.current) {
+            mapRef.current.injectJS(
+              `if (window.updateDriverLocation) { window.updateDriverLocation(${newLocation.latitude}, ${newLocation.longitude}, ${newLocation.heading}); }`
+            );
+          }
+
           setCurrentLocation(newLocation);
           setCurrentSpeed(Math.round((location.coords.speed || 0) * 3.6));
           
