@@ -1444,7 +1444,7 @@ export default function RouteScreen() {
       {viewMode === 'navigating' && (
         <>
           {/* DEBUG OVERLAY - native RN, always on top */}
-          <View style={{ position: 'absolute', bottom: 140, left: 8, zIndex: 99999, backgroundColor: 'rgba(0,0,0,0.85)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#0f0' }} pointerEvents="none">
+          <View style={{ position: 'absolute', bottom: 140, left: 8, zIndex: 99999, backgroundColor: 'rgba(0,0,0,0.85)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#0f0', pointerEvents: 'none' as any }}>
             <Text style={{ color: '#0f0', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 11, lineHeight: 16 }}>
               {currentLocation ? `GPS: ${currentLocation.latitude.toFixed(5)}, ${currentLocation.longitude.toFixed(5)}` : 'GPS: waiting...'}
             </Text>
