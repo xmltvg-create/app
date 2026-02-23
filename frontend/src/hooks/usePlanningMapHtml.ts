@@ -556,8 +556,10 @@ export function usePlanningMapHtml({
         mapContainer.classList.remove('drawing-active');
         
         // Restore map touch events
-        mapContainer.style.pointerEvents = 'auto';
-        mapContainer.style.touchAction = 'auto';
+        // Note: do NOT set touchAction here — Mapbox manages touch-action
+        // on its own canvas. Setting 'auto' would break pinch-to-zoom.
+        mapContainer.style.pointerEvents = '';
+        mapContainer.style.touchAction = '';
         
         // Restore canvas z-index
         canvas.style.zIndex = '1000';
