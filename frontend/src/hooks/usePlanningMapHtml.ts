@@ -496,12 +496,11 @@ export function usePlanningMapHtml({
       return false;
     }
     
-    // Global touch handler to block default browser actions during drawing
-    // Note: Only preventDefault, NOT stopPropagation - canvas needs to receive the events
+    // Global touch handler to block default browser actions during drawing.
+    // Registered ONLY while drawing mode is active (not permanently).
     function globalTouchHandler(e) {
-      if (isDrawingMode && e.target !== canvas) {
+      if (e.target !== canvas) {
         e.preventDefault();
-        return false;
       }
     }
     
@@ -512,10 +511,6 @@ export function usePlanningMapHtml({
     canvas.addEventListener('mousedown', handleDrawStart, { capture: true });
     canvas.addEventListener('mousemove', handleDrawMove, { capture: true });
     canvas.addEventListener('mouseup', handleDrawEnd, { capture: true });
-    
-    // Add global handlers to document to catch any leaking events during draw mode
-    document.addEventListener('touchstart', globalTouchHandler, { passive: false, capture: true });
-    document.addEventListener('touchmove', globalTouchHandler, { passive: false, capture: true });
     
     // Enable/disable drawing mode from React Native
     window.setDrawingMode = function(enabled) {
@@ -545,9 +540,14 @@ export function usePlanningMapHtml({
         mapContainer.style.pointerEvents = 'none';
         mapContainer.style.touchAction = 'none';
         
-        // Bring canvas to front
+        // Show canvas and bring to front
+        canvas.style.display = 'block';
         canvas.style.zIndex = '9999';
         canvas.style.pointerEvents = 'auto';
+        
+        // Register global touch blockers ONLY during drawing
+        document.addEventListener('touchstart', globalTouchHandler, { passive: false, capture: true });
+        document.addEventListener('touchmove', globalTouchHandler, { passive: false, capture: true });
         
         console.log('[Lasso] Drawing mode ENABLED - map interactions disabled');
       } else {
@@ -569,9 +569,15 @@ export function usePlanningMapHtml({
         mapContainer.style.pointerEvents = '';
         mapContainer.style.touchAction = '';
         
-        // Restore canvas z-index
+        // Hide canvas completely — more reliable than pointer-events:none
+        // on Android WebViews which may still intercept touch events
+        canvas.style.display = 'none';
         canvas.style.zIndex = '1000';
         canvas.style.pointerEvents = 'none';
+        
+        // Remove global touch blockers
+        document.removeEventListener('touchstart', globalTouchHandler, { capture: true });
+        document.removeEventListener('touchmove', globalTouchHandler, { capture: true });
         
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawPath = [];
