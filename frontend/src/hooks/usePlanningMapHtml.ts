@@ -151,7 +151,9 @@ export function usePlanningMapHtml({
       height: 100%;
       pointer-events: none;
       z-index: 1000;
-      touch-action: none !important;
+      /* touch-action intentionally NOT set here — setting it even with
+         pointer-events:none blocks Mapbox gestures on iOS/Android WebViews.
+         Only applied via .drawing class when actively capturing input. */
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
@@ -163,7 +165,6 @@ export function usePlanningMapHtml({
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
-      /* Block ALL default touch behavior */
       -ms-touch-action: none !important;
     }
     /* When drawing, disable map touch completely */
