@@ -59,7 +59,7 @@ export function usePlanningMapHtml({
     })));
     
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
-    const currentLocJson = currentLocation ? JSON.stringify(currentLocation) : 'null';
+    const currentLocJson = initialLocationRef.current ? JSON.stringify(initialLocationRef.current) : 'null';
     
     return `
 <!DOCTYPE html>
