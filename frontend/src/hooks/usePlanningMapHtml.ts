@@ -680,5 +680,5 @@ export function usePlanningMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs]);
+  }, [mapboxToken, stops, routeGeometry, optimizationHubs]); // currentLocation intentionally omitted — captured once via ref above
 }
