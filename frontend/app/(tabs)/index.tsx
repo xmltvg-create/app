@@ -939,7 +939,7 @@ export default function RouteScreen() {
         {
           accuracy: Location.Accuracy.BestForNavigation,
           timeInterval: 800,
-          distanceInterval: 3,
+          distanceInterval: 0, // fire on time interval even when stationary
         },
         (location) => {
           const newLocation = {
