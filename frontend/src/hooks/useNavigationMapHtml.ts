@@ -550,6 +550,17 @@ export function useNavigationMapHtml({
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
       }
+      // Also post to parent for web/iframe
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'MAP_READY' }, '*');
+      }
+    });
+    
+    // Listen for EXEC_JS messages from parent (web/iframe mode)
+    window.addEventListener('message', function(event) {
+      if (event.data && event.data.type === 'EXEC_JS' && event.data.script) {
+        try { eval(event.data.script); } catch(e) { console.error('EXEC_JS error:', e); }
+      }
     });
   </script>
 </body>
