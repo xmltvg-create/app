@@ -260,14 +260,13 @@ export function useNavigationMapHtml({
 
         if (map) {
           isProgrammaticMove = true;
-          // Use easeTo for smooth chase camera during navigation
-          map.easeTo({
+          // jumpTo is SYNCHRONOUS — events fire during this call while
+          // isProgrammaticMove is still true, so they won't set
+          // isUserInteracting. (easeTo was async & broke the guard.)
+          map.jumpTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
             pitch: 65,
-            duration: 50, // Very short duration for responsive following
-            essential: true,
-            easing: function(t) { return t; } // Linear for smooth tracking
           });
           isProgrammaticMove = false;
         }
@@ -516,6 +515,16 @@ export function useNavigationMapHtml({
         targetLng = lng;
         targetLat = lat;
         targetBearing = heading;
+
+        // Update debug overlay
+        var dbg = document.getElementById('debug-overlay');
+        if (dbg) {
+          dbg.innerHTML = 'GPS: ' + lat.toFixed(5) + ', ' + lng.toFixed(5) +
+            '<br>Hdg: ' + (heading||0).toFixed(1) +
+            '<br>Loop: ' + (velocityLoopRunning ? 'ON' : 'OFF') +
+            '<br>User: ' + (isUserInteracting ? 'YES' : 'no') +
+            '<br>T: ' + new Date().toLocaleTimeString();
+        }
       };
       
       window.updateLiveRoute = function(geometry) {
