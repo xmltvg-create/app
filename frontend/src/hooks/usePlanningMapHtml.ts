@@ -152,6 +152,7 @@ export function usePlanningMapHtml({
     }
     /* Lasso Drawing Canvas */
     #draw-canvas {
+      display: none; /* hidden by default — shown only via setDrawingMode(true) */
       position: absolute;
       top: 0;
       left: 0;
@@ -159,14 +160,12 @@ export function usePlanningMapHtml({
       height: 100%;
       pointer-events: none;
       z-index: 1000;
-      /* touch-action intentionally NOT set here — setting it even with
-         pointer-events:none blocks Mapbox gestures on iOS/Android WebViews.
-         Only applied via .drawing class when actively capturing input. */
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
     }
     #draw-canvas.drawing {
+      display: block;
       pointer-events: auto !important;
       cursor: crosshair;
       touch-action: none !important;
