@@ -143,7 +143,7 @@ export function useNavigationMapHtml({
 </head>
 <body>
   <div id="map"></div>
-  <div id="debug-overlay" style="position:fixed;top:8px;left:8px;z-index:9999;background:rgba(0,0,0,0.75);color:#0f0;font-family:monospace;font-size:11px;padding:6px 10px;border-radius:6px;pointer-events:none;line-height:1.5;max-width:240px;">GPS: waiting...</div>
+  <div id="debug-overlay" style="position:fixed;top:50%;right:8px;transform:translateY(-50%);z-index:9999;background:rgba(0,0,0,0.85);color:#0f0;font-family:monospace;font-size:13px;padding:8px 12px;border-radius:8px;pointer-events:none;line-height:1.6;max-width:260px;border:1px solid #0f0;">GPS: waiting...</div>
   <script>
     mapboxgl.accessToken = '${mapboxToken}';
     
