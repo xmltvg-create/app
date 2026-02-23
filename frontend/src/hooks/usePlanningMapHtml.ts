@@ -35,8 +35,8 @@ export function usePlanningMapHtml({
     
     const center = validStops.length > 0
       ? [validStops[0].longitude, validStops[0].latitude]
-      : currentLocation 
-        ? [currentLocation.longitude, currentLocation.latitude]
+      : initialLocationRef.current
+        ? [initialLocationRef.current.longitude, initialLocationRef.current.latitude]
         : [153.09, -26.78]; // Default to Aroona area
     
     const markersJson = JSON.stringify(validStops.map((stop, index) => ({
