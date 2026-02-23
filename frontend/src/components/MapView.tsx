@@ -23,6 +23,11 @@ const MapViewInner = forwardRef<MapViewRef, MapViewProps>(
     const isReadyRef = useRef(false);
     const lastHtmlRef = useRef('');
 
+    // Reset ready state when HTML changes — new map instance needs new MAP_READY signal
+    useEffect(() => {
+      isReadyRef.current = false;
+    }, [html]);
+
     const injectJS = useCallback((script: string) => {
       if (Platform.OS === 'web') {
         try {
