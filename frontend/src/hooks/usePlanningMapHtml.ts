@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Stop } from "../store/stopsStore";
 import { OptimizationHub } from "../types/route";
 import { getSuburbColor } from "../utils/route";
@@ -14,10 +14,18 @@ interface PlanningMapParams {
 export function usePlanningMapHtml({
   mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs
 }: PlanningMapParams): string {
+  // Capture location ONCE in a ref — prevents map reload on every GPS update.
+  // Subsequent location changes are handled via JS injection (updateLocation),
+  // not by rebuilding the entire HTML/WebView.
+  const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  if (currentLocation && !initialLocationRef.current) {
+    initialLocationRef.current = currentLocation;
+  }
+
   return useMemo(() => {
     if (!mapboxToken) return '';
     
-    // Validate and extract coordinates - ensure all stops have valid coords
+    // Use captured initial location — never re-triggers on GPS updates
     const validStops = stops.filter(s => 
       typeof s.longitude === 'number' && 
       typeof s.latitude === 'number' &&
