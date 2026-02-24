@@ -514,16 +514,6 @@ export function useNavigationMapHtml({
         targetLng = lng;
         targetLat = lat;
         targetBearing = heading;
-
-        // Update debug overlay
-        var dbg = document.getElementById('debug-overlay');
-        if (dbg) {
-          dbg.innerHTML = 'GPS: ' + lat.toFixed(5) + ', ' + lng.toFixed(5) +
-            '<br>Hdg: ' + (heading||0).toFixed(1) +
-            '<br>Loop: ' + (velocityLoopRunning ? 'ON' : 'OFF') +
-            '<br>User: ' + (isUserInteracting ? 'YES' : 'no') +
-            '<br>T: ' + new Date().toLocaleTimeString();
-        }
       };
       
       window.updateLiveRoute = function(geometry) {
