@@ -1,101 +1,72 @@
 # PathPilot Route Planner - PRD
 
 ## Problem Statement
-A React Native/Expo map-based delivery route planning application. Drivers can import stops from spreadsheets, optimize routes, and navigate with turn-by-turn directions.
+A map-based delivery route planner and turn-by-turn navigation app built with React Native/Expo (frontend) and FastAPI (backend). Users import delivery stops, plan optimized routes, and navigate with real-time GPS tracking.
+
+## Core Requirements
+1. Turn-by-turn navigation with live GPS camera following
+2. File import creates/replaces routes (not appends)
+3. "New Route" button clears current route
+4. Stable, deployable application
+
+## Tech Stack
+- **Frontend**: React Native / Expo (SDK 54), Mapbox GL JS via WebView
+- **Backend**: FastAPI, MongoDB
+- **Tunnel**: Expo built-in tunnel (`--tunnel` mode with @expo/ngrok)
+- **State**: Zustand
 
 ## Architecture
-- **Frontend**: React Native (Expo), Mapbox GL JS in WebView, Zustand state management
-- **Backend**: Python FastAPI, MongoDB
-
-### File Structure
 ```
-/app/frontend/
-  app/(tabs)/index.tsx          # Main route screen (~3500 lines, orchestration layer)
-  src/
-    hooks/
-      usePlanningMapHtml.ts     # Planning map HTML generation (688 lines)
-      useNavigationMapHtml.ts   # Navigation map HTML generation (569 lines)
-    types/
-      route.ts                  # Shared types (ViewMode, NavigationData, etc.)
-    utils/
-      route.ts                  # Utility functions (formatDistance, getSuburbColor, etc.)
-    store/
-      stopsStore.ts             # Zustand store for stops
-    components/
-      MapView.tsx               # WebView map wrapper (React.memo, GPU-accelerated)
-      DrawingOverlay.tsx        # Freehand lasso drawing
-      NavigationMap.tsx          # Native navigation map
-      route/                    # Pre-extracted components (NOT integrated yet)
-        Sidebar.tsx
-        NavigationPanel.tsx
-        RefinePanel.tsx
-        MapContainer.tsx
-
-/app/backend/
-  server.py                     # FastAPI backend (~2700 lines)
+/app
+├── api/server.py              # Backend: import, stops, directions, dev mode
+├── frontend/
+│   ├── app/(tabs)/index.tsx   # Main component: map, GPS tracking, navigation UI
+│   ├── src/
+│   │   ├── hooks/
+│   │   │   ├── useNavigationMapHtml.ts  # Navigation map HTML/JS (velocity loop, camera)
+│   │   │   └── usePlanningMapHtml.ts    # Planning map HTML/JS
+│   │   └── components/MapView.tsx       # WebView wrapper for maps
+│   └── .env                   # EXPO_TUNNEL_SUBDOMAIN, EXPO_PACKAGER_PROXY_URL, etc.
 ```
 
 ## What's Been Implemented
 
-### Feb 17, 2026 (Session 3) - Performance Optimization
-- **GeoJSON Symbol Layers**: Replaced 100+ DOM-based markers with GPU-accelerated GeoJSON source + symbol layers in both planning and navigation maps
-  - Planning map: Single pin SVG icon loaded as map image, text labels via `text-field`
-  - Navigation map: Two pin icons (regular + current stop), data-driven styling for completed/current states
-  - Click handling via `map.on('click', layer)` instead of individual DOM onclick handlers
-  - Eliminates layout thrashing during pan/zoom (DOM reflow per marker per frame → zero)
-- **Summary of all performance optimizations now in place**:
-  - GPU hardware acceleration (`will-change: transform`, `transform: translateZ(0)`)
-  - `React.memo` on `MapViewComponent` (skip re-renders when html unchanged)
-  - iframe `srcdoc` diffing (prevent iframe remount on data change)
-  - WebView `cacheEnabled={true}` (tile caching)
-  - Navigation map: increased `maxTileCacheSize: 300`, disabled `trackResize`, `refreshExpiredTiles`
-  - Smooth `fitBounds` with `duration: 1000` and easeOut easing
-  - Velocity-based camera system (navigation mode) with `requestAnimationFrame` loop
+### Completed (Feb 24, 2026)
+- **P0 FIX: Navigation camera now follows GPS** — Root cause: `map.easeTo()` in velocity loop fired async events that falsely triggered `isUserInteracting=true`, permanently locking camera. Fix: changed to `map.jumpTo()` (synchronous events respect `isProgrammaticMove` guard).
+- **Expo tunnel restored** — Switched to Expo built-in `--tunnel` mode with `@expo/ngrok`. URL: `navigation-cam-test.ngrok.io`
+- **EXEC_JS message listener** added to navigation map HTML for web/iframe injection support
+- **MAP_READY postMessage** added for web/iframe mode
+- **expo-updates disabled** (`checkAutomatically: "NEVER"`)
 
-### Feb 17, 2026 (Session 2)
-- **Pin marker fix**: Changed markers from CSS pseudo-elements with clip-path to inline SVG pins
-- **Geocoding improvements**: Added proximity bias and country detection to geocoding
-- **Refactoring Phase 1**: Extracted 1283 lines from index.tsx (4783 → 3500 lines)
-  - Created `usePlanningMapHtml` hook
-  - Created `useNavigationMapHtml` hook
-  - Created shared `types/route.ts` and `utils/route.ts`
-- **Updated ngrok URL**: Fixed stale EXPO_PACKAGER_PROXY_URL
+### Previously Completed
+- Backend fix: Import now replaces stops (not appends) — `POST /api/import/process`
+- Frontend fix: "New Route" button calls `POST /api/stops/clear` correctly
+- Touch/gesture fixes for map interaction
+- Metro cache clearing workflow established
 
-### Previous Sessions
-- Smart Route Planning with multiple optimization algorithms
-- XLS/CSV import with field mapping
-- Route optimization (nearest neighbor, genetic algorithm, Mapbox, Generoute)
-- Turn-by-turn navigation with live location tracking
-- Refine mode with lasso selection for section-based optimization
-- Freehand Bezier curve lasso drawing
-- Detailed `streets-v12` map style
-- Red pin-style SVG markers with numbered labels
-- Velocity-based smooth navigation camera
-- Optimization hubs for multi-depot routing
+## Pending Verification (by user)
+- P1: Import replaces stops (backend fix done, curl verified)
+- P2: "New Route" button clears route (frontend fix done, curl verified)
+- P3: Drawing artifacts fix from earlier session
 
-### Feb 22, 2026 (Session 5b) - Import as New Route
-- **Feature**: Added `clear_existing` param to `/api/import/process` — clears existing stops before import when "Replace existing route" toggle is checked
-- **Feature**: Added "Replace existing route" UI toggle (default: on) in import mapping screen  
-- **Backend**: Added `POST /api/stops/clear` endpoint for standalone stop clearing
-- **Bug Fix**: Added "New Route" button to collapsed sidebar, rewrote handler with confirmation dialog
-- **Improvement**: Migrated all store fetch calls to use `authFetch` with `credentials: 'include'`
-- **Known Issue**: Standalone "New Route" button gets 401 auth error on device (token stale). Import-based clearing works because it's in the same authenticated multipart request.
+## Upcoming Tasks
+- **P1**: Refactor `index.tsx` monolith (~3500 lines) — extract Sidebar, RefinePanel, etc.
+- **P2**: Map performance optimization
+- **P2**: Delivery proof photos
+- **P2**: Customer ETA link
+- **P2**: Route history & stats
+- **P3**: Offline mode
 
-### Feb 22, 2026 (Session 5c) - P0/P1 Bug Fixes
-- **P0 Fix (Import)**: Backend `/api/import/process` hardcoded to ALWAYS clear existing stops before import (line 834) — confirmed working via curl test (2 new stops, old stop removed)
-- **P1 Fix (New Route button)**: Restored API call — now calls `deleteAllStops()` (DELETE /api/stops) + shows confirmation dialog before clearing. Fixes regression where button only cleared local UI state.
-- **Dev Mode**: Confirmed active — all API calls bypass auth (DEV_MODE=True in backend)
+## Key API Endpoints
+- `POST /api/import/process` — Import and replace stops
+- `POST /api/stops/clear` — Clear all stops
+- `GET /api/directions` — Get route directions from Mapbox
+- `GET /api/mapbox-token` — Get Mapbox access token
+- `GET /api/stops` — List all stops
 
-## Prioritized Backlog
-
-### P1 (High)
-- **Refactoring Phase 2**: Extract navigation logic, refine mode logic, and sidebar JSX from index.tsx (~3500 → ~1200 lines target)
-- Verify lasso drawing artifact fix (drawing clears on exit refine mode)
-
-### P2 (Medium)
-- Delivery Proof Photos
-- Customer ETA Link
-- Route History & Stats
-
-### P3 (Low)
-- Offline Mode (cache route data for poor connectivity)
+## Key Technical Notes
+- Map rendered in WebView using HTML string source; all GPS updates via `injectJavaScript`
+- Velocity loop in navigation map uses `requestAnimationFrame` for smooth camera chase
+- `jumpTo` (not `easeTo`) must be used for programmatic camera moves in the velocity loop
+- Metro bundler cache at `/tmp/metro-cache` can serve stale code — clear after changes
+- Device must force-kill Expo Go to pick up code changes reliably
