@@ -628,7 +628,7 @@ async def refresh_suburbs(current_user: User = Depends(get_current_user)):
 # ===================== XLS Import Endpoints =====================
 
 async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
-    """Get proximity centroid and country from user's existing stops for geocoding bias"""
+    """Get proximity centroid, bbox, and country from user's existing stops for geocoding bias"""
     try:
         pipeline = [
             {"$match": {"user_id": user_id}},
@@ -636,13 +636,21 @@ async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
                 "_id": None,
                 "avg_lat": {"$avg": "$latitude"},
                 "avg_lng": {"$avg": "$longitude"},
+                "min_lat": {"$min": "$latitude"},
+                "min_lng": {"$min": "$longitude"},
+                "max_lat": {"$max": "$latitude"},
+                "max_lng": {"$max": "$longitude"},
                 "count": {"$sum": 1}
             }}
         ]
         result = await db.stops.aggregate(pipeline).to_list(1)
         if result and result[0]["count"] > 0:
-            avg_lng = result[0]["avg_lng"]
-            avg_lat = result[0]["avg_lat"]
+            r = result[0]
+            avg_lng = r["avg_lng"]
+            avg_lat = r["avg_lat"]
+            # Build bbox with ~50km padding (0.5 degrees) to restrict results
+            padding = 0.5
+            bbox = f"{r['min_lng'] - padding},{r['min_lat'] - padding},{r['max_lng'] + padding},{r['max_lat'] + padding}"
             # Detect country via reverse geocoding of centroid (cached)
             country = None
             cache_key = f"country_{round(avg_lat, 2)}_{round(avg_lng, 2)}"
@@ -669,7 +677,7 @@ async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
                                 })
                 except Exception as e:
                     logger.error(f"Country detection error: {e}")
-            return {"proximity": f"{avg_lng},{avg_lat}", "country": country}
+            return {"proximity": f"{avg_lng},{avg_lat}", "country": country, "bbox": bbox}
     except Exception as e:
         logger.error(f"Geocoding context error: {e}")
     return {}
