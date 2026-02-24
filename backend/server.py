@@ -689,7 +689,7 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
         return None
     
     # Normalize address for consistent cache lookup
-    normalized_address = address.strip().lower()
+    normalized_address = normalize_address(address).strip().lower()
     
     # Check cache first
     try:
@@ -714,7 +714,40 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
     if user_id:
         geo_context = await get_user_geocoding_context(user_id)
     
-    # Cache miss - call Mapbox API
+    # Try geocoding with the normalized address
+    result = await _call_mapbox_geocode(normalize_address(address), geo_context)
+    
+    if result:
+        # Cache the result
+        await _cache_geocode_result(normalized_address, address, result)
+        return result
+    
+    return None
+
+
+def normalize_address(address: str) -> str:
+    """Normalize compound road names that Mapbox doesn't fuzzy-match"""
+    import re
+    # Split known compound words: sugarbag -> sugar bag, etc.
+    compounds = {
+        'sugarbag': 'sugar bag',
+        'stringybark': 'stringy bark',
+        'ironbark': 'iron bark',
+        'blackbutt': 'black butt',
+        'tallowwood': 'tallow wood',
+        'bloodwood': 'blood wood',
+        'paperbark': 'paper bark',
+        'teatree': 'tea tree',
+        'redgum': 'red gum',
+    }
+    result = address
+    for compound, split in compounds.items():
+        result = re.sub(compound, split, result, flags=re.IGNORECASE)
+    return result
+
+
+async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict[str, float]]:
+    """Call Mapbox geocoding API and return result"""
     try:
         params = {
             "access_token": MAPBOX_TOKEN,
@@ -739,34 +772,33 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
                 data = response.json()
                 if data.get("features") and len(data["features"]) > 0:
                     feature = data["features"][0]
-                    result = {
+                    return {
                         "latitude": feature["center"][1],
                         "longitude": feature["center"][0],
                         "place_name": feature["place_name"]
                     }
-                    
-                    # Save to cache
-                    try:
-                        cache_entry = {
-                            "id": str(uuid.uuid4()),
-                            "address_query": normalized_address,
-                            "original_address": address,
-                            "latitude": result["latitude"],
-                            "longitude": result["longitude"],
-                            "place_name": result["place_name"],
-                            "created_at": datetime.now(timezone.utc),
-                            "hit_count": 1
-                        }
-                        await db.geocode_cache.insert_one(cache_entry)
-                        logger.info(f"Geocode cached: {address[:50]}...")
-                    except Exception as e:
-                        logger.error(f"Cache save error: {e}")
-                    
-                    return result
     except Exception as e:
         logger.error(f"Geocoding error for '{address}': {e}")
-    
     return None
+
+
+async def _cache_geocode_result(normalized_address: str, original_address: str, result: dict):
+    """Save geocode result to cache"""
+    try:
+        cache_entry = {
+            "id": str(uuid.uuid4()),
+            "address_query": normalized_address,
+            "original_address": original_address,
+            "latitude": result["latitude"],
+            "longitude": result["longitude"],
+            "place_name": result["place_name"],
+            "created_at": datetime.now(timezone.utc),
+            "hit_count": 1
+        }
+        await db.geocode_cache.insert_one(cache_entry)
+        logger.info(f"Geocode cached: {original_address[:50]}...")
+    except Exception as e:
+        logger.error(f"Cache save error: {e}")
 
 def parse_excel_file(file_content: bytes, filename: str) -> pd.DataFrame:
     """Parse Excel file (xls or xlsx) and return DataFrame"""
