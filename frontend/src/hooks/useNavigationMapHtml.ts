@@ -25,34 +25,46 @@ export function useNavigationMapHtml({
   return useMemo(() => {
     if (!mapboxToken) return '';
     
-    // Store initial location in ref (only used for initial map center)
     if (currentLocation && !initialLocationRef.current) {
       initialLocationRef.current = currentLocation;
     }
     const initLoc = initialLocationRef.current || currentLocation || { latitude: -26.78, longitude: 153.12, heading: 0 };
     
-    const destination = currentLeg?.to_stop;
     const allStopsMarkers = navigationData?.stops.map((stop, index) => ({
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
       name: stop.name || stop.address,
-      suburb: stop.suburb || null,
+      suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
-      completed: stop.completed,
-      isCurrent: index === currentLegIndex,
+      completed: stop.completed ? 1 : 0,
+      isCurrent: index === currentLegIndex ? 1 : 0,
     })) || stops.map((stop, index) => ({
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
       name: stop.name || stop.address,
-      suburb: stop.suburb || null,
+      suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
-      completed: stop.completed,
-      isCurrent: index === currentLegIndex,
+      completed: stop.completed ? 1 : 0,
+      isCurrent: index === currentLegIndex ? 1 : 0,
     }));
     
-    const markersJson = JSON.stringify(allStopsMarkers);
+    // Build GeoJSON FeatureCollection for stops
+    const stopsGeoJSON = JSON.stringify({
+      type: 'FeatureCollection',
+      features: allStopsMarkers.map((m) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [m.lng, m.lat] },
+        properties: {
+          label: m.label,
+          name: m.name,
+          completed: m.completed,
+          isCurrent: m.isCurrent,
+        }
+      }))
+    });
+    
     const currentLocJson = JSON.stringify(initLoc);
     const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
@@ -73,72 +85,6 @@ export function useNavigationMapHtml({
     #map { width: 100%; height: 100%; will-change: transform; transform: translateZ(0); }
     .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
     .mapboxgl-canvas { will-change: transform; }
-    
-    .nav-arrow {
-      width: 48px;
-      height: 48px;
-      position: relative;
-    }
-    .nav-arrow::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 0;
-      height: 0;
-      border-left: 20px solid transparent;
-      border-right: 20px solid transparent;
-      border-bottom: 40px solid #2563eb;
-      filter: drop-shadow(0 4px 12px rgba(37, 99, 235, 0.6));
-    }
-    .nav-arrow::after {
-      content: '';
-      position: absolute;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 14px;
-      height: 14px;
-      background: radial-gradient(circle, #fff 0%, #93c5fd 100%);
-      border-radius: 50%;
-      box-shadow: 0 0 12px rgba(255,255,255,0.8);
-    }
-    
-    /* 3D glow effect under arrow */
-    .nav-glow {
-      position: absolute;
-      top: 36px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 60px;
-      height: 30px;
-      background: radial-gradient(ellipse, rgba(37, 99, 235, 0.5) 0%, transparent 70%);
-      border-radius: 50%;
-      animation: glow-pulse 2s ease-in-out infinite;
-    }
-    
-    @keyframes glow-pulse {
-      0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.7; }
-      50% { transform: translateX(-50%) scale(1.3); opacity: 0.4; }
-    }
-    
-    .nav-ring {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 80px;
-      height: 80px;
-      border: 3px solid rgba(37, 99, 235, 0.4);
-      border-radius: 50%;
-      animation: ring-expand 2s ease-out infinite;
-    }
-    
-    @keyframes ring-expand {
-      0% { transform: translate(-50%, -50%) scale(0.6); opacity: 1; }
-      100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
-    }
   </style>
 </head>
 <body>
@@ -146,20 +92,19 @@ export function useNavigationMapHtml({
   <script>
     mapboxgl.accessToken = '${mapboxToken}';
     
-    const currentLoc = ${currentLocJson};
-    const markers = ${markersJson};
-    const fullRoute = ${fullRouteJson};
-    const liveRoute = ${liveRouteJson};
-    const traveledPath = ${traveledPathJson};
+    var currentLoc = ${currentLocJson};
+    var stopsGeoJSON = ${stopsGeoJSON};
+    var fullRoute = ${fullRouteJson};
+    var liveRoute = ${liveRouteJson};
+    var traveledPath = ${traveledPathJson};
     
-    // Map style URLs
-    const mapStyles = {
+    var mapStyles = {
       streets: 'mapbox://styles/mapbox/streets-v12',
       satellite: 'mapbox://styles/mapbox/satellite-v9',
       hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
     };
     
-    const map = new mapboxgl.Map({
+    var map = new mapboxgl.Map({
       container: 'map',
       style: mapStyles['${mapStyle}'],
       center: [currentLoc.longitude, currentLoc.latitude],
@@ -179,89 +124,68 @@ export function useNavigationMapHtml({
       refreshExpiredTiles: false
     });
     
-    // Pre-fetch tiles in navigation direction
-    map.on('load', () => {
-      // Set higher tile cache after load
-      if (map.style) {
-        map.style._sourceCaches && Object.values(map.style._sourceCaches).forEach(cache => {
-          if (cache._cache) cache._cache.max = 500;
-        });
-      }
-    });
-    
     // ========== VELOCITY-BASED SMOOTH CAMERA SYSTEM ==========
-    // Continuously chases the target using proportional velocity (no fixed-duration animations)
-    // Inspired by: velocity = (target - current) * speed; current += velocity * dt;
+    var SPEED_POS = 5.0;
+    var SPEED_BEARING = 4.0;
+    var SPEED_DRIVER = 8.0;
+    var SPEED_DRIVER_ROT = 6.0;
+    var LOOK_AHEAD = 0.0004;
+
+    var targetLng = currentLoc.longitude, targetLat = currentLoc.latitude, targetBearing = ${bearing};
+    var camLng = targetLng, camLat = targetLat, camBearing = targetBearing;
+    var driverLng = targetLng, driverLat = targetLat, driverBearing = targetBearing;
     
-    const SPEED_POS = 5.0;      // Position chase speed
-    const SPEED_BEARING = 4.0;  // Bearing chase speed
-    const SPEED_MARKER = 8.0;   // Marker chase speed (slightly faster than camera)
-    const SPEED_MARKER_ROT = 6.0;
-
-    let targetLng = 0, targetLat = 0, targetBearing = 0;
-    let camLng = 0, camLat = 0, camBearing = 0;
-    let markerLng = 0, markerLat = 0, markerBearing = 0;
-    let lastFrameTime = 0;
-    let velocityLoopRunning = false;
-    let isUserInteracting = false;
-    let userInteractionTimeout = null;
-    let isProgrammaticMove = false; // guard: prevents our own jumpTo from triggering interaction lock
-
+    var velocityLoopRunning = false;
+    var lastFrameTime = 0;
+    var isProgrammaticMove = false;
+    var isUserInteracting = false;
+    var userInteractionTimeout = null;
+    
     function shortestAngleDelta(from, to) {
-      let d = ((to - from) % 360 + 540) % 360 - 180;
+      var d = ((to - from) % 360 + 540) % 360 - 180;
       return d;
     }
-
+    
     function startVelocityLoop() {
       if (velocityLoopRunning) return;
       velocityLoopRunning = true;
       lastFrameTime = performance.now();
       requestAnimationFrame(velocityTick);
     }
-
-    function stopVelocityLoop() {
-      velocityLoopRunning = false;
-    }
-
+    
     function velocityTick(now) {
       if (!velocityLoopRunning) return;
-      const dt = Math.min((now - lastFrameTime) / 1000, 0.1); // cap at 100ms
+      var dt = Math.min((now - lastFrameTime) / 1000, 0.1);
       lastFrameTime = now;
-
-      // Always chase marker position
-      const mVelLng = (targetLng - markerLng) * SPEED_MARKER;
-      const mVelLat = (targetLat - markerLat) * SPEED_MARKER;
-      markerLng += mVelLng * dt;
-      markerLat += mVelLat * dt;
-      const mBearingDelta = shortestAngleDelta(markerBearing, targetBearing);
-      markerBearing += mBearingDelta * SPEED_MARKER_ROT * dt;
-
-      if (window.driverMarker) {
-        window.driverMarker.setLngLat([markerLng, markerLat]);
-        window.driverMarker.setRotation(markerBearing);
+      
+      // Always chase driver position (GPU-rendered via GeoJSON source)
+      driverLng += (targetLng - driverLng) * SPEED_DRIVER * dt;
+      driverLat += (targetLat - driverLat) * SPEED_DRIVER * dt;
+      var dBearingDelta = shortestAngleDelta(driverBearing, targetBearing);
+      driverBearing += dBearingDelta * SPEED_DRIVER_ROT * dt;
+      
+      // Update driver GeoJSON source (GPU-rendered, no DOM)
+      var driverSource = map.getSource('driver');
+      if (driverSource) {
+        driverSource.setData({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
+          properties: { bearing: driverBearing }
+        });
       }
-
-      // Chase camera position (skip if user is interacting)
+      
+      // Chase camera (only when user isn't interacting)
       if (!isUserInteracting) {
-        const velLng = (targetLng - camLng) * SPEED_POS;
-        const velLat = (targetLat - camLat) * SPEED_POS;
-        camLng += velLng * dt;
-        camLat += velLat * dt;
-        const bearingDelta = shortestAngleDelta(camBearing, targetBearing);
+        camLng += (targetLng - camLng) * SPEED_POS * dt;
+        camLat += (targetLat - camLat) * SPEED_POS * dt;
+        var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
         camBearing += bearingDelta * SPEED_BEARING * dt;
-
-        // Offset camera center BEHIND the heading direction so the user
-        // appears in the lower third and more road ahead is visible
-        const LOOK_AHEAD = 0.0004; // ~40-50m in degrees
-        const headingRad = camBearing * Math.PI / 180;
-        const centerLng = camLng + Math.sin(headingRad) * LOOK_AHEAD;
-        const centerLat = camLat + Math.cos(headingRad) * LOOK_AHEAD;
-
+        
+        var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
+        var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
+        
         if (map) {
           isProgrammaticMove = true;
-          // jumpTo is SYNCHRONOUS — events fire during this call while
-          // isProgrammaticMove is still true, so they won't set
-          // isUserInteracting. (easeTo was async & broke the guard.)
           map.jumpTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
@@ -270,66 +194,49 @@ export function useNavigationMapHtml({
           isProgrammaticMove = false;
         }
       }
-
+      
       requestAnimationFrame(velocityTick);
     }
-
-    // Force recenter (e.g. user taps recenter button)
+    
+    // Recenter camera
     function forcePanTo(lng, lat, bearing) {
       isUserInteracting = false;
       clearTimeout(userInteractionTimeout);
       camLng = lng; camLat = lat; camBearing = bearing;
       targetLng = lng; targetLat = lat; targetBearing = bearing;
-      // Apply look-ahead offset
-      const LOOK_AHEAD = 0.0004;
-      const headingRad = bearing * Math.PI / 180;
-      const centerLng = lng + Math.sin(headingRad) * LOOK_AHEAD;
-      const centerLat = lat + Math.cos(headingRad) * LOOK_AHEAD;
       if (map) {
         isProgrammaticMove = true;
-        // Use flyTo for recenter button - more dramatic and intentional
-        map.flyTo({
-          center: [centerLng, centerLat],
-          bearing: bearing,
-          pitch: 65,
-          zoom: 17, // Zoom in for street-level view
-          duration: 1500,
-          curve: 1.42,
-          essential: true,
-          easing: function(t) { return t * (2 - t); } // easeOutQuad
-        });
+        map.flyTo({ center: [lng, lat], bearing: bearing, pitch: 65, zoom: 17, duration: 800, essential: true });
         isProgrammaticMove = false;
       }
     }
     window.forcePanTo = forcePanTo;
 
-    // Track user interactions to pause camera updates
-    // isProgrammaticMove guard prevents our own jumpTo from triggering these
-    map.on('dragstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('dragend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('zoomstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('zoomend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('rotatestart', () => { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('rotateend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
-    map.on('pitchstart', () => { if (isProgrammaticMove) return; isUserInteracting = true; });
-    map.on('pitchend', () => { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(() => { isUserInteracting = false; }, 1500); });
+    // Track user interactions — isProgrammaticMove guard prevents own jumpTo from triggering
+    map.on('dragstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('dragend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('zoomstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('zoomend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('rotatestart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('rotateend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('pitchstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; });
+    map.on('pitchend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
     
-    // Current GPS values
-    let gpsLng = currentLoc.longitude;
-    let gpsLat = currentLoc.latitude;
-    let gpsHeading = ${bearing};
+    // GPS values
+    var gpsLng = currentLoc.longitude;
+    var gpsLat = currentLoc.latitude;
+    var gpsHeading = ${bearing};
     
-    // Initialize velocity system after map loads
+    // Initialize velocity system
     map.on('load', function() {
       camLng = gpsLng; camLat = gpsLat; camBearing = gpsHeading;
-      markerLng = gpsLng; markerLat = gpsLat; markerBearing = gpsHeading;
+      driverLng = gpsLng; driverLat = gpsLat; driverBearing = gpsHeading;
       targetLng = gpsLng; targetLat = gpsLat; targetBearing = gpsHeading;
       startVelocityLoop();
     });
     
-    // Enable 3D terrain and sky for immersive view
-    map.on('style.load', () => {
-      // Add 3D terrain
+    // 3D terrain and sky
+    map.on('style.load', function() {
       map.addSource('mapbox-dem', {
         type: 'raster-dem',
         url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
@@ -338,7 +245,6 @@ export function useNavigationMapHtml({
       });
       map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 });
       
-      // Add atmospheric sky for 3D effect
       map.setFog({
         color: 'rgb(20, 30, 50)',
         'high-color': 'rgb(40, 60, 100)',
@@ -347,20 +253,20 @@ export function useNavigationMapHtml({
         'star-intensity': 0.5
       });
       
-      // Add 3D buildings
-      const layers = map.getStyle().layers;
-      const labelLayerId = layers.find(
-        (layer) => layer.type === 'symbol' && layer.layout['text-field']
-      )?.id;
+      var layers = map.getStyle().layers;
+      var labelLayerId = layers.find(function(layer) {
+        return layer.type === 'symbol' && layer.layout['text-field'];
+      });
+      if (labelLayerId) labelLayerId = labelLayerId.id;
       
       map.addLayer({
-        'id': '3d-buildings',
-        'source': 'composite',
+        id: '3d-buildings',
+        source: 'composite',
         'source-layer': 'building',
-        'filter': ['==', 'extrude', 'true'],
-        'type': 'fill-extrusion',
-        'minzoom': 15,
-        'paint': {
+        filter: ['==', 'extrude', 'true'],
+        type: 'fill-extrusion',
+        minzoom: 15,
+        paint: {
           'fill-extrusion-color': '#1e293b',
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': ['get', 'min_height'],
@@ -369,97 +275,77 @@ export function useNavigationMapHtml({
       }, labelLayerId);
     });
     
-    // Create 3D driver marker with glow effects
-    const driverEl = document.createElement('div');
-    driverEl.className = 'nav-arrow';
-    driverEl.innerHTML = '<div class="nav-glow"></div><div class="nav-ring"></div>';
-    const driverMarker = new mapboxgl.Marker({ element: driverEl, rotationAlignment: 'map', pitchAlignment: 'map' })
-      .setLngLat([parseFloat(currentLoc.longitude), parseFloat(currentLoc.latitude)])
-      .addTo(map);
-    
-    // Store references globally for JS injection updates
-    window.driverMarker = driverMarker;
-    window.driverEl = driverEl;
-    window.map = map;
-    
-    // Stop markers as DOM elements with SVG icons
-    markers.forEach(function(m) {
-      var el = document.createElement('div');
-      el.className = 'stop-marker' + (m.completed ? ' completed' : '') + (m.isCurrent ? ' current' : '');
-      var w = m.isCurrent ? 34 : 28;
-      var h = m.isCurrent ? 44 : 36;
-      var cr = m.isCurrent ? 11 : 9;
-      var cy = m.isCurrent ? 15 : 13;
-      var fs = m.isCurrent ? 13 : 11;
-      el.innerHTML = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">' +
-        '<path d="M' + (w/2) + ',0 C' + (w*0.776) + ',0 ' + w + ',' + (w*0.224) + ' ' + w + ',' + (w/2) + ' C' + w + ',' + (h*0.68) + ' ' + (w/2) + ',' + h + ' ' + (w/2) + ',' + h + ' C' + (w/2) + ',' + h + ' 0,' + (h*0.68) + ' 0,' + (w/2) + ' C0,' + (w*0.224) + ' ' + (w*0.224) + ',0 ' + (w/2) + ',0 Z" fill="#e53e3e"/>' +
-        '<circle cx="' + (w/2) + '" cy="' + cy + '" r="' + cr + '" fill="white"/>' +
-        '<text x="' + (w/2) + '" y="' + (cy+4) + '" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="#e53e3e">' + m.label + '</text>' +
-        '</svg>';
-      el.style.cursor = 'pointer';
-      el.onclick = function() {
-        // Smooth camera animation to marker (only in navigation mode without auto-chase)
-        var markerLng = parseFloat(m.lng);
-        var markerLat = parseFloat(m.lat);
-        
-        // Temporarily disable user interaction lock to allow manual inspect
-        isUserInteracting = false;
-        clearTimeout(userInteractionTimeout);
-        
-        // Smooth fly to clicked stop
-        map.flyTo({
-          center: [markerLng, markerLat],
-          zoom: Math.max(map.getZoom(), 16),
-          pitch: 45, // Less aggressive pitch for better stop viewing
-          essential: true,
-          duration: 1000,
-          curve: 1.42,
-          easing: function(t) { return t * (2 - t); }
-        });
-        
-        // Set a longer timeout before auto-chase resumes
-        userInteractionTimeout = setTimeout(function() {
-          isUserInteracting = false;
-        }, 8000); // 8 seconds to view stop info
-        
-        window.safePostMessage({ 
-          type: 'MARKER_CLICKED', 
-          stopId: m.stopId, 
-          stopIndex: m.stopIndex 
-        });
-      };
-      // ⚠️ CRITICAL: Ensure lng/lat are floats, not strings
-      var lng = parseFloat(m.lng);
-      var lat = parseFloat(m.lat);
-      new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
-    });
-    
-    map.on('load', () => {
-      // Grey traveled path (where you've been) - initially empty, updated via JS injection
+    map.on('load', function() {
+      // --- Create driver arrow icon via Canvas (GPU-rendered) ---
+      var arrowSize = 64;
+      var arrowCanvas = document.createElement('canvas');
+      arrowCanvas.width = arrowSize;
+      arrowCanvas.height = arrowSize;
+      var actx = arrowCanvas.getContext('2d');
+      // Glow
+      actx.beginPath();
+      actx.arc(arrowSize/2, arrowSize/2, arrowSize/2 - 2, 0, Math.PI * 2);
+      actx.fillStyle = 'rgba(37, 99, 235, 0.2)';
+      actx.fill();
+      // Arrow body
+      actx.beginPath();
+      actx.moveTo(arrowSize/2, 6);
+      actx.lineTo(arrowSize/2 + 16, arrowSize/2 + 10);
+      actx.lineTo(arrowSize/2, arrowSize/2 - 2);
+      actx.lineTo(arrowSize/2 - 16, arrowSize/2 + 10);
+      actx.closePath();
+      actx.fillStyle = '#2563eb';
+      actx.fill();
+      actx.strokeStyle = '#fff';
+      actx.lineWidth = 2;
+      actx.stroke();
+      // Center dot
+      actx.beginPath();
+      actx.arc(arrowSize/2, arrowSize/2 - 2, 5, 0, Math.PI * 2);
+      actx.fillStyle = '#fff';
+      actx.fill();
+      
+      map.addImage('driver-arrow', { width: arrowSize, height: arrowSize, data: actx.getImageData(0, 0, arrowSize, arrowSize).data });
+      
+      // --- Driver source (single point, updated every frame) ---
+      map.addSource('driver', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [currentLoc.longitude, currentLoc.latitude] },
+          properties: { bearing: ${bearing} }
+        }
+      });
+      
+      map.addLayer({
+        id: 'driver-symbol',
+        type: 'symbol',
+        source: 'driver',
+        layout: {
+          'icon-image': 'driver-arrow',
+          'icon-size': 0.75,
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true
+        }
+      });
+      
+      // --- Traveled path ---
       map.addSource('traveled-path', {
         type: 'geojson',
-        data: { 
-          type: 'Feature', 
-          geometry: { 
-            type: 'LineString', 
-            coordinates: [] 
-          } 
-        }
+        data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } }
       });
       map.addLayer({
         id: 'traveled-path-line',
         type: 'line',
         source: 'traveled-path',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 
-          'line-color': '#6b7280', 
-          'line-width': 6, 
-          'line-opacity': 0.8,
-          'line-dasharray': [0.5, 1.5]
-        }
+        paint: { 'line-color': '#6b7280', 'line-width': 6, 'line-opacity': 0.8, 'line-dasharray': [0.5, 1.5] }
       });
       
-      // Full route (dimmed)
+      // --- Full route (dimmed) ---
       if (fullRoute && fullRoute.coordinates) {
         map.addSource('full-route', {
           type: 'geojson',
@@ -474,7 +360,7 @@ export function useNavigationMapHtml({
         });
       }
       
-      // Live route (bright blue) - always create source for dynamic updates
+      // --- Live route (bright blue) ---
       map.addSource('live-route', {
         type: 'geojson',
         data: liveRoute && liveRoute.coordinates 
@@ -482,70 +368,175 @@ export function useNavigationMapHtml({
           : { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } }
       });
       map.addLayer({
-        id: 'live-route-glow',
-        type: 'line',
-        source: 'live-route',
+        id: 'live-route-glow', type: 'line', source: 'live-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#3b82f6', 'line-width': 16, 'line-opacity': 0.25 }
       });
       map.addLayer({
-        id: 'live-route-border',
-        type: 'line',
-        source: 'live-route',
+        id: 'live-route-border', type: 'line', source: 'live-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#1e40af', 'line-width': 10 }
       });
       map.addLayer({
-        id: 'live-route-line',
-        type: 'line',
-        source: 'live-route',
+        id: 'live-route-line', type: 'line', source: 'live-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#60a5fa', 'line-width': 6 }
       });
       
-      // Expose global update functions for JS injection (prevents WebView reload!)
+      // --- Stop markers (vector layers, GPU-rendered) ---
+      map.addSource('nav-stops', {
+        type: 'geojson',
+        data: stopsGeoJSON
+      });
+      
+      // Stop outer circle — data-driven: red for active, green for current, grey for completed
+      map.addLayer({
+        id: 'nav-stop-circles',
+        type: 'circle',
+        source: 'nav-stops',
+        paint: {
+          'circle-color': [
+            'case',
+            ['==', ['get', 'isCurrent'], 1], '#16a34a',
+            ['==', ['get', 'completed'], 1], '#9ca3af',
+            '#e53e3e'
+          ],
+          'circle-radius': [
+            'case',
+            ['==', ['get', 'isCurrent'], 1], 16,
+            14
+          ],
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#ffffff',
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'completed'], 1], 0.4,
+            1
+          ]
+        }
+      });
+      
+      // Inner white circle
+      map.addLayer({
+        id: 'nav-stop-inner',
+        type: 'circle',
+        source: 'nav-stops',
+        paint: {
+          'circle-color': '#ffffff',
+          'circle-radius': [
+            'case',
+            ['==', ['get', 'isCurrent'], 1], 10,
+            9
+          ],
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'completed'], 1], 0.4,
+            1
+          ]
+        }
+      });
+      
+      // Stop number labels
+      map.addLayer({
+        id: 'nav-stop-labels',
+        type: 'symbol',
+        source: 'nav-stops',
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+          'text-size': ['case', ['==', ['get', 'isCurrent'], 1], 13, 11],
+          'text-allow-overlap': true,
+          'text-ignore-placement': true
+        },
+        paint: {
+          'text-color': [
+            'case',
+            ['==', ['get', 'isCurrent'], 1], '#16a34a',
+            ['==', ['get', 'completed'], 1], '#9ca3af',
+            '#e53e3e'
+          ],
+          'text-opacity': [
+            'case',
+            ['==', ['get', 'completed'], 1], 0.4,
+            1
+          ]
+        }
+      });
+      
+      // Click on stop markers
+      map.on('click', 'nav-stop-circles', function(e) {
+        var props = e.features[0].properties;
+        var coords = e.features[0].geometry.coordinates.slice();
+        
+        isUserInteracting = false;
+        clearTimeout(userInteractionTimeout);
+        
+        map.flyTo({
+          center: coords,
+          zoom: Math.max(map.getZoom(), 16),
+          pitch: 45,
+          essential: true,
+          duration: 1000,
+          easing: function(t) { return t * (2 - t); }
+        });
+        
+        userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 8000);
+        
+        window.safePostMessage({ 
+          type: 'MARKER_CLICKED', 
+          stopId: props.stopId, 
+          stopIndex: parseInt(props.label) - 1
+        });
+      });
+      
+      // --- Global update functions (JS injection from React Native) ---
       window.updateDriverLocation = function(lat, lng, heading) {
-        // Update GPS values
         gpsLng = lng;
         gpsLat = lat;
         gpsHeading = heading;
-        
-        // Set velocity targets — the rAF loop chases these
         targetLng = lng;
         targetLat = lat;
         targetBearing = heading;
       };
       
       window.updateLiveRoute = function(geometry) {
-        if (!geometry || !geometry.coordinates || !window.map) return;
-        var source = window.map.getSource('live-route');
+        if (!geometry || !geometry.coordinates || !map) return;
+        var source = map.getSource('live-route');
         if (!source) return;
-        source.setData({
-          type: 'Feature',
-          geometry: geometry
-        });
+        source.setData({ type: 'Feature', geometry: geometry });
       };
       
       window.updateTraveledPath = function(path) {
-        if (!window.map || !window.map.getSource('traveled-path') || !path) return;
-        const coords = path.map(function(p) { return [p.lng, p.lat]; });
-        window.map.getSource('traveled-path').setData({
+        if (!map || !map.getSource('traveled-path') || !path) return;
+        var coords = path.map(function(p) { return [p.lng, p.lat]; });
+        map.getSource('traveled-path').setData({
           type: 'Feature',
           geometry: { type: 'LineString', coordinates: coords }
         });
       };
       
-      // Signal map is ready
+      // Signal MAP_READY
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
       }
-      // Also post to parent for web/iframe
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: 'MAP_READY' }, '*');
       }
     });
     
-    // Listen for EXEC_JS messages from parent (web/iframe mode)
+    // Safe postMessage wrapper
+    window.safePostMessage = function(message) {
+      try {
+        var msgStr = typeof message === 'string' ? message : JSON.stringify(message);
+        if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+          window.ReactNativeWebView.postMessage(msgStr);
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage(typeof message === 'string' ? JSON.parse(message) : message, '*');
+        }
+      } catch(e) {}
+    };
+    
+    // EXEC_JS listener
     window.addEventListener('message', function(event) {
       if (event.data && event.data.type === 'EXEC_JS' && event.data.script) {
         try { eval(event.data.script); } catch(e) { console.error('EXEC_JS error:', e); }
@@ -555,8 +546,5 @@ export function useNavigationMapHtml({
 </body>
 </html>
     `;
-  // CRITICAL: Do NOT include liveRoute or traveledPath in dependencies!
-  // These are updated via JavaScript injection (updateLiveRoute/updateTraveledPath)
-  // Including them would cause the entire map to reload on every location update
   }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, mapStyle, nightMode]);
 }
