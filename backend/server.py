@@ -725,6 +725,8 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
             params["proximity"] = geo_context["proximity"]
         if geo_context.get("country"):
             params["country"] = geo_context["country"]
+        if geo_context.get("bbox"):
+            params["bbox"] = geo_context["bbox"]
         
         async with httpx.AsyncClient() as client:
             response = await client.get(
