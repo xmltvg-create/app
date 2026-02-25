@@ -8,6 +8,7 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 2. File import creates/replaces routes (not appends)
 3. "New Route" button clears current route
 4. Stable, deployable application
+5. High-performance map rendering using GPU-accelerated vector layers
 
 ## Tech Stack
 - **Frontend**: React Native / Expo (SDK 54), Mapbox GL JS via WebView
@@ -18,31 +19,41 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 ## Architecture
 ```
 /app
-├── api/server.py              # Backend: import, stops, directions, dev mode
+├── backend/server.py              # Backend: import, stops, directions, dev mode
 ├── frontend/
-│   ├── app/(tabs)/index.tsx   # Main component: map, GPS tracking, navigation UI
+│   ├── app/(tabs)/index.tsx       # Main component: map, GPS tracking, navigation UI (~3500 lines)
 │   ├── src/
 │   │   ├── hooks/
-│   │   │   ├── useNavigationMapHtml.ts  # Navigation map HTML/JS (velocity loop, camera)
-│   │   │   └── usePlanningMapHtml.ts    # Planning map HTML/JS
-│   │   └── components/MapView.tsx       # WebView wrapper for maps
-│   └── .env                   # EXPO_TUNNEL_SUBDOMAIN, EXPO_PACKAGER_PROXY_URL, etc.
+│   │   │   ├── useNavigationMapHtml.ts  # Navigation map: GeoJSON vector layers, velocity camera
+│   │   │   └── usePlanningMapHtml.ts    # Planning map: GeoJSON with clustering, lasso drawing
+│   │   ├── types/route.ts          # Route type definitions
+│   │   ├── utils/route.ts          # Route utility functions
+│   │   └── components/
+│   │       ├── route/               # Route UI components (Sidebar, RefinePanel, etc.)
+│   │       └── MapView.tsx          # WebView wrapper
+│   └── .env                        # EXPO_TUNNEL_SUBDOMAIN, etc.
 ```
 
 ## What's Been Implemented
 
+### Completed (Feb 25, 2026)
+- **P0: Map Performance Refactor COMPLETE** — Both planning and navigation maps migrated from DOM-based `mapboxgl.Marker` to GPU-accelerated GeoJSON sources with Symbol/Circle layers. All 13 backend API tests pass. Zero DOM marker references remain.
+  - Navigation map: `driver`, `nav-stops`, `traveled-path`, `full-route`, `live-route` GeoJSON sources
+  - Planning map: `stops` (with native clustering), `hubs`, `current-location`, `route` GeoJSON sources
+- **Legacy Cleanup**: Removed orphaned `NavigationMap.tsx` and `StopMarker.ts` files
+
 ### Completed (Feb 24, 2026)
-- **P0 FIX: Navigation camera now follows GPS** — Root cause: `map.easeTo()` in velocity loop fired async events that falsely triggered `isUserInteracting=true`, permanently locking camera. Fix: changed to `map.jumpTo()` (synchronous events respect `isProgrammaticMove` guard).
-- **Expo tunnel restored** — Switched to Expo built-in `--tunnel` mode with `@expo/ngrok`. URL: `navigation-cam-test.ngrok.io`
-- **EXEC_JS message listener** added to navigation map HTML for web/iframe injection support
-- **MAP_READY postMessage** added for web/iframe mode
-- **expo-updates disabled** (`checkAutomatically: "NEVER"`)
+- **P0 FIX: Navigation camera follows GPS** — Changed `map.easeTo()` to `map.jumpTo()` in velocity loop
+- **Expo tunnel restored** — Switched to Expo built-in `--tunnel` mode
+- **Geocoding fix** — Added bbox, normalization, and retry logic
+- **EXEC_JS message listener** and **MAP_READY postMessage** added
 
 ### Previously Completed
-- Backend fix: Import now replaces stops (not appends) — `POST /api/import/process`
-- Frontend fix: "New Route" button calls `POST /api/stops/clear` correctly
+- Backend: Import replaces stops (`POST /api/import/process`)
+- Frontend: "New Route" button calls `POST /api/stops/clear`
 - Touch/gesture fixes for map interaction
-- Metro cache clearing workflow established
+- Floating Refine Mode panel with lasso drawing
+- Metro cache clearing workflow
 
 ## Pending Verification (by user)
 - P1: Import replaces stops (backend fix done, curl verified)
@@ -50,8 +61,7 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - P3: Drawing artifacts fix from earlier session
 
 ## Upcoming Tasks
-- **P1**: Refactor `index.tsx` monolith (~3500 lines) — extract Sidebar, RefinePanel, etc.
-- **P2**: Map performance optimization
+- **P1**: Refactor `index.tsx` monolith (~3500 lines) — extract Sidebar, RefinePanel, etc. into separate component files
 - **P2**: Delivery proof photos
 - **P2**: Customer ETA link
 - **P2**: Route history & stats
@@ -63,10 +73,14 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - `GET /api/directions` — Get route directions from Mapbox
 - `GET /api/mapbox-token` — Get Mapbox access token
 - `GET /api/stops` — List all stops
+- `POST /api/stops` — Create a stop
+- `DELETE /api/stops/{id}` — Delete a stop
+- `POST /api/optimize` — Optimize route
 
 ## Key Technical Notes
 - Map rendered in WebView using HTML string source; all GPS updates via `injectJavaScript`
 - Velocity loop in navigation map uses `requestAnimationFrame` for smooth camera chase
 - `jumpTo` (not `easeTo`) must be used for programmatic camera moves in the velocity loop
+- All map markers are now GPU-rendered via GeoJSON sources (no DOM markers)
+- Planning map uses native Mapbox clustering (`cluster: true`) for stop grouping
 - Metro bundler cache at `/tmp/metro-cache` can serve stale code — clear after changes
-- Device must force-kill Expo Go to pick up code changes reliably
