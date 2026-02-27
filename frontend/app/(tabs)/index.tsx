@@ -139,6 +139,7 @@ export default function RouteScreen() {
     })
   );
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  const proximityNotifiedRef = useRef<number>(-1); // tracks legIndex for which proximity notification was already fired
   const lastMapUpdateRef = useRef<number>(0);
   const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
