@@ -422,6 +422,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Ionicons name="stop" size={22} color="#fff" />
             </TouchableOpacity>
           )}
+          <TouchableOpacity
+            style={styles.collapsedBtnNewRoute}
+            onPress={onNewRoute}
+          >
+            <Ionicons name="refresh" size={22} color="#ef4444" />
+          </TouchableOpacity>
         </View>
       )}
     </Animated.View>
