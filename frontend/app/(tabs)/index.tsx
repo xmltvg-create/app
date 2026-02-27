@@ -1063,10 +1063,11 @@ export default function RouteScreen() {
           currentLeg.to_stop.longitude
         );
         
-        // Auto-arrival notification via RouteProgressObserver
+        // Proximity alert: expand bottom panel at 50m so driver sees notes and can confirm
         if (distanceToStop < 50 && isNavigating) {
-          const { arrival } = progressObserverRef.current.onRouteProgressChanged(location);
-          if (arrival?.arrived) {
+          // Fire notification once per leg (avoid repeated haptics/speech)
+          if (proximityNotifiedRef.current !== currentLegIndex) {
+            proximityNotifiedRef.current = currentLegIndex;
             handleArrivalAtStop();
           }
           // Auto-expand bottom panel so notes/details are visible
