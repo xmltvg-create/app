@@ -1140,6 +1140,7 @@ export default function RouteScreen() {
     
     // Revert to previous stop
     setCurrentLegIndex(lastAction.legIndex);
+    progressObserverRef.current.setLegIndex(lastAction.legIndex);
     
     // If it was a delivered action, uncomplete the stop
     if (lastAction.type === 'delivered' && lastAction.stopId) {
