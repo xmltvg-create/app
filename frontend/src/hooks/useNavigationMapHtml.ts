@@ -515,6 +515,64 @@ export function useNavigationMapHtml({
         });
       };
       
+      // ── resetNavigationForNextLeg ──
+      // Equivalent of mapboxNavigation.setRoutes() + NavigationCamera.requestFollowing().
+      // Called when the RouteProgressObserver detects arrival at a waypoint.
+      //
+      // @param stopsGeoJSON   - Updated FeatureCollection (reached stop marked completed, next = isCurrent)
+      // @param routeGeometry  - Fresh full-route geometry from GPS → remaining stops (or null to keep existing)
+      // @param liveGeometry   - Fresh live-route geometry to next immediate stop (or null)
+      // @param cameraTarget   - { lng, lat, bearing } for the camera reset
+      window.resetNavigationForNextLeg = function(stopsGeoJSON, routeGeometry, liveGeometry, cameraTarget) {
+        // 1. Update stops source (mark completed / highlight next)
+        var stopsSource = map.getSource('nav-stops');
+        if (stopsSource && stopsGeoJSON) {
+          stopsSource.setData(stopsGeoJSON);
+        }
+        
+        // 2. Update full route if new geometry provided
+        if (routeGeometry && routeGeometry.coordinates) {
+          var fullRouteSource = map.getSource('full-route');
+          if (fullRouteSource) {
+            fullRouteSource.setData({ type: 'Feature', geometry: routeGeometry });
+          }
+        }
+        
+        // 3. Update live route to next stop
+        if (liveGeometry && liveGeometry.coordinates) {
+          var liveRouteSource = map.getSource('live-route');
+          if (liveRouteSource) {
+            liveRouteSource.setData({ type: 'Feature', geometry: liveGeometry });
+          }
+        }
+        
+        // 4. Reset NavigationCamera to Following (recenter on new start point)
+        if (cameraTarget) {
+          isUserInteracting = false;
+          clearTimeout(userInteractionTimeout);
+          
+          // Snap velocity system to the new target
+          camLng = cameraTarget.lng;
+          camLat = cameraTarget.lat;
+          camBearing = cameraTarget.bearing || targetBearing;
+          targetLng = cameraTarget.lng;
+          targetLat = cameraTarget.lat;
+          if (cameraTarget.bearing !== undefined) targetBearing = cameraTarget.bearing;
+          
+          // Smooth flyTo to visually signal the leg transition
+          isProgrammaticMove = true;
+          map.flyTo({
+            center: [cameraTarget.lng, cameraTarget.lat],
+            bearing: cameraTarget.bearing || camBearing,
+            pitch: 65,
+            zoom: 17,
+            duration: 1200,
+            essential: true
+          });
+          isProgrammaticMove = false;
+        }
+      };
+      
       // Signal MAP_READY
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
