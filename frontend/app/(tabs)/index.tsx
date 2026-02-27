@@ -1636,8 +1636,8 @@ export default function RouteScreen() {
               {/* Section Summary */}
               {drawnSections.length > 0 && (
                 <View style={styles.sectionSummary} data-testid="section-summary">
-                  {drawnSections.map((section) => (
-                    <View key={section.id} style={[styles.sectionPill, { backgroundColor: section.color + '40' }]}>
+                  {drawnSections.map((section, idx) => (
+                    <View key={`section-${idx}`} style={[styles.sectionPill, { backgroundColor: section.color + '40' }]}>
                       <View style={[styles.sectionPillDot, { backgroundColor: section.color }]} />
                       <Text style={[styles.sectionPillText, { color: section.color }]}>
                         Group {section.id}: {section.stopIds.length} stops
