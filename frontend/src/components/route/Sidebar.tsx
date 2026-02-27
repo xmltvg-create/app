@@ -262,7 +262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </View>
 
             {/* Hub Hint - Show when no hubs */}
-            {optimizationHubs.length === 0 && stops.length >= 2 && (
+            {optimizationHubs.length === 0 && stops.length >= 2 && !isRefineMode && (
               <View style={styles.hubHintContainer}>
                 <Ionicons name="information-circle-outline" size={14} color="#6b7280" />
                 <Text style={styles.hubHintText}>Long-press map to add optimization waypoints</Text>
@@ -792,6 +792,15 @@ const styles = StyleSheet.create({
   },
   collapsedBtnDisabled: {
     opacity: 0.4,
+  },
+  collapsedBtnNewRoute: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 8,
   },
 });
 
