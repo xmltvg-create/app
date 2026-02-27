@@ -1561,347 +1561,46 @@ export default function RouteScreen() {
 
       {/* Collapsible Left Sidebar (planning only, hidden during refine mode) */}
       {viewMode === 'planning' && !isRefineMode && (
-        <Animated.View 
-          style={[
-            styles.sidebar,
-            { 
-              width: sidebarWidth,
-              paddingTop: insets.top + 8,
-              paddingBottom: insets.bottom + 8,
-            }
-          ]}
-        >
-        {/* Sidebar Header */}
-        <View style={styles.sidebarHeader}>
-          <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
-            {sidebarExpanded && (
-              <Text style={styles.sidebarTitle}>PathPilot</Text>
-            )}
-          </Animated.View>
-          <View style={styles.headerButtons}>
-            {sidebarExpanded && (
-              <TouchableOpacity 
-                style={styles.profileButton} 
-                onPress={() => router.push('/profile')}
-              >
-                <Ionicons name="person-circle" size={24} color="#64748b" />
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity 
-              style={styles.toggleButton} 
-              onPress={toggleSidebar}
-            >
-              <Ionicons 
-                name={sidebarExpanded ? "chevron-back" : "chevron-forward"} 
-                size={20} 
-                color="#94a3b8" 
-              />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Stats Summary */}
-        <View style={styles.statsCompact}>
-          <View style={styles.statCompactItem}>
-            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(59, 130, 246, 0.2)' }]}>
-              <Ionicons name="location" size={16} color="#3b82f6" />
-            </View>
-            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
-              {sidebarExpanded ? stops.length : ''}
-            </Animated.Text>
-          </View>
-          <View style={styles.statCompactItem}>
-            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(16, 185, 129, 0.2)' }]}>
-              <Ionicons name="checkmark-circle" size={16} color="#10b981" />
-            </View>
-            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
-              {sidebarExpanded ? completedCount : ''}
-            </Animated.Text>
-          </View>
-          <View style={styles.statCompactItem}>
-            <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(245, 158, 11, 0.2)' }]}>
-              <Ionicons name="cube" size={16} color="#f59e0b" />
-            </View>
-            <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
-              {sidebarExpanded ? (totalWeight > 0 ? `${totalWeight.toFixed(1)} kg` : '0 kg') : ''}
-            </Animated.Text>
-          </View>
-        </View>
-
-        {/* Expanded Content */}
-        <Animated.View style={[styles.expandedContent, { opacity: contentOpacity }]}>
-          {sidebarExpanded && (
-            <>
-              {/* Route Stats */}
-              <View style={styles.routeStats}>
-                <View style={styles.routeStatRow}>
-                  <Ionicons name="navigate" size={14} color="#f59e0b" />
-                  <Text style={styles.routeStatText}>
-                    {routeStats ? formatDistance(routeStats.distance) : '-- km'}
-                  </Text>
-                </View>
-                <View style={styles.routeStatRow}>
-                  <Ionicons name="time" size={14} color="#8b5cf6" />
-                  <Text style={styles.routeStatText}>
-                    {routeStats ? formatDuration(routeStats.duration) : '-- min'}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Action Buttons */}
-              <View style={styles.sidebarActions}>
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={() => router.push('/add-stop')}
-                >
-                  <Ionicons name="add-circle" size={20} color="#3b82f6" />
-                  <Text style={styles.actionBtnText}>Add Stop</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={() => router.push('/import')}
-                >
-                  <Ionicons name="cloud-upload" size={20} color="#8b5cf6" />
-                  <Text style={styles.actionBtnText}>Import</Text>
-                </TouchableOpacity>
-
-                {/* Optimize Button with Algorithm Selector */}
-                <View style={styles.optimizeButtonContainer}>
-                  <TouchableOpacity
-                    style={[styles.actionBtnPrimary, styles.optimizeMainBtn, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
-                    onPress={handleOptimize}
-                    disabled={stops.length < 2 || optimizing}
-                  >
-                    {optimizing ? (
-                      <ActivityIndicator size="small" color="#fff" />
-                    ) : (
-                      <>
-                        <Ionicons name="sparkles" size={20} color="#fff" />
-                        {currentLocation && (
-                          <Ionicons name="location" size={14} color="#86efac" style={{ marginLeft: -4, marginRight: 2 }} />
-                        )}
-                      </>
-                    )}
-                    <Text style={styles.actionBtnPrimaryText}>
-                      {optimizing ? 'Optimizing...' : (currentLocation ? 'Optimize' : 'Optimize')}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.algorithmPickerBtn, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
-                    onPress={() => setShowAlgorithmPicker(true)}
-                    disabled={stops.length < 2 || optimizing}
-                  >
-                    <Ionicons name="chevron-down" size={16} color="#fff" />
-                  </TouchableOpacity>
-                </View>
-
-                <TouchableOpacity
-                  style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}
-                  onPress={startNavigation}
-                  disabled={stops.length < 2}
-                >
-                  <Ionicons name="navigate" size={20} color="#fff" />
-                  <Text style={styles.actionBtnPrimaryText}>Start</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.actionBtnNewRoute}
-                  onPress={handleNewRoute}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="refresh" size={20} color="#ef4444" />
-                  <Text style={styles.actionBtnNewRouteText}>New Route</Text>
-                </TouchableOpacity>
-
-                {/* Clear Hubs Button - Only show when hubs exist */}
-                {optimizationHubs.length > 0 && (
-                  <TouchableOpacity
-                    style={styles.actionBtnClearHubs}
-                    onPress={() => {
-                      setOptimizationHubs([]);
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    }}
-                  >
-                    <Ionicons name="pin" size={18} color="#ef4444" />
-                    <Text style={styles.actionBtnClearHubsText}>Clear {optimizationHubs.length} Hub{optimizationHubs.length > 1 ? 's' : ''}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              {/* Hub Hint - Show when no hubs */}
-              {optimizationHubs.length === 0 && stops.length >= 2 && !isRefineMode && (
-                <View style={styles.hubHintContainer}>
-                  <Ionicons name="information-circle-outline" size={14} color="#6b7280" />
-                  <Text style={styles.hubHintText}>Long-press map to add optimization waypoints</Text>
-                </View>
-              )}
-
-              {/* Stops List - Draggable */}
-              <View style={styles.stopsSection}>
-                <TouchableOpacity 
-                  style={styles.stopsSectionHeader}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setStopsCollapsed(!stopsCollapsed);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons 
-                    name={stopsCollapsed ? "chevron-forward" : "chevron-down"} 
-                    size={16} 
-                    color="#64748b" 
-                  />
-                  <Text style={styles.stopsSectionTitle}>Stops</Text>
-                  <Text style={styles.stopsCount}>{stops.length}</Text>
-                  <View style={{ flex: 1 }} />
-                  <TouchableOpacity 
-                    style={[styles.reorderToggle, isDragMode && styles.reorderToggleActive]}
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setIsDragMode(!isDragMode);
-                    }}
-                  >
-                    <Ionicons 
-                      name={isDragMode ? "checkmark" : "reorder-three"} 
-                      size={18} 
-                      color={isDragMode ? "#10b981" : "#64748b"} 
-                    />
-                  </TouchableOpacity>
-                </TouchableOpacity>
-                
-                {stops.length === 0 ? (
-                  <View style={styles.emptyState}>
-                    <Ionicons name="location-outline" size={32} color="#475569" />
-                    <Text style={styles.emptyStateText}>No stops yet</Text>
-                  </View>
-                ) : isDragMode ? (
-                  // Drag mode - using regular FlatList (DraggableFlatList disabled due to React 19 compatibility)
-                  <View style={styles.dragListContainer}>
-                    <Text style={styles.dragHint}>Drag mode temporarily unavailable</Text>
-                    <FlatList
-                      data={stops}
-                      keyExtractor={(item) => item.id}
-                      renderItem={({ item, index }) => (
-                        <Pressable
-                          style={[styles.stopItem, item.completed && styles.stopItemCompleted]}
-                          onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
-                        >
-                          <View style={[styles.stopIndex, item.completed && styles.stopIndexCompleted]}>
-                            {item.completed ? (
-                              <Ionicons name="checkmark" size={14} color="#fff" />
-                            ) : (
-                              <Text style={styles.stopIndexText}>{index + 1}</Text>
-                            )}
-                          </View>
-                          <View style={styles.stopInfo}>
-                            <Text style={[styles.stopName, item.completed && styles.stopNameCompleted]} numberOfLines={2}>
-                              {item.address}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      )}
-                      contentContainerStyle={styles.stopsList}
-                    />
-                  </View>
-                ) : (
-                  // Normal mode - grouped by suburb
-                  <ScrollView 
-                    style={styles.stopsList}
-                    showsVerticalScrollIndicator={false}
-                    refreshControl={
-                      <RefreshControl
-                        refreshing={refreshing}
-                        onRefresh={onRefresh}
-                        tintColor="#3b82f6"
-                        colors={['#3b82f6']}
-                      />
-                    }
-                  >
-                    {stops.map((stop, index) => (
-                      <Pressable
-                        key={stop.id}
-                        style={({ pressed }) => [
-                          styles.stopItem,
-                          stop.completed && styles.stopItemCompleted,
-                          pressed && styles.stopItemPressed,
-                        ]}
-                        onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
-                      >
-                        <View style={[
-                          styles.stopIndex,
-                          stop.completed && styles.stopIndexCompleted,
-                          !stop.completed && { backgroundColor: getSuburbColor(stop.suburb) },
-                        ]}>
-                          {stop.completed ? (
-                            <Ionicons name="checkmark" size={14} color="#fff" />
-                          ) : (
-                            <Text style={styles.stopIndexText}>{index + 1}</Text>
-                          )}
-                        </View>
-                        
-                        <View style={styles.stopInfo}>
-                          <Text 
-                            style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
-                            numberOfLines={2}
-                          >
-                            {stop.address}
-                          </Text>
-                          {stop.weight && (
-                            <Text style={styles.stopWeight}>
-                              📦 {stop.weight} kg
-                            </Text>
-                          )}
-                        </View>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                )}
-              </View>
-            </>
-          )}
-        </Animated.View>
-
-        {/* Collapsed Quick Actions */}
-        {!sidebarExpanded && (
-          <View style={styles.collapsedActions}>
-            <TouchableOpacity style={styles.collapsedBtn} onPress={() => router.push('/add-stop')}>
-              <Ionicons name="add" size={22} color="#3b82f6" />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.collapsedBtn} onPress={() => router.push('/import')}>
-              <Ionicons name="cloud-upload-outline" size={22} color="#8b5cf6" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.collapsedBtn, stops.length < 2 && styles.collapsedBtnDisabled]}
-              onPress={handleOptimize}
-              disabled={stops.length < 2 || optimizing}
-            >
-              <Ionicons name="sparkles" size={22} color="#f59e0b" />
-            </TouchableOpacity>
-            {viewMode === 'planning' ? (
-              <TouchableOpacity
-                style={[styles.collapsedBtnStart, stops.length < 2 && styles.collapsedBtnDisabled]}
-                onPress={startNavigation}
-                disabled={stops.length < 2}
-              >
-                <Ionicons name="navigate" size={22} color="#fff" />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity style={styles.collapsedBtnStop} onPress={stopNavigation}>
-                <Ionicons name="stop" size={22} color="#fff" />
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.collapsedBtnNewRoute}
-              onPress={handleNewRoute}
-              data-testid="collapsed-new-route-btn"
-            >
-              <Ionicons name="refresh" size={22} color="#ef4444" />
-            </TouchableOpacity>
-          </View>
-        )}
-        </Animated.View>
+        <Sidebar
+          sidebarExpanded={sidebarExpanded}
+          stops={stops}
+          completedCount={completedCount}
+          totalWeight={totalWeight}
+          routeStats={routeStats}
+          optimizing={optimizing}
+          optimizationHubs={optimizationHubs}
+          stopsCollapsed={stopsCollapsed}
+          isDragMode={isDragMode}
+          refreshing={refreshing}
+          currentLocation={currentLocation}
+          viewMode={viewMode}
+          isRefineMode={isRefineMode}
+          sidebarWidth={sidebarWidth}
+          contentOpacity={contentOpacity}
+          insets={insets}
+          toggleSidebar={toggleSidebar}
+          onAddStop={() => router.push('/add-stop')}
+          onImport={() => router.push('/import')}
+          onOptimize={handleOptimize}
+          onShowAlgorithmPicker={() => setShowAlgorithmPicker(true)}
+          onStartNavigation={startNavigation}
+          onStopNavigation={stopNavigation}
+          onNewRoute={handleNewRoute}
+          onClearHubs={() => {
+            setOptimizationHubs([]);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }}
+          onStopPress={(stop) => {
+            setSelectedStopModal(stop);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          }}
+          onProfilePress={() => router.push('/profile')}
+          onRefresh={onRefresh}
+          onEnterRefineMode={enterRefineMode}
+          setStopsCollapsed={setStopsCollapsed}
+          setIsDragMode={setIsDragMode}
+          getSuburbColor={getSuburbColor}
+        />
       )}
 
       {/* Floating Refine Route Entry Button - on the map, visible in planning mode */}
