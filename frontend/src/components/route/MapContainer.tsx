@@ -11,12 +11,12 @@ import { DrawingOverlay } from '../DrawingOverlay';
 interface MapContainerProps {
   mapboxToken: string;
   mapHtml: string;
-  isMapReady: boolean;
   isRefineMode: boolean;
   isActivelyDrawing: boolean;
   mapRef: React.RefObject<MapViewRef>;
   
   // Callbacks
+  onLayout?: (e: any) => void;
   onMapReady: () => void;
   onMessage: (message: any) => void;
   onDrawComplete: (points: Array<{ x: number; y: number }>) => void;
@@ -25,16 +25,16 @@ interface MapContainerProps {
 export const MapContainer: React.FC<MapContainerProps> = ({
   mapboxToken,
   mapHtml,
-  isMapReady,
   isRefineMode,
   isActivelyDrawing,
   mapRef,
+  onLayout,
   onMapReady,
   onMessage,
   onDrawComplete,
 }) => {
   return (
-    <View style={styles.mapContainer}>
+    <View style={styles.mapContainer} onLayout={onLayout}>
       {mapboxToken ? (
         <>
           <MapViewComponent
