@@ -179,9 +179,9 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               </View>
             ) : null}
             {currentLeg?.to_stop?.notes ? (
-              <View style={[styles.immersiveDetailChip, { flex: 1 }]}>
-                <Ionicons name="document-text-outline" size={14} color="#64748b" />
-                <Text style={styles.immersiveDetailText} numberOfLines={1}>{currentLeg.to_stop.notes}</Text>
+              <View style={styles.immersiveNotesBox}>
+                <Ionicons name="document-text-outline" size={14} color="#94a3b8" />
+                <Text style={styles.immersiveNotesText}>{currentLeg.to_stop.notes}</Text>
               </View>
             ) : null}
           </View>
