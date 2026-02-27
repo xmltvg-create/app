@@ -14,7 +14,7 @@
 
 import { NavigationData, NavigationLeg, LiveRoute } from '../types/route';
 import { Stop } from '../store/stopsStore';
-import { calculateDistance } from '../utils/route';
+import { calculateDistance } from './route';
 
 // --- Types ---
 
