@@ -198,17 +198,12 @@ export function useNavigationMapHtml({
       requestAnimationFrame(velocityTick);
     }
     
-    // Recenter camera
+    // Recenter camera — snap velocity state only, let the loop handle smooth movement
     function forcePanTo(lng, lat, bearing) {
       isUserInteracting = false;
       clearTimeout(userInteractionTimeout);
       camLng = lng; camLat = lat; camBearing = bearing;
       targetLng = lng; targetLat = lat; targetBearing = bearing;
-      if (map) {
-        isProgrammaticMove = true;
-        map.flyTo({ center: [lng, lat], bearing: bearing, pitch: 65, zoom: 17, duration: 800, essential: true });
-        isProgrammaticMove = false;
-      }
     }
     window.forcePanTo = forcePanTo;
 
