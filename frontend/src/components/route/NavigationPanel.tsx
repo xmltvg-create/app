@@ -178,13 +178,15 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
                 <Text style={styles.immersiveDetailText}>x{currentLeg.to_stop.quantity}</Text>
               </View>
             ) : null}
-            {currentLeg?.to_stop?.notes ? (
-              <View style={styles.immersiveNotesBox}>
-                <Ionicons name="document-text-outline" size={14} color="#94a3b8" />
-                <Text style={styles.immersiveNotesText}>{currentLeg.to_stop.notes}</Text>
-              </View>
-            ) : null}
           </View>
+
+          {/* Notes - Full width, outside the chips row */}
+          {currentLeg?.to_stop?.notes ? (
+            <View style={styles.immersiveNotesBox}>
+              <Ionicons name="document-text-outline" size={14} color="#94a3b8" style={{ marginTop: 2 }} />
+              <Text style={styles.immersiveNotesText}>{currentLeg.to_stop.notes}</Text>
+            </View>
+          ) : null}
 
           {/* Quick Actions */}
           <View style={styles.immersiveQuickRow}>
