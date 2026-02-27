@@ -42,7 +42,7 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - **Camera snap-back bug fix** — Removed `flyTo()` from `resetNavigationForNextLeg` and `forcePanTo`; velocity loop's own interpolation now handles all camera transitions (flyTo fought with jumpTo causing snap-back)
 - **Map Performance Refactor COMPLETE** — Both maps use GPU-accelerated GeoJSON vector layers (zero DOM markers)
 - **Legacy Cleanup** — Removed orphaned `NavigationMap.tsx` and `StopMarker.ts`
-- **Expo tunnel fix** — Fixed stale `EXPO_PACKAGER_PROXY_URL` pointing to old ngrok subdomain
+- **Expo tunnel fix** — Fixed stale `EXPO_PACKAGER_PROXY_URL` pointing to old ngrok subdomain; removed it from `.env` so `--tunnel` mode auto-detects the correct URL. Also cleared `.expo` cache that held stale route manifest referencing deleted component files.
 
 ### Previously Completed
 - P0 FIX: Navigation camera follows GPS (jumpTo in velocity loop)
