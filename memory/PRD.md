@@ -16,12 +16,12 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 │   ├── app/(tabs)/index.tsx       # Main component (~3530 lines)
 │   ├── src/
 │   │   ├── hooks/
-│   │   │   ├── useNavigationMapHtml.ts  # Navigation map: GeoJSON vector layers
+│   │   │   ├── useNavigationMapHtml.ts  # Navigation map: GeoJSON vector layers, velocity camera
 │   │   │   └── usePlanningMapHtml.ts    # Planning map: GeoJSON with clustering
-│   │   ├── navigation/
+│   │   ├── utils/
+│   │   │   ├── route.ts                 # Route utility functions (calculateDistance, etc.)
 │   │   │   └── RouteProgressObserver.ts # Waypoint arrival + route reset manager
 │   │   ├── types/route.ts          # Route type definitions
-│   │   ├── utils/route.ts          # Route utility functions (calculateDistance, etc.)
 │   │   └── components/
 │   │       ├── route/               # Route UI components (Sidebar, RefinePanel, etc.)
 │   │       └── MapView.tsx          # WebView wrapper
@@ -31,14 +31,16 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 ## What's Been Implemented
 
 ### Completed (Feb 27, 2026)
-- **Waypoint Reset System (RouteProgressObserver)** — Mirrors Mapbox Android Navigation SDK v3 pattern:
+- **Waypoint Reset System (RouteProgressObserver)** — Mirrors Mapbox Android Navigation SDK v3:
   - `RouteProgressObserver.onRouteProgressChanged()` monitors GPS distance to current stop
   - Arrival detection at 50m radius with 3s cooldown
-  - `moveToNextStop()` now calls `fetchResetRoute()` to rebuild route from GPS → remaining waypoints
-  - `window.resetNavigationForNextLeg()` updates stops/route/live-route GeoJSON sources + resets camera via flyTo (pitch 65, zoom 17)
+  - `moveToNextStop()` rebuilds route from GPS → remaining waypoints via `fetchResetRoute()`
+  - `window.resetNavigationForNextLeg()` updates stops/route/live-route GeoJSON sources + resets camera
   - Observer syncs with navigation data, undo handler, and leg index changes
-- **Map Performance Refactor COMPLETE** — Both maps use GPU-accelerated GeoJSON vector layers
+- **Camera snap-back bug fix** — Removed `flyTo()` from `resetNavigationForNextLeg` and `forcePanTo`; velocity loop's own interpolation now handles all camera transitions (flyTo fought with jumpTo causing snap-back)
+- **Map Performance Refactor COMPLETE** — Both maps use GPU-accelerated GeoJSON vector layers (zero DOM markers)
 - **Legacy Cleanup** — Removed orphaned `NavigationMap.tsx` and `StopMarker.ts`
+- **Expo tunnel fix** — Fixed stale `EXPO_PACKAGER_PROXY_URL` pointing to old ngrok subdomain
 
 ### Previously Completed
 - P0 FIX: Navigation camera follows GPS (jumpTo in velocity loop)
@@ -70,3 +72,11 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - `GET /api/mapbox-token` — Mapbox access token
 - `GET /api/navigation` — Get navigation data
 - `POST /api/optimize` — Optimize route
+
+## Key Technical Notes
+- Map rendered in WebView; GPS updates via `injectJavaScript`
+- Velocity loop uses `requestAnimationFrame` for smooth camera chase
+- `jumpTo` (not `easeTo`/`flyTo`) must be used in the velocity loop — async flyTo fights with per-frame jumpTo
+- All map markers are GPU-rendered via GeoJSON sources (no DOM markers)
+- Planning map uses native Mapbox clustering
+- `forcePanTo` and `resetNavigationForNextLeg` must only snap velocity state, never call `flyTo`
