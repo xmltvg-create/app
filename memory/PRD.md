@@ -37,6 +37,7 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - `moveToNextStop()` rebuilds route from GPS → remaining waypoints via `fetchResetRoute()`
   - `window.resetNavigationForNextLeg()` updates stops/route/live-route GeoJSON sources + resets camera
   - Observer syncs with navigation data, undo handler, and leg index changes
+- **Removed auto-advance; manual confirmation required** — Auto-arrival detection no longer advances the route. At 50m proximity the bottom panel expands ("bloons") with haptic + voice notification so driver sees stop notes and must manually tap Delivered/Skip/Failed to advance.
 - **Camera snap-back bug fix** — Removed `flyTo()` from `resetNavigationForNextLeg` and `forcePanTo`; velocity loop's own interpolation now handles all camera transitions (flyTo fought with jumpTo causing snap-back)
 - **Map Performance Refactor COMPLETE** — Both maps use GPU-accelerated GeoJSON vector layers (zero DOM markers)
 - **Legacy Cleanup** — Removed orphaned `NavigationMap.tsx` and `StopMarker.ts`
