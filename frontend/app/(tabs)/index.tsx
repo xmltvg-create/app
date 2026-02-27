@@ -909,6 +909,9 @@ export default function RouteScreen() {
     // Reset to first stop when starting navigation
     setCurrentLegIndex(0);
     
+    // Initialize RouteProgressObserver for this navigation session
+    progressObserverRef.current.resetToFirstLeg();
+    
     // Fetch navigation data with current location
     await fetchNavigationData();
     setShowAlgorithmPicker(false);
