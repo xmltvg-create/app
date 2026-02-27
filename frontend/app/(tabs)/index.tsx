@@ -360,6 +360,8 @@ export default function RouteScreen() {
         const data = await response.json();
         if (!data.error) {
           setNavigationData(data);
+          // Sync observer with fresh navigation data
+          progressObserverRef.current.setNavigationData(data);
         }
       }
     } catch (error) {
