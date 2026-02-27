@@ -129,6 +129,15 @@ export default function RouteScreen() {
   const lastSpokenInstruction = useRef<string>('');
   const mapRef = useRef<MapViewRef>(null);
   const mapContainerLayoutRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+
+  // RouteProgressObserver — manages arrival detection and route reset at each waypoint
+  const progressObserverRef = useRef(
+    new RouteProgressObserver({
+      arrivalRadiusMeters: 50,
+      arrivalCooldownMs: 3000,
+      backendUrl: BACKEND_URL,
+    })
+  );
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const lastMapUpdateRef = useRef<number>(0);
   const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
