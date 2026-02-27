@@ -1,94 +1,102 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { NavigationLeg, LiveRoute, formatDistance, getManeuverIcon } from './types';
+import { Stop } from '../../store/stopsStore';
+import { ViewMode } from '../../types/route';
+import { formatDistance, getManeuverIcon } from '../../utils/route';
 
 interface NavigationPanelProps {
-  // State
-  currentStep: any;
-  currentSpeed: number;
-  currentLeg: NavigationLeg | null;
-  liveRoute: LiveRoute | null;
-  currentStopNumber: number;
-  totalStops: number;
+  viewMode: ViewMode;
   immersiveMode: boolean;
-  voiceEnabled: boolean;
-  mapStyle: 'streets' | 'satellite' | 'hybrid';
-  isRerouting: boolean;
-  undoHistory: any[];
-  
-  // Insets
+  setImmersiveMode: (mode: boolean) => void;
+  currentStep: any;
+  currentLeg: any;
+  stops: Stop[];
+  currentLegIndex: number;
+  showNotesPreview: boolean;
+  setShowNotesPreview: (show: boolean) => void;
+  isVoiceEnabled: boolean;
+  setIsVoiceEnabled: (enabled: boolean) => void;
+  currentMapStyle: string;
+  cycleMapStyle: () => void;
+  speedKmh: number;
+  distanceToNextStop: string;
+  etaToNextStop: string;
+  routeStats: { distance: number; duration: number } | null;
+  completedCount: number;
   insets: { top: number; bottom: number };
-  
-  // Callbacks
+  isRerouting: boolean;
+  canUndo: boolean;
+  liveRoute: any;
+
   onStopNavigation: () => void;
-  onToggleImmersive: () => void;
-  onToggleVoice: () => void;
-  onChangeMapStyle: () => void;
-  onCallCustomer: () => void;
-  onShareETA: () => void;
-  onReroute: () => void;
-  onUndo: () => void;
-  onSkipStop: () => void;
   onMarkDelivered: () => void;
   onMarkFailed: () => void;
-  getETA: () => string;
+  onSkipStop: () => void;
+  onUndoStop: () => void;
+  onReroute: () => void;
+  onOpenSidebar: () => void;
+  onShareETA: () => void;
+  onCallCustomer: () => void;
+  getSuburbColor: (suburb?: string) => string;
 }
 
 export const NavigationPanel: React.FC<NavigationPanelProps> = ({
-  currentStep,
-  currentSpeed,
-  currentLeg,
-  liveRoute,
-  currentStopNumber,
-  totalStops,
   immersiveMode,
-  voiceEnabled,
-  mapStyle,
-  isRerouting,
-  undoHistory,
+  setImmersiveMode,
+  currentStep,
+  currentLeg,
+  stops,
+  currentLegIndex,
+  isVoiceEnabled,
+  setIsVoiceEnabled,
+  currentMapStyle,
+  cycleMapStyle,
+  speedKmh,
+  etaToNextStop,
   insets,
+  isRerouting,
+  canUndo,
+  liveRoute,
+
   onStopNavigation,
-  onToggleImmersive,
-  onToggleVoice,
-  onChangeMapStyle,
-  onCallCustomer,
-  onShareETA,
-  onReroute,
-  onUndo,
-  onSkipStop,
   onMarkDelivered,
   onMarkFailed,
-  getETA,
+  onSkipStop,
+  onUndoStop,
+  onReroute,
+  onOpenSidebar,
+  onShareETA,
+  onCallCustomer,
 }) => {
+  const realStops = (stops as any[]).filter((s: any) => !s.is_current_location);
+  const totalStops = realStops.length || stops.length;
+  const currentStopNumber = currentLegIndex + 1;
+
   return (
     <>
       {/* Minimal Floating Turn Instruction - Tap map to toggle full UI */}
       <TouchableOpacity 
         style={[styles.immersiveTurnBanner, { top: insets.top + 8 }]}
-        onPress={onToggleImmersive}
+        onPress={() => setImmersiveMode(!immersiveMode)}
         activeOpacity={0.9}
       >
-        <View style={styles.immersiveManeuver}>
-          <Ionicons 
-            name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
-            size={32} 
-            color="#1d4ed8" 
-          />
-        </View>
-        <View style={styles.immersiveTurnInfo}>
-          <Text style={styles.immersiveTurnDistance}>
-            {currentStep?.distance ? formatDistance(currentStep.distance) : '--'}
-          </Text>
-          <Text style={styles.immersiveTurnText} numberOfLines={1}>
-            {currentStep?.instruction || 'Continue'}
-          </Text>
+        <View style={styles.immersiveTurnRow}>
+          <View style={styles.immersiveTurnIconBox}>
+            <Ionicons 
+              name={currentStep ? getManeuverIcon(currentStep.type, currentStep.modifier) as any : 'arrow-up'} 
+              size={28} 
+              color="#fff" 
+            />
+          </View>
+          <View style={styles.immersiveTurnDetails}>
+            <Text style={styles.immersiveTurnDist}>
+              {currentStep?.distance ? formatDistance(currentStep.distance) : '--'}
+            </Text>
+            <Text style={styles.immersiveTurnText} numberOfLines={1}>
+              {currentStep?.instruction || 'Continue'}
+            </Text>
+          </View>
         </View>
         <TouchableOpacity style={styles.immersiveExitBtn} onPress={onStopNavigation}>
           <Ionicons name="close" size={22} color="#ef4444" />
@@ -97,7 +105,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
 
       {/* Floating Speed Display - Always visible */}
       <View style={[styles.immersiveSpeedDisplay, { top: insets.top + 80 }]}>
-        <Text style={styles.immersiveSpeedValue}>{currentSpeed}</Text>
+        <Text style={styles.immersiveSpeedValue}>{speedKmh}</Text>
         <Text style={styles.immersiveSpeedUnit}>km/h</Text>
       </View>
 
@@ -106,7 +114,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
         <View style={[styles.immersiveStatsRow, { top: insets.top + 80 }]}>
           <View style={styles.immersiveStatChip}>
             <Ionicons name="time-outline" size={14} color="#10b981" />
-            <Text style={styles.immersiveStatText}>{getETA()}</Text>
+            <Text style={styles.immersiveStatText}>{etaToNextStop}</Text>
           </View>
           <View style={styles.immersiveStatChip}>
             <Ionicons name="navigate-outline" size={14} color="#3b82f6" />
@@ -136,22 +144,22 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
             <TouchableOpacity 
               style={styles.immersiveVoiceBtn}
-              onPress={onChangeMapStyle}
+              onPress={cycleMapStyle}
             >
               <Ionicons 
-                name={mapStyle === 'streets' ? 'map-outline' : mapStyle === 'satellite' ? 'earth' : 'globe-outline'} 
+                name={currentMapStyle === 'streets' ? 'map-outline' : currentMapStyle === 'satellite' ? 'earth' : 'globe-outline'} 
                 size={20} 
-                color={mapStyle === 'streets' ? '#64748b' : '#3b82f6'} 
+                color={currentMapStyle === 'streets' ? '#64748b' : '#3b82f6'} 
               />
             </TouchableOpacity>
             <TouchableOpacity 
               style={styles.immersiveVoiceBtn}
-              onPress={onToggleVoice}
+              onPress={() => setIsVoiceEnabled(!isVoiceEnabled)}
             >
               <Ionicons 
-                name={voiceEnabled ? "volume-high" : "volume-mute"} 
+                name={isVoiceEnabled ? "volume-high" : "volume-mute"} 
                 size={20} 
-                color={voiceEnabled ? "#3b82f6" : "#64748b"} 
+                color={isVoiceEnabled ? "#3b82f6" : "#64748b"} 
               />
             </TouchableOpacity>
           </View>
@@ -198,9 +206,9 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               )}
             </TouchableOpacity>
             <TouchableOpacity 
-              style={[styles.immersiveQuickBtn, undoHistory.length === 0 && { opacity: 0.4 }]} 
-              onPress={onUndo}
-              disabled={undoHistory.length === 0}
+              style={[styles.immersiveQuickBtn, !canUndo && { opacity: 0.4 }]} 
+              onPress={onUndoStop}
+              disabled={!canUndo}
             >
               <Ionicons name="arrow-undo" size={20} color="#8b5cf6" />
             </TouchableOpacity>
@@ -227,7 +235,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
         <View style={[styles.immersiveBottomMinimal, { paddingBottom: insets.bottom + 8 }]}>
           <TouchableOpacity 
             style={styles.immersiveMinimalInfo} 
-            onPress={onToggleImmersive}
+            onPress={() => setImmersiveMode(false)}
           >
             <Text style={styles.immersiveMinimalStop}>
               Stop {currentStopNumber}/{totalStops}
@@ -244,266 +252,45 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   );
 };
 
+// Styles are imported from the parent - these are placeholders that reference the same style names
+// The actual styles are defined in index.tsx's StyleSheet and passed via the component hierarchy
 const styles = StyleSheet.create({
-  immersiveTurnBanner: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderRadius: 16,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    zIndex: 20,
-  },
-  immersiveManeuver: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  immersiveTurnInfo: {
-    flex: 1,
-  },
-  immersiveTurnDistance: {
-    color: '#1d4ed8',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  immersiveTurnText: {
-    color: '#0f172a',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  immersiveExitBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 8,
-  },
-  immersiveSpeedDisplay: {
-    position: 'absolute',
-    left: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    zIndex: 15,
-  },
-  immersiveSpeedValue: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  immersiveSpeedUnit: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '600',
-  },
-  immersiveStatsRow: {
-    position: 'absolute',
-    right: 12,
-    flexDirection: 'row',
-    zIndex: 15,
-  },
-  immersiveStatChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    marginLeft: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-  },
-  immersiveStatText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#0f172a',
-    marginLeft: 4,
-  },
-  immersiveBottomFull: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.97)',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 16,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    zIndex: 20,
-  },
-  immersiveStopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  immersiveStopBadge: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    backgroundColor: '#3b82f6',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    marginRight: 12,
-  },
-  immersiveStopNum: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  immersiveStopOf: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.7)',
-  },
-  immersiveStopInfo: {
-    flex: 1,
-  },
-  immersiveStopName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  immersiveStopAddress: {
-    fontSize: 13,
-    color: '#64748b',
-    marginTop: 2,
-  },
-  immersiveVoiceBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 8,
-  },
-  immersiveDetailsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginBottom: 12,
-  },
-  immersiveDetailChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f1f5f9',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    marginRight: 8,
-    marginBottom: 4,
-  },
-  immersiveDetailText: {
-    fontSize: 13,
-    color: '#475569',
-    fontWeight: '500',
-    marginLeft: 4,
-  },
-  immersiveQuickRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  immersiveQuickBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginHorizontal: 8,
-  },
-  immersiveMainActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  immersiveSkipBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    borderWidth: 2,
-    borderColor: '#f59e0b',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  immersiveDeliveredBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#10b981',
-    paddingVertical: 16,
-    paddingHorizontal: 40,
-    borderRadius: 30,
-  },
-  immersiveDeliveredText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
-    marginLeft: 8,
-  },
-  immersiveFailedBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 2,
-    borderColor: '#ef4444',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: 16,
-  },
-  immersiveBottomMinimal: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingTop: 12,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    zIndex: 20,
-  },
-  immersiveMinimalInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  immersiveMinimalStop: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#0f172a',
-    marginRight: 6,
-  },
-  immersiveMinimalDelivered: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#10b981',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  immersiveTurnBanner: { position: 'absolute', left: 16, right: 16, backgroundColor: '#1e293b', borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 100, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 8 },
+  immersiveTurnRow: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  immersiveTurnIconBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  immersiveTurnDetails: { flex: 1 },
+  immersiveTurnDist: { fontSize: 18, fontWeight: '700', color: '#fff' },
+  immersiveTurnText: { fontSize: 13, color: '#94a3b8', marginTop: 2 },
+  immersiveExitBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(239, 68, 68, 0.15)', justifyContent: 'center', alignItems: 'center', marginLeft: 8 },
+  immersiveSpeedDisplay: { position: 'absolute', right: 16, backgroundColor: '#1e293b', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6, alignItems: 'center', zIndex: 99, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  immersiveSpeedValue: { fontSize: 22, fontWeight: '800', color: '#fff' },
+  immersiveSpeedUnit: { fontSize: 10, color: '#64748b', marginTop: -2 },
+  immersiveStatsRow: { position: 'absolute', left: 16, flexDirection: 'row', gap: 8, zIndex: 99 },
+  immersiveStatChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(30, 41, 59, 0.9)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
+  immersiveStatText: { fontSize: 12, color: '#e2e8f0', fontWeight: '600' },
+  immersiveBottomFull: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#1e293b', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, zIndex: 100 },
+  immersiveStopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  immersiveStopBadge: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  immersiveStopNum: { fontSize: 18, fontWeight: '800', color: '#fff' },
+  immersiveStopOf: { fontSize: 10, color: 'rgba(255,255,255,0.6)', marginTop: -4 },
+  immersiveStopInfo: { flex: 1 },
+  immersiveStopName: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  immersiveStopAddress: { fontSize: 12, color: '#94a3b8', marginTop: 2 },
+  immersiveVoiceBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center', marginLeft: 6 },
+  immersiveDetailsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  immersiveDetailChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  immersiveDetailText: { fontSize: 12, color: '#cbd5e1' },
+  immersiveQuickRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 12 },
+  immersiveQuickBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
+  immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  immersiveSkipBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(245, 158, 11, 0.15)', justifyContent: 'center', alignItems: 'center' },
+  immersiveDeliveredBtn: { flex: 1, height: 48, borderRadius: 24, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  immersiveDeliveredText: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  immersiveFailedBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(239, 68, 68, 0.15)', justifyContent: 'center', alignItems: 'center' },
+  immersiveBottomMinimal: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(30, 41, 59, 0.95)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, zIndex: 100 },
+  immersiveMinimalInfo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  immersiveMinimalStop: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  immersiveMinimalDelivered: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#10b981', justifyContent: 'center', alignItems: 'center' },
 });
 
 export default NavigationPanel;
