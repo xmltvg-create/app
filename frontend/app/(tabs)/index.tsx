@@ -37,6 +37,7 @@ import {
   getManeuverIcon, isPointInPolygon, extractPhoneNumber,
   SECTION_COLORS, ALERT_TYPES,
 } from '../../src/utils/route';
+import { RouteProgressObserver } from '../../src/navigation/RouteProgressObserver';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
