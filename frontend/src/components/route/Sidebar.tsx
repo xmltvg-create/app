@@ -33,6 +33,7 @@ interface SidebarProps {
   refreshing: boolean;
   currentLocation: any;
   viewMode: ViewMode;
+  isRefineMode: boolean;
   
   // Animation values
   sidebarWidth: Animated.AnimatedInterpolation<number>;
