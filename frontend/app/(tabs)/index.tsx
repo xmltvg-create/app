@@ -1062,10 +1062,13 @@ export default function RouteScreen() {
           currentLeg.to_stop.longitude
         );
         
-        // Auto-complete removed - user must manually mark as delivered
-        // if (distanceToStop < 50) {
-        //   handleArrivalAtStop();
-        // }
+        // Auto-arrival notification via RouteProgressObserver
+        if (distanceToStop < 50 && isNavigating) {
+          const { arrival } = progressObserverRef.current.onRouteProgressChanged(location);
+          if (arrival?.arrived) {
+            handleArrivalAtStop();
+          }
+        }
       }
     } catch (error) {
       console.error('Live route error:', error);
