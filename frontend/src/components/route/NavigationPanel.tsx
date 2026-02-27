@@ -280,6 +280,8 @@ const styles = StyleSheet.create({
   immersiveDetailsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
   immersiveDetailChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   immersiveDetailText: { fontSize: 12, color: '#cbd5e1' },
+  immersiveNotesBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, marginBottom: 12 },
+  immersiveNotesText: { fontSize: 13, color: '#e2e8f0', lineHeight: 18, flex: 1 },
   immersiveQuickRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 12 },
   immersiveQuickBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
   immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
