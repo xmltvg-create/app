@@ -74,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   refreshing,
   currentLocation,
   viewMode,
+  isRefineMode,
   sidebarWidth,
   contentOpacity,
   insets,
