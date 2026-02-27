@@ -1478,62 +1478,41 @@ export default function RouteScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Full Screen Map */}
-      <View style={styles.mapContainer} onLayout={(e) => {
-        mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
-      }}>
-        {mapboxToken ? (
-          <>
-            <MapViewComponent 
-              ref={mapRef}
-              html={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml} 
-              style={styles.map}
-              onMapReady={() => {
-                console.log('Map ready for updates');
-                setIsMapReady(true);
-              }}
-              onMessage={(message) => {
-                if (message.type === 'MARKER_CLICKED') {
-                  // Find stop by ID or by index as fallback
-                  const clickedStop = stops.find(s => 
-                    (s._id && s._id === message.stopId) || 
-                    (s.id && s.id === message.stopId)
-                  ) || stops[message.stopIndex];
-                  if (clickedStop) {
-                    setSelectedStopModal(clickedStop);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  }
-                } else if (message.type === 'HUB_ADDED') {
-                  // Add new optimization hub from long-press
-                  const newHub: OptimizationHub = {
-                    id: `hub-${Date.now()}`,
-                    latitude: message.latitude,
-                    longitude: message.longitude,
-                    order: optimizationHubs.length + 1,
-                  };
-                  setOptimizationHubs(prev => [...prev, newHub]);
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                } else if (message.type === 'LASSO_COMPLETE' || message.type === 'NATIVE_LASSO_COMPLETE') {
-                  // Handle completed lasso drawing from map or native overlay
-                  completeLassoDrawing(message.polygon);
-                }
-              }}
-            />
-            {/* Native Drawing Overlay - only rendered in refine mode */}
-            {isRefineMode && (
-              <DrawingOverlay 
-                isActive={isActivelyDrawing}
-                onDrawComplete={handleNativeDrawComplete}
-              />
-            )}
-          </>
-        ) : (
-          <View style={styles.mapPlaceholder}>
-            <ActivityIndicator size="large" color="#3b82f6" />
-            <Text style={styles.mapPlaceholderText}>Loading map...</Text>
-          </View>
-        )}
-      </View>
+      <MapContainer
+        mapboxToken={mapboxToken}
+        mapHtml={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml}
+        isRefineMode={isRefineMode}
+        isActivelyDrawing={isActivelyDrawing}
+        mapRef={mapRef}
+        onLayout={(e) => {
+          mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
+        }}
+        onMapReady={() => setIsMapReady(true)}
+        onMessage={(message) => {
+          if (message.type === 'MARKER_CLICKED') {
+            const clickedStop = stops.find(s => 
+              (s._id && s._id === message.stopId) || 
+              (s.id && s.id === message.stopId)
+            ) || stops[message.stopIndex];
+            if (clickedStop) {
+              setSelectedStopModal(clickedStop);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+          } else if (message.type === 'HUB_ADDED') {
+            const newHub: OptimizationHub = {
+              id: `hub-${Date.now()}`,
+              latitude: message.latitude,
+              longitude: message.longitude,
+              order: optimizationHubs.length + 1,
+            };
+            setOptimizationHubs(prev => [...prev, newHub]);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          } else if (message.type === 'LASSO_COMPLETE' || message.type === 'NATIVE_LASSO_COMPLETE') {
+            completeLassoDrawing(message.polygon);
+          }
+        }}
+        onDrawComplete={handleNativeDrawComplete}
+      />
 
       {/* IMMERSIVE Full-Screen Navigation UI */}
       {viewMode === 'navigating' && (
