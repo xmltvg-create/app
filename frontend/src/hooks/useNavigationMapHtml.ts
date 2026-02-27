@@ -546,30 +546,22 @@ export function useNavigationMapHtml({
           }
         }
         
-        // 4. Reset NavigationCamera to Following (recenter on new start point)
+        // 4. Reset NavigationCamera to Following — snap velocity state only.
+        // The velocity loop's own interpolation provides the smooth transition.
+        // Using flyTo here would FIGHT with the velocity loop's jumpTo every frame.
         if (cameraTarget) {
           isUserInteracting = false;
           clearTimeout(userInteractionTimeout);
           
-          // Snap velocity system to the new target
+          // Snap both camera AND target so the velocity loop continues smoothly
           camLng = cameraTarget.lng;
           camLat = cameraTarget.lat;
-          camBearing = cameraTarget.bearing || targetBearing;
           targetLng = cameraTarget.lng;
           targetLat = cameraTarget.lat;
-          if (cameraTarget.bearing !== undefined) targetBearing = cameraTarget.bearing;
-          
-          // Smooth flyTo to visually signal the leg transition
-          isProgrammaticMove = true;
-          map.flyTo({
-            center: [cameraTarget.lng, cameraTarget.lat],
-            bearing: cameraTarget.bearing || camBearing,
-            pitch: 65,
-            zoom: 17,
-            duration: 1200,
-            essential: true
-          });
-          isProgrammaticMove = false;
+          if (cameraTarget.bearing !== undefined) {
+            camBearing = cameraTarget.bearing;
+            targetBearing = cameraTarget.bearing;
+          }
         }
       };
       
