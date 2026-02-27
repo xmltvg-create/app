@@ -1068,6 +1068,10 @@ export default function RouteScreen() {
           if (arrival?.arrived) {
             handleArrivalAtStop();
           }
+          // Auto-expand bottom panel so notes/details are visible
+          if (immersiveMode) {
+            setImmersiveMode(false);
+          }
         }
       }
     } catch (error) {
