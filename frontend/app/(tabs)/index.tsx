@@ -1201,15 +1201,81 @@ export default function RouteScreen() {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
       const nextIndex = currentLegIndex + 1;
       setCurrentLegIndex(nextIndex);
+      progressObserverRef.current.setLegIndex(nextIndex);
       
-      // Don't refetch navigation data - just announce the next stop
-      // Refetching would rebuild the route without completed stops, causing index issues
-      setTimeout(() => {
-        const nextLeg = navigationData?.legs[nextIndex];
-        if (nextLeg?.to_stop) {
-          speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
+      // ── setRoutes() equivalent: rebuild route from current GPS → remaining stops ──
+      const nav = navigationData;
+      if (nav && currentLocation && mapRef.current) {
+        const remainingWaypoints = nav.legs
+          .slice(nextIndex)
+          .filter((leg) => leg.to_stop)
+          .map((leg) => ({
+            longitude: leg.to_stop!.longitude,
+            latitude: leg.to_stop!.latitude,
+          }));
+        
+        // Build updated stops GeoJSON (mark completed, highlight next)
+        const stopsGeoJSON = {
+          type: 'FeatureCollection',
+          features: nav.stops.map((stop, index) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [stop.longitude, stop.latitude] },
+            properties: {
+              label: (index + 1).toString(),
+              name: stop.name || stop.address,
+              completed: stop.completed || index < nextIndex ? 1 : 0,
+              isCurrent: index === nextIndex ? 1 : 0,
+            },
+          })),
+        };
+        
+        // Fetch fresh route from current position → remaining waypoints
+        const resetPayload = await progressObserverRef.current.fetchResetRoute(
+          currentLocation,
+          remainingWaypoints
+        );
+        
+        // Camera target: the next stop
+        const nextLeg = nav.legs[nextIndex];
+        const cameraTarget = nextLeg?.to_stop ? {
+          lng: currentLocation.longitude,
+          lat: currentLocation.latitude,
+          bearing: currentLocation.heading || 0,
+        } : null;
+        
+        // Inject into WebView: update map sources + reset camera to Following
+        const resetScript = `
+          if (window.resetNavigationForNextLeg) {
+            window.resetNavigationForNextLeg(
+              ${JSON.stringify(stopsGeoJSON)},
+              ${resetPayload?.geometry ? JSON.stringify(resetPayload.geometry) : 'null'},
+              ${resetPayload?.liveRoute?.geometry ? JSON.stringify(resetPayload.liveRoute.geometry) : 'null'},
+              ${cameraTarget ? JSON.stringify(cameraTarget) : 'null'}
+            );
+          }
+        `;
+        mapRef.current.injectJS(resetScript);
+        
+        // Update React state with the fresh route
+        if (resetPayload?.liveRoute) {
+          setLiveRoute(resetPayload.liveRoute);
         }
-      }, 500);
+        
+        // Announce the next stop
+        setTimeout(() => {
+          if (nextLeg?.to_stop) {
+            speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
+          }
+        }, 500);
+      } else {
+        // Fallback: no GPS or map ref available — just announce
+        setTimeout(() => {
+          const nextLeg = navigationData?.legs[nextIndex];
+          if (nextLeg?.to_stop) {
+            speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
+          }
+        }, 500);
+      }
     } else {
       speakInstruction('All stops completed! Great job!');
       stopNavigation();
