@@ -779,6 +779,11 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
                         "latitude": centroid_lat,
                         "longitude": centroid_lng,
                     },
+                    "map_pinpoint": metadata.get("map_pinpoint") or {
+                        "latitude": centroid_lat,
+                        "longitude": centroid_lng,
+                        "source": "rooftop_centroid",
+                    },
                     "access_navigation_point": metadata.get("access_navigation_point") or {
                         "latitude": centroid_lat,
                         "longitude": centroid_lng,
@@ -800,6 +805,11 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
                 "rooftop_centroid": {
                     "latitude": centroid_lat,
                     "longitude": centroid_lng,
+                },
+                "map_pinpoint": {
+                    "latitude": centroid_lat,
+                    "longitude": centroid_lng,
+                    "source": "rooftop_centroid",
                 },
                 "access_navigation_point": {
                     "latitude": centroid_lat,
@@ -1003,6 +1013,11 @@ def _extract_rich_feature(feature: dict) -> Dict:
         "rooftop_centroid": {
             "latitude": centroid_lat,
             "longitude": centroid_lng,
+        },
+        "map_pinpoint": {
+            "latitude": centroid_lat,
+            "longitude": centroid_lng,
+            "source": "rooftop_centroid",
         },
         "access_navigation_point": access_point,
         "centroid_plus_code": centroid_plus_code,
