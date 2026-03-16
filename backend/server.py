@@ -40,6 +40,49 @@ client = AsyncIOMotorClient(
 )
 db = client[os.environ['DB_NAME']]
 
+# ===================== Shared HTTP Client =====================
+# Reuses TCP connections across all requests instead of creating/destroying per request
+_shared_http_client: httpx.AsyncClient | None = None
+
+async def get_http_client() -> httpx.AsyncClient:
+    global _shared_http_client
+    if _shared_http_client is None or _shared_http_client.is_closed:
+        _shared_http_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=10.0),
+            limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+        )
+    return _shared_http_client
+
+# ===================== Directions Cache =====================
+# Avoids redundant Mapbox API calls on repeated GPS ticks (same coordinates within 30s)
+import time as _time
+from collections import OrderedDict
+
+class TTLCache:
+    """In-memory LRU cache with TTL eviction"""
+    def __init__(self, maxsize=200, ttl=30):
+        self._cache: OrderedDict = OrderedDict()
+        self._maxsize = maxsize
+        self._ttl = ttl
+    
+    def get(self, key: str):
+        if key in self._cache:
+            val, ts = self._cache[key]
+            if _time.monotonic() - ts < self._ttl:
+                self._cache.move_to_end(key)
+                return val
+            del self._cache[key]
+        return None
+    
+    def set(self, key: str, value):
+        if key in self._cache:
+            del self._cache[key]
+        self._cache[key] = (value, _time.monotonic())
+        if len(self._cache) > self._maxsize:
+            self._cache.popitem(last=False)
+
+_directions_cache = TTLCache(maxsize=200, ttl=30)
+
 # Mapbox token
 MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
@@ -586,12 +629,17 @@ async def uncomplete_stop(stop_id: str, current_user: User = Depends(get_current
 
 @api_router.post("/stops/reorder")
 async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(get_current_user)):
-    """Reorder stops based on provided order"""
-    for index, stop_id in enumerate(reorder.stop_ids):
-        await db.stops.update_one(
+    """Reorder stops based on provided order — single bulk write instead of N individual updates"""
+    from pymongo import UpdateOne
+    ops = [
+        UpdateOne(
             {"id": stop_id, "user_id": current_user.user_id},
             {"$set": {"order": index}}
         )
+        for index, stop_id in enumerate(reorder.stop_ids)
+    ]
+    if ops:
+        await db.stops.bulk_write(ops, ordered=False)
     return {"message": "Stops reordered"}
 
 @api_router.post("/stops/refresh-suburbs")
@@ -1803,12 +1851,14 @@ async def optimize_route(
         reasoning = f"Hub-based segmented optimization with {len(request.hubs)} waypoints using {algorithm_used}"
         
         # Update stop orders in database
-        for index, stop in enumerate(optimized_stops):
-            if stop.get("id") != "current_location" and not stop.get("is_anchor"):
-                await db.stops.update_one(
-                    {"id": stop["id"], "user_id": current_user.user_id},
-                    {"$set": {"order": index}}
-                )
+        from pymongo import UpdateOne
+        ops = [
+            UpdateOne({"id": stop["id"], "user_id": current_user.user_id}, {"$set": {"order": index}})
+            for index, stop in enumerate(optimized_stops)
+            if stop.get("id") != "current_location" and not stop.get("is_anchor")
+        ]
+        if ops:
+            await db.stops.bulk_write(ops, ordered=False)
         
         # Save hubs to database for navigation to use
         # Clear existing hubs first
@@ -1964,12 +2014,14 @@ async def optimize_route(
         reasoning = f"Section-based route refinement with {len(request.sections)} sections"
         
         # Update stop orders in database
-        for index, stop in enumerate(optimized_stops):
-            if stop.get("id") != "current_location":
-                await db.stops.update_one(
-                    {"id": stop["id"], "user_id": current_user.user_id},
-                    {"$set": {"order": index}}
-                )
+        from pymongo import UpdateOne as _BulkUpdate
+        bulk_ops = [
+            _BulkUpdate({"id": stop["id"], "user_id": current_user.user_id}, {"$set": {"order": index}})
+            for index, stop in enumerate(optimized_stops)
+            if stop.get("id") != "current_location"
+        ]
+        if bulk_ops:
+            await db.stops.bulk_write(bulk_ops, ordered=False)
         
         # Calculate total distance
         total_distance = 0
@@ -2077,13 +2129,15 @@ async def optimize_route(
     if current_loc_stop:
         optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
     
-    # Update stop orders in database
-    for index, stop in enumerate(optimized_stops):
-        if stop.get("id") != "current_location":
-            await db.stops.update_one(
-                {"id": stop["id"], "user_id": current_user.user_id},
-                {"$set": {"order": index}}
-            )
+    # Update stop orders in database (bulk write — single round-trip)
+    from pymongo import UpdateOne as _BulkOp
+    bulk_ops = [
+        _BulkOp({"id": stop["id"], "user_id": current_user.user_id}, {"$set": {"order": index}})
+        for index, stop in enumerate(optimized_stops)
+        if stop.get("id") != "current_location"
+    ]
+    if bulk_ops:
+        await db.stops.bulk_write(bulk_ops, ordered=False)
     
     # Calculate total distance
     total_distance = 0
@@ -2107,8 +2161,9 @@ async def optimize_route(
     }
 
 @api_router.get("/optimize/algorithms")
-async def list_optimization_algorithms():
+async def list_optimization_algorithms(response: Response):
     """List available optimization algorithms with descriptions"""
+    response.headers["Cache-Control"] = "public, max-age=86400"  # 24h — static data
     return {
         "algorithms": [
             {
@@ -2261,8 +2316,38 @@ async def geocode_address(query: str, current_user: User = Depends(get_current_u
         
         return results
 
+def _extract_steps(legs: list) -> list:
+    """Extract steps from Mapbox route legs — shared by batch and single paths"""
+    all_steps = []
+    for leg_idx, leg in enumerate(legs):
+        for step in leg.get("steps", []):
+            maneuver = step.get("maneuver", {})
+            all_steps.append({
+                "leg_index": leg_idx,
+                "distance": step.get("distance", 0),
+                "duration": step.get("duration", 0),
+                "instruction": maneuver.get("instruction", ""),
+                "type": maneuver.get("type", ""),
+                "modifier": maneuver.get("modifier", ""),
+                "bearing_before": maneuver.get("bearing_before", 0),
+                "bearing_after": maneuver.get("bearing_after", 0),
+                "location": maneuver.get("location", []),
+                "name": step.get("name", ""),
+                "geometry": step.get("geometry", {}),
+                "driving_side": step.get("driving_side", "right"),
+                "mode": step.get("mode", "driving"),
+                "voice_instruction": step.get("voiceInstructions", [{}])[0].get("announcement", "") if step.get("voiceInstructions") else "",
+                "banner_instruction": step.get("bannerInstructions", [{}])[0] if step.get("bannerInstructions") else {}
+            })
+    return all_steps
+
+def _round_coord(c: str, precision: int = 4) -> str:
+    """Round a coordinate string for cache key (reduces cache misses from GPS jitter)"""
+    parts = c.split(",")
+    return ",".join(f"{float(p):.{precision}f}" for p in parts)
+
 @api_router.get("/directions")
-async def get_directions(coordinates: str):
+async def get_directions(coordinates: str, response: Response):
     """Get route directions from Mapbox Directions API
     coordinates format: lng1,lat1;lng2,lat2;lng3,lat3
     Automatically batches requests if more than 25 waypoints (Mapbox limit)
@@ -2270,8 +2355,15 @@ async def get_directions(coordinates: str):
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
-    # Split coordinates into list
+    # Check TTL cache (rounded to 4 decimal places ≈ 11m precision to absorb GPS jitter)
     coord_list = coordinates.split(";")
+    cache_key = ";".join(_round_coord(c) for c in coord_list)
+    cached = _directions_cache.get(cache_key)
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+    
+    response.headers["X-Cache"] = "MISS"
     MAX_WAYPOINTS = 25
     
     # If more than 25 waypoints, batch the requests
@@ -2321,37 +2413,19 @@ async def get_directions(coordinates: str):
                     # Combine legs
                     all_legs.extend(route.get("legs", []))
         
-        # Extract all steps from combined legs
-        all_steps = []
-        for leg_idx, leg in enumerate(all_legs):
-            for step in leg.get("steps", []):
-                maneuver = step.get("maneuver", {})
-                all_steps.append({
-                    "leg_index": leg_idx,
-                    "distance": step.get("distance", 0),
-                    "duration": step.get("duration", 0),
-                    "instruction": maneuver.get("instruction", ""),
-                    "type": maneuver.get("type", ""),
-                    "modifier": maneuver.get("modifier", ""),
-                    "bearing_before": maneuver.get("bearing_before", 0),
-                    "bearing_after": maneuver.get("bearing_after", 0),
-                    "location": maneuver.get("location", []),
-                    "name": step.get("name", ""),
-                    "geometry": step.get("geometry", {}),
-                    "driving_side": step.get("driving_side", "right"),
-                    "mode": step.get("mode", "driving"),
-                    "voice_instruction": step.get("voiceInstructions", [{}])[0].get("announcement", "") if step.get("voiceInstructions") else "",
-                    "banner_instruction": step.get("bannerInstructions", [{}])[0] if step.get("bannerInstructions") else {}
-                })
+        # Extract all steps from combined legs (shared helper)
+        all_steps = _extract_steps(all_legs)
         
-        return {
+        result = {
             "geometry": combined_geometry,
             "distance": total_distance,
             "duration": total_duration,
             "steps": all_steps,
             "legs": all_legs,
-            "waypoints": []  # Waypoints not available for batched requests
+            "waypoints": []
         }
+        _directions_cache.set(cache_key, result)
+        return result
     
     # Single request for <= 25 waypoints
     async with httpx.AsyncClient() as client:
@@ -2374,28 +2448,8 @@ async def get_directions(coordinates: str):
         if data.get("routes") and len(data["routes"]) > 0:
             route = data["routes"][0]
             
-            # Extract all steps from all legs
-            all_steps = []
-            for leg_idx, leg in enumerate(route.get("legs", [])):
-                for step in leg.get("steps", []):
-                    maneuver = step.get("maneuver", {})
-                    all_steps.append({
-                        "leg_index": leg_idx,
-                        "distance": step.get("distance", 0),
-                        "duration": step.get("duration", 0),
-                        "instruction": maneuver.get("instruction", ""),
-                        "type": maneuver.get("type", ""),
-                        "modifier": maneuver.get("modifier", ""),
-                        "bearing_before": maneuver.get("bearing_before", 0),
-                        "bearing_after": maneuver.get("bearing_after", 0),
-                        "location": maneuver.get("location", []),
-                        "name": step.get("name", ""),
-                        "geometry": step.get("geometry", {}),
-                        "driving_side": step.get("driving_side", "right"),
-                        "mode": step.get("mode", "driving"),
-                        "voice_instruction": step.get("voiceInstructions", [{}])[0].get("announcement", "") if step.get("voiceInstructions") else "",
-                        "banner_instruction": step.get("bannerInstructions", [{}])[0] if step.get("bannerInstructions") else {}
-                    })
+            # Extract all steps (shared helper)
+            all_steps = _extract_steps(route.get("legs", []))
             
             # Extract leg summaries (between stops)
             legs_summary = []
@@ -2406,7 +2460,7 @@ async def get_directions(coordinates: str):
                     "summary": leg.get("summary", "")
                 })
             
-            return {
+            result = {
                 "distance": route["distance"],
                 "duration": route["duration"],
                 "geometry": route["geometry"],
@@ -2414,6 +2468,8 @@ async def get_directions(coordinates: str):
                 "legs": legs_summary,
                 "waypoints": data.get("waypoints", [])
             }
+            _directions_cache.set(cache_key, result)
+            return result
         
         return {"error": "No route found"}
 
@@ -2655,8 +2711,9 @@ async def get_navigation_route(
     }
 
 @api_router.get("/mapbox-token")
-async def get_mapbox_token():
+async def get_mapbox_token(response: Response):
     """Return Mapbox token for frontend use"""
+    response.headers["Cache-Control"] = "private, max-age=3600"  # 1h — rarely changes
     return {"token": MAPBOX_TOKEN}
 
 # ===================== Health Check =====================
@@ -2901,37 +2958,56 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_db_client():
-    """Verify MongoDB connection on startup"""
+    """Verify MongoDB connection and create indexes on startup"""
     max_retries = 5
     retry_delay = 2
     
     for attempt in range(max_retries):
         try:
-            # Test MongoDB connection
             await db.command('ping')
-            logger.info("✅ MongoDB connection established successfully")
-            
-            # Log connection info (without exposing credentials)
+            logger.info("MongoDB connection established successfully")
             logger.info(f"Connected to database: {os.environ['DB_NAME']}")
-            return
+            break
         except Exception as e:
             logger.warning(f"MongoDB connection attempt {attempt + 1}/{max_retries} failed: {str(e)}")
             if attempt < max_retries - 1:
-                logger.info(f"Retrying in {retry_delay} seconds...")
                 await asyncio.sleep(retry_delay)
             else:
-                logger.error("❌ Failed to connect to MongoDB after all retries")
-                logger.error("Application will continue but database operations will fail")
-                # Don't raise exception - let app start but log the issue
+                logger.error("Failed to connect to MongoDB after all retries")
+                return
+    
+    # Create indexes (separate from connection retry loop)
+    try:
+        # Drop stale unique index if it exists, then create non-unique
+        try:
+            await db.user_sessions.drop_index("session_token_1")
+        except Exception:
+            pass
+        await db.stops.create_index([("user_id", 1), ("order", 1)], background=True)
+        await db.stops.create_index("id", background=True)
+        await db.stops.create_index([("user_id", 1), ("completed", 1)], background=True)
+        await db.user_sessions.create_index("session_token", background=True)
+        await db.user_sessions.create_index("user_id", background=True)
+        await db.geocode_cache.create_index("address_query", background=True)
+        await db.optimization_hubs.create_index("user_id", background=True)
+        await db.map_alerts.create_index("expires_at", background=True)
+        logger.info("MongoDB indexes created/verified")
+    except Exception as idx_err:
+        logger.warning(f"Index creation warning (non-fatal): {idx_err}")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    """Close MongoDB connection on shutdown"""
+    """Close MongoDB connection and shared HTTP client on shutdown"""
     try:
+        # Close shared HTTP client
+        global _shared_http_client
+        if _shared_http_client and not _shared_http_client.is_closed:
+            await _shared_http_client.aclose()
+            logger.info("Shared HTTP client closed")
         client.close()
         logger.info("MongoDB connection closed successfully")
     except Exception as e:
-        logger.error(f"Error closing MongoDB connection: {str(e)}")
+        logger.error(f"Error during shutdown: {str(e)}")
 
 # Root-level health check for Kubernetes probes (without /api prefix)
 @app.get("/health")

@@ -43,6 +43,14 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - **Map Performance Refactor COMPLETE** — Both maps use GPU-accelerated GeoJSON vector layers (zero DOM markers)
 - **Legacy Cleanup** — Removed orphaned `NavigationMap.tsx` and `StopMarker.ts`
 - **Expo tunnel fix** — Fixed stale `EXPO_PACKAGER_PROXY_URL` pointing to old ngrok subdomain; removed it from `.env` so `--tunnel` mode auto-detects the correct URL. Also cleared `.expo` cache that held stale route manifest referencing deleted component files.
+- **Backend Performance Refactoring** — Major backend optimization pass:
+  - Shared `httpx.AsyncClient` with connection pooling (eliminates per-request TCP churn)
+  - MongoDB indexes on startup (`stops.user_id+order`, `stops.id`, `geocode_cache`, `user_sessions`, `optimization_hubs`, `map_alerts`)
+  - Bulk writes for reorder/optimize stop orders (N+1 → 1 DB round-trip)
+  - In-memory TTL cache for `/directions` responses (30s, 200 entries, GPS-jitter-resistant key rounding)
+  - Deduplicated step extraction logic (60 lines → shared `_extract_steps` helper)
+  - Cache-Control headers on static endpoints (`/algorithms`, `/mapbox-token`)
+  - Proper shutdown of shared HTTP client
 
 ### Previously Completed
 - P0 FIX: Navigation camera follows GPS (jumpTo in velocity loop)
