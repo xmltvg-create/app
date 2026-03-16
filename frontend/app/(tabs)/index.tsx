@@ -1032,6 +1032,7 @@ export default function RouteScreen() {
     }
     
     try {
+      // Fetch current → next stop for accurate turn-by-turn data
       const coordinates = `${location.longitude},${location.latitude};${currentLeg.to_stop.longitude},${currentLeg.to_stop.latitude}`;
       console.log('[LiveRoute] Fetching from API:', coordinates);
       
@@ -1041,6 +1042,41 @@ export default function RouteScreen() {
       if (response.ok) {
         const data = await response.json();
         console.log('[LiveRoute] Got data, geometry coords:', data.geometry?.coordinates?.length || 0);
+        
+        // Extend the live route geometry to include ALL remaining legs after the current one
+        if (data.geometry?.coordinates && navigationData.legs.length > currentLegIndex + 1) {
+          // Get the remaining route geometry from navigationData (legs after the current one)
+          // Build a coordinate list from subsequent leg geometries stored in navigationData.geometry
+          const fullRouteCoords = navigationData.geometry?.coordinates;
+          if (fullRouteCoords && fullRouteCoords.length > 0) {
+            // Find the closest point in the full route to the current leg's destination
+            const destLng = currentLeg.to_stop.longitude;
+            const destLat = currentLeg.to_stop.latitude;
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < fullRouteCoords.length; i++) {
+              const dx = fullRouteCoords[i][0] - destLng;
+              const dy = fullRouteCoords[i][1] - destLat;
+              const d = dx * dx + dy * dy;
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+              }
+            }
+            // Append the full route after the current stop's position
+            if (bestIdx >= 0 && bestIdx < fullRouteCoords.length - 1) {
+              const remainingCoords = fullRouteCoords.slice(bestIdx);
+              const lastLiveCoord = data.geometry.coordinates[data.geometry.coordinates.length - 1];
+              // Only append if the last live coord is close to the splice point (avoid gaps)
+              const dx = lastLiveCoord[0] - remainingCoords[0][0];
+              const dy = lastLiveCoord[1] - remainingCoords[0][1];
+              if (Math.sqrt(dx * dx + dy * dy) < 0.01) { // ~1km tolerance
+                data.geometry.coordinates = [...data.geometry.coordinates, ...remainingCoords.slice(1)];
+              }
+            }
+          }
+        }
+        
         setLiveRoute(data);
         
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
