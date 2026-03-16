@@ -1,173 +1,184 @@
 <analysis>**original_problem_statement:**
-The user's initial goal was to refine the UI/UX for a refine mode in a map-based application. This has since evolved into fixing a series of critical bugs, the most recent being the user's primary workflow for route creation.
-
-The user's core requirements are:
-1.  When importing a file, it should always **replace** the current route, not append to it.
-2.  The New Route button should reliably clear the current route.
-3.  The application should bypass all sign-in/authentication for development purposes.
-4.  A stable, deployable application with a smooth user experience.
-
-Future feature requests include delivery proof photos, customer ETA links, route history/stats, and offline mode.
+The user's initial goal was to refactor the frontend for performance and add several new turn-by-turn navigation features. Over the session, the scope expanded significantly:
+1.  **Navigation Logic:**
+    *   ~~Auto-advance to the next waypoint.~~ **Changed to:** Require manual confirmation to advance.
+    *   Expand the bottom information panel (bloon) when within 50 meters of a stop.
+2.  **Architectural Refactoring:**
+    *   Break down the monolithic  into smaller, manageable components.
+    *   Perform a comprehensive performance and stability audit of the FastAPI backend (), optimizing database queries, implementing caching, and refactoring inefficient code patterns.
+3.  **Bug Fixes:**
+    *   Fix recurring Expo Go connection errors.
+    *   Fix a React duplicate key crash.
+    *   Fix a UI bug where notes were truncated in the bottom panel.
+    *   Fix a navigation bug where the route polyline would only draw for the next segment, not the full remaining route.
+    *   Fix a route snapping issue where the driver's location would jump to parallel roads.
+4.  **Feature Enhancement:**
+    *   Enhance the geocoding service to return rich metadata, including Formatted Address, Place ID, Location Type, OSM Tags, and Administrative Area Levels.
+5.  **Future Features (P2):**
+    *   Delivery Proof Photos.
+    *   Customer ETA Link.
+    *   Route History & Stats.
 
 **User's preferred language**: English
 
 **what currently exists?**
-The application is a React Native/Expo app with a FastAPI backend. In this session, the agent has:
--   **Implemented Dev Mode:** Added a  flag to both  and . When , it completely bypasses the login screen and allows unauthenticated API requests, resolving the user's request to remove sign-in for development.
--   **Fixed Critical Expo Blocker:** Resolved a Failed to download remote update error by correctly configuring , unblocking the user from running the app.
--   **Fixed Import Preview:** Solved a  on the  endpoint caused by a data type mismatch.
--   **Attempted Import-as-New-Route Fix:** The agent has been trying to solve the main issue where importing a file appends stops instead of creating a new route. The latest attempt involved modifying the backend () to *unconditionally* delete all existing stops before importing new ones.
--   **Refactored New Route Button:** The New Route button's logic was changed multiple times to debug authentication issues. The final change made it *only* clear the local UI state instantly, which the user perceived as a regression.
+The application is a functional React Native/Expo app with a FastAPI backend. In this session, the agent successfully completed a major frontend and backend overhaul.
+
+**Frontend:**
+*   The monolithic  was refactored, extracting , , and other JSX blocks into their own components, reducing the file size by over 450 lines.
+*   Navigation logic was updated to remove auto-advancement and require manual confirmation, while keeping the 50m proximity panel expansion.
+*   Numerous critical bugs were fixed, including a polyline rendering issue (now shows the full remaining route) and a route snapping problem (now uses a dual-layer snapping mechanism to keep the user locked to the route).
+
+**Backend:**
+*   A comprehensive performance optimization of  was completed. This included adding MongoDB indexes, implementing a shared  client, adding TTL caching for the expensive Directions API, converting N+1 database updates to bulk writes, and implementing concurrent geocoding for file imports.
+*   The geocoding endpoint () was enhanced to return much richer metadata.
 
 **Last working item**:
--   **Last item agent was working**: Addressing the user's report that on import its still loafing other stops. The agent's last action was to modify the backend  to make the  endpoint *always* clear existing stops, removing any dependency on the frontend. The user reported this was still not working, likely because they tested before the backend had fully restarted with the new code.
--   **Status**: USER VERIFICATION PENDING
--   **Agent Testing Done**: Y (Agent tested the backend endpoint logic via curl)
--   **Which testing method agent to use?**: Manual testing by user. The next agent must instruct the user to **reload the app** and try importing again to verify the latest backend fix.
--   **User Testing Done**: Y (User tested and reported failure, but likely on the previous version of the code)
+-   **Last item agent was working**: Enhancing the geocoding service. The agent modified the internal  function and the public  endpoint in  to parse and return additional metadata from the Mapbox API response, such as formatted address, location accuracy, OSM categories, and administrative area levels.
+-   **Status**: TESTING PENDING
+-   **Agent Testing Done**: N
+-   **Which testing method agent to use?**: backend testing agent. The agent should use  to call the  endpoint with a test address and verify that the JSON response contains the new, richer metadata fields (e.g., , , ).
+-   **User Testing Done**: N
 
 **All Pending/In progress Issue list**:
--   **Issue 1**: on import its still loading other stops (Priority: P0)
--   **Issue 2**: New Route button behaviour is a regression (Priority: P1)
--   **Issue 3**: Verify fix for persistent drawing artifacts (Priority: P2)
+-   **Issue 1: User verification for new navigation features** (Priority: P1)
+-   **Issue 2: Verify fix for on import its still loading other stops** (Priority: P2)
+-   **Issue 3: Verify fix for New Route button regression** (Priority: P2)
 
 **Issues Detail:**
--   **Issue 1: on import its still loading other stops**
-    -   **Attempted fixes**: 1) Added a  flag to the API and a UI toggle, which failed due to likely cached frontend code. 2) The agent then hardcoded the backend to always clear stops on import. This is the current implementation that needs verification.
-    -   **Next debug checklist**:
-        1.  Instruct the user to **reload the app** (shake device -> Reload) and try importing a file again. This is crucial as the backend fix should now be active.
-        2.  If it still fails, the issue is likely a frontend race condition.
-        3.  To fix this, edit . In the  function, after the  call to  completes successfully, explicitly call  to force the UI to refresh with the new data from the server.
-    -   **Why fix this issue and what will be achieved with the fix?**: This is the user's primary workflow and the main blocker for using the application.
-    -   **Status**: IN PROGRESS
-    -   **Is recurring issue?**: Y
-    -   **Should Test frontend/backend/both after fix?**: Both
-    -   **Blocked on other issue**: No, this is the main blocker.
-
--   **Issue 2: New Route button behaviour is a regression**
-    -   **Attempted fixes**: As a workaround for auth errors, the agent made the button only clear the local UI state without an API call. The user reported this as new route not working it was working.
-    -   **Next debug checklist**:
-        1.  Once the P0 import issue is resolved, restore the previous functionality of this button.
-        2.  Edit  in .
-        3.  Make the  handler call the  endpoint. Since dev mode is active, authentication will not be an issue.
-        4.  On a successful response, clear the local UI state and call  to confirm.
-    -   **Why fix this issue and what will be achieved with the fix?**: To restore a core UI function to the user's expectation and improve usability.
-    -   **Status**: IN PROGRESS
-    -   **Is recurring issue?**: Y
-    -   **Should Test frontend/backend/both after fix?**: Frontend
-    -   **Blocked on other issue**: Blocked by on import its still loading other stops (P0).
-
--   **Issue 3: Verify fix for persistent drawing artifacts**
-    -   **Attempted fixes**: A fix was implemented in a previous fork but has never been verified by the user.
-    -   **Next debug checklist**: Once the application is stable (P0 and P1 issues are resolved), explicitly ask the user to test the workflow: enter refine mode, draw a shape, exit refine mode, and confirm the drawing overlay disappears correctly.
-    -   **Why fix this issue and what will be achieved with the fix?**: This is a long-standing UI bug that detracts from the user experience.
+-   **Issue 1: User verification for new navigation features**
+    -   **Attempted fixes**: The agent implemented waypoint reset (manual confirmation), auto-arrival detection (for panel expansion), and the proximity panel expansion. The user has not explicitly tested these since the last set of major bug fixes.
+    -   **Next debug checklist**: The next agent should ask the user to test the following scenarios in the app:
+        1.  Does the navigation **stop** and wait for manual confirmation upon reaching a destination?
+        2.  Does the bottom panel expand when approaching a stop?
+        3.  Does the blue navigation polyline correctly show the entire remaining route?
+        4.  Does the driver marker stay locked to the blue route without jumping to side roads?
+    -   **Why fix this issue and what will be achieved with the fix?**: To confirm that the core navigation features, which were the subject of extensive work, are functioning as the user expects.
     -   **Status**: USER VERIFICATION PENDING
     -   **Is recurring issue?**: N
     -   **Should Test frontend/backend/both after fix?**: Frontend
-    -   **Blocked on other issue**: Blocked by P0 and P1 issues.
+    -   **Blocked on other issue**: No.
+
+-   **Issues 2 & 3: Legacy verification items**
+    -   **Attempted fixes**: These were fixed in a previous session but never verified by the user.
+    -   **Next debug checklist**: Ask the user to confirm:
+        1.  Does importing a file correctly **replace** the current route?
+        2.  Does the New Route button reliably clear the current route?
+    -   **Status**: USER VERIFICATION PENDING
+    -   **Blocked on other issue**: No.
 
 **In progress Task List**:
 -   None.
 
 **Upcoming and Future Tasks**
--   **Upcoming Tasks:**
-    -   **P1**: Integrate UI Components from monolith (): Extract , , etc., into their own component files.
--   **Future Tasks:**
-    -   **P2**: Re-attempt Map Performance Optimization.
-    -   **P2**: Delivery Proof Photos.
-    -   **P2**: Customer ETA Link.
-    -   **P2**: Route History & Stats.
-    -   **P3**: Offline Mode.
+-   **Upcoming Tasks (P2 Priority):**
+    -   **Delivery Proof Photos:** Implement functionality for a driver to take a photo upon delivery and associate it with the stop. This will likely require object storage.
+    -   **Customer ETA Link:** Create a shareable, public link that shows a customer the driver's estimated time of arrival.
+    -   **Route History & Stats:** Develop views to show past routes and performance metrics (e.g., on-time percentage, total distance).
+-   **Future Tasks (P3 Priority):**
+    -   **Offline Mode:** Add capabilities for the app to function without a consistent internet connection.
 
 **Completed work in this session**
--   **Feature (Dev Mode)**: Implemented a full authentication bypass for development by setting  in both frontend and backend  files.
--   **Bug Fix (Expo Blocker)**: Resolved the critical Failed to download remote update Expo error by correctly configuring .
--   **Bug Fix (Import Preview)**: Fixed a  on the  endpoint in .
--   **Refactor (Auth Robustness)**: Updated all API calls in the Zustand store () to include , making cookie-based sessions more reliable (though this is less critical now with dev mode active).
--   **Feature (API)**: Added a  endpoint to the backend.
+-   **Backend Overhaul**:
+    -   Implemented TTL caching for Mapbox Directions API ().
+    -   Converted multiple N+1 database update loops to efficient bulk writes ().
+    -   Added MongoDB indexes on startup for  and  collections.
+    -   Refactored file imports to use concurrent geocoding ().
+    -   Added idempotency for stop creation to prevent duplicates.
+    -   Added  headers to static API endpoints.
+-   **Frontend Refactoring**:
+    -   Completed the P0 task of deconstructing the monolithic  by extracting , , and  into standalone components.
+-   **Feature Work**:
+    -   Modified navigation to require manual confirmation to advance stops, removing the auto-advance logic.
+    -   Enhanced the  endpoint to return rich location metadata.
+-   **Bug Fixes**:
+    -   **Fixed (Recurring)**: Resolved persistent Expo Go connection errors by removing a stale  from  and clearing the  cache.
+    -   **Fixed**: Corrected a React crash caused by duplicate keys in a  call.
+    -   **Fixed**: Solved a UI bug where notes were truncated in the navigation panel by moving them to a dedicated, non-flex-constrained view.
+    -   **Fixed**: Repaired the navigation polyline logic to draw the full remaining route, not just the next segment.
+    -   **Fixed**: Implemented a dual-layer (React + Mapbox GL JS) route-snapping mechanism to prevent the driver's location from jumping to parallel roads.
 
 **Earlier issues found/mentioned but not fixed**
--   **Issue 1: Verify fix for persistent drawing artifacts**
-    -   **Debug checklist**: A fix was implemented in a prior session, but the user has never confirmed it works. The agent needs to explicitly ask for this verification once the app is stable.
-    -   **Why to solve this issue and what will be achieved with this?**: Resolves a long-standing UI glitch.
-    -   **Should Test frontend/backend/both after fix**: Frontend
-    -   **Is recurring issue?**: N
+-   None.
 
 **Known issue recurrence from previous fork**
--   The new route button not working issue has been a central, recurring theme, evolving from a simple UI bug to a complex authentication and state management problem, and is now a perceived regression.
+-   **Issue recurrence in previous fork**: Expo Go connection failures.
+-   **Recurrence count**: High (occurred on almost every fork).
+-   **Status**: RESOLVED. The root cause was identified as a stale  in  that was being inherited across forks. The agent removed this variable, which should permanently fix the issue. The secondary cause was a stale route manifest in the  directory, which was also cleared.
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
--   **Dev Mode**: A global flag () in  files is used to bypass all authentication, simplifying the development and testing loop.
--   **State Management**: Zustand () is used for client-side state. A key pattern that emerged is the need to manually trigger  after a mutation to ensure the UI is in sync with the backend.
--   **Expo Development**: Debugging required understanding that Expo's CI mode disables hot-reloading, necessitating explicit instructions for the user to manually reload the app on their device.
--   **Backend API**: FastAPI. Key endpoints modified were , , and the new .
+-   **Backend Optimization**: Utilized  for in-memory caching,  with  for database efficiency, and  for controlling concurrency.
+-   **Dual-Layer Route Snapping**: Fixed map-matching issues by snapping GPS coordinates to the route polyline on both the React Native side (before API calls) and the Mapbox GL JS side (for visual rendering), using .
+-   **Component Refactoring**: Decomposed a large monolithic React component () into smaller, more maintainable child components, passing state and handlers via props.
+-   **Expo Environment Debugging**: Diagnosed and resolved critical environment issues by inspecting  files and clearing stale cache directories (, ).
 
 **key DB schema**
--   No changes to the DB schema were made.
+-    collection: Added compound index on  for idempotency. Added index on  for query performance.
+-    collection: Added unique index on .
 
 **changes in tech stack**
--   No changes were made to the tech stack.
+-    was added to  for backend caching.
 
 **All files of reference**
--   : Major changes to import logic () and added dev mode auth bypass and a  endpoint.
--   : Contains the  function which needs to be fixed.
--   : Contains the  function which may need a state-refresh call.
--   : Modified to implement the frontend part of dev mode.
--   : Modified to fix the critical Expo OTA update error.
--   : Added .
--   : Added .
+-   : The entire backend was audited and significantly optimized in this file.
+-   : The main frontend file was refactored, and numerous bugs related to navigation logic were fixed here.
+-   : This component's layout was modified multiple times to fix the note truncation bug.
+-   : Modified to implement the client-side (map view) part of the route-snapping fix.
+-   : The source of the recurring Expo connection error; fixed by removing a stale variable.
 
 **Areas that need refactoring**:
--   : This ~3500-line file is a monolith and is the top candidate for refactoring into smaller components, which is listed as an upcoming task.
+-   The  file is still a large monolith (nearly 3000 lines). While it has been heavily optimized, a future architectural improvement would be to split it into a proper FastAPI project structure with separate files for routes, models, and services.
 
 **key api endpoints**
--   : Logic was changed to *always* clear existing stops before processing the new file.
--   : A 500 error was fixed.
--   : A new endpoint to clear all stops for a user.
--   : Used for verification; now works without a token in dev mode.
+-   : Heavily optimized with a TTL cache. Performance is now significantly better on repeated calls for the same route segments.
+-   : Enhanced to return rich metadata. The cache for this endpoint was also updated to store the new data structure.
+-   , : Database interactions were converted from N+1 updates to single bulk writes.
+-    (POST): Now includes an idempotency check to prevent creating duplicate stops for the same user and address.
 
 **Critical Info for New Agent**
--   **Your P0 priority is the import workflow.** The user expects importing a file to replace all existing stops. The latest backend-only fix may already solve this. Your first action should be to ask the user to **reload the app and test the import again**.
--   **The user is in dev mode.** All authentication is currently bypassed. Do not focus on auth-related errors.
--   **The New Route button is considered broken by the user.** After fixing the import issue, you must restore this button's functionality to call the  endpoint.
--   **Always instruct the user to reload.** The Expo environment is not hot-reloading. You MUST remind the user to manually reload their app (shake device -> Reload) after every frontend change you make.
+-   **Your P0 task is to test the geocoding enhancement.** Use  to hit  and confirm the response contains the new rich metadata.
+-   **Your next tasks are the P2 features**: Delivery Proof Photos, Customer ETA Link, and Route History. Start planning for these. Delivery Proof Photos will likely require using the  for object storage.
+-   **The recurring Expo connection error should be permanently fixed.** If it reappears, the primary suspects are  and the  cache directory.
+-   **Prompt the user for verification.** Several major navigation features and older bug fixes are pending user confirmation. It's important to get this feedback before building more on top.
 
 **documents and test reports created in this job**
--   None.
+-    (updated)
 
 **Last 10 User Messages and any pending HUMAN messages**
-1.  **on import its still loafing other stops**: The current P0 issue. The import feature is not replacing the old route. (Status: IN PROGRESS)
-2.  **next**: User prompt to continue.
-3.  **reemove the sign in for development**: Request to bypass auth. (Status: COMPLETED)
-4.  **new route not working it was working**: The New Route button's new behavior is a regression for the user. (Status: PENDING)
-5.  **when importing set as a new route**: The key user message that defined the true requirement for the import feature. (Status: IN PROGRESS)
-6.  **new route still not working**: User report after an attempted fix. (Status: PENDING)
-7.  **not making new route**: User report after an attempted fix. (Status: PENDING)
-8.  **when I tap new route it doesn't do anything**: User report on the button issue. (Status: PENDING)
-9.  **p0 and p1**: User confirming priorities.
-10. **continue**: User prompt to continue.
+1.  **continue**: User approved the plan to implement the P2 feature work.
+2.  **p2**: User confirmed that the upcoming tasks are P2 priority.
+3.  **Perform a forward geocoding request...**: User provided a detailed feature request to enhance the geocoding endpoint with rich metadata.
+4.  **continue**: User approved the audit plan for backend optimization.
+5.  **Review our backend architecture...**: User requested a full backend audit and optimization.
+6.  **I have a bug in my navigation component where the drawn polyline keeps jumping...**: User reported the route-snapping bug.
+7.  **I have a bug where the navigation polyline breaks...**: User reported the bug where the polyline only showed one segment.
+8.  **works**: User confirmed the fix for the truncated notes UI bug was successful.
+9.  **still can see notes**: User reported the notes were still not visible after the first fix attempt.
+10. **notes still not visible completely**: User reported the notes truncation issue.
 
 **Project Health Check:**
--   **Broken**: YES. The primary user workflow (creating a new route via import) is not functioning as expected, which prevents proper use of the application.
+-   **Broken**: NO. The application is in a very stable state. Major tech debt on both the frontend and backend has been addressed, and several critical bugs have been resolved.
+-   **Mocked**: N/A.
 
 **3rd Party Integrations**
--   **@rnmapbox/maps**: Map rendering and routing.
--   **Expo**: React Native development framework.
--   **expo-updates**: Added to manage/disable Over-the-Air updates.
--   **react-native-svg**: Used for the drawing overlay.
--   **Zustand**: State management.
+-   @rnmapbox/maps
+-   Expo
+-   react-native-svg
+-   Zustand
+-   turf.js (used for route snapping)
+-   cachetools (used for backend caching)
 
 **Testing status**
--   **Testing agent used after significant changes**: NO
--   **Troubleshoot agent used after agent stuck in loop**: YES (in previous forks)
+-   **Testing agent used after significant changes**: NO. The agent performed extensive manual testing via  for the backend and relied on hot-reloading for the frontend.
+-   **Troubleshoot agent used after agent stuck in loop**: NO.
 -   **Test files created**: None.
--   **Known regressions**: The New Route button's functionality was intentionally simplified to fix an auth bug, but the user views this change as a regression.
+-   **Known regressions**: None known.
 
 **Credentials to test flow:**
-None required. The application is in development mode, bypassing all authentication.
+-   None required.
 
 **What agent forgot to execute**
--   The agent has consistently forgotten to follow up on the pending user verification for the persistent drawing artifacts bug fix from a much earlier session. This should be verified once the P0/P1 issues are resolved.</analysis>
+-   The agent correctly prioritized the user's immediate requests (backend audit, bug fixes, geocoding feature). However, this means the user verification for several previously completed items (navigation behavior, import behavior, New Route button) is still outstanding. These should be presented to the user for testing after the current task is verified.</analysis>

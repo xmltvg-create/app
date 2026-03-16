@@ -804,8 +804,8 @@ def normalize_address(address: str) -> str:
     return result
 
 
-async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict[str, float]]:
-    """Call Mapbox geocoding API and return result"""
+async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict]:
+    """Call Mapbox geocoding API and return rich result with full metadata"""
     try:
         params = {
             "access_token": MAPBOX_TOKEN,
@@ -830,18 +830,102 @@ async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict
                 data = response.json()
                 if data.get("features") and len(data["features"]) > 0:
                     feature = data["features"][0]
-                    return {
-                        "latitude": feature["center"][1],
-                        "longitude": feature["center"][0],
-                        "place_name": feature["place_name"]
-                    }
+                    return _extract_rich_feature(feature)
     except Exception as e:
         logger.error(f"Geocoding error for '{address}': {e}")
     return None
 
 
+def _extract_rich_feature(feature: dict) -> Dict:
+    """Extract all available metadata from a Mapbox geocoding feature"""
+    props = feature.get("properties", {})
+    context = feature.get("context", [])
+    
+    # Parse administrative levels from context array
+    admin = {}
+    for ctx in context:
+        ctx_id = ctx.get("id", "")
+        prefix = ctx_id.split(".")[0] if "." in ctx_id else ctx_id
+        admin[prefix] = {
+            "id": ctx_id,
+            "text": ctx.get("text", ""),
+            "short_code": ctx.get("short_code"),
+            "wikidata": ctx.get("wikidata"),
+        }
+    
+    place_name = feature.get("place_name", "")
+    category_value = props.get("category", "")
+    categories = [c.strip() for c in category_value.split(",") if c.strip()] if category_value else []
+
+    return {
+        # Core coordinates
+        "latitude": feature["center"][1],
+        "longitude": feature["center"][0],
+        
+        # Formatted address
+        "place_name": place_name,
+        "formatted_address": place_name,
+        "text": feature.get("text", ""),             # Street/place name only
+        "address_number": props.get("address", ""),   # House number
+        
+        # Identifiers
+        "place_id": feature.get("id", ""),
+        "place_type": feature.get("place_type", []),
+        "relevance": feature.get("relevance", 1.0),
+        
+        # Location accuracy / type (ROOFTOP, INTERPOLATED, APPROXIMATE, etc.)
+        "location_type": props.get("accuracy", "approximate"),
+        
+        # OSM-like tags & categories
+        "category": category_value,                      # e.g. "shop", "restaurant"
+        "categories": categories,
+        "maki": props.get("maki", ""),                 # POI icon category
+        "landmark": props.get("landmark", False),
+        "wikidata": props.get("wikidata", ""),
+        "foursquare": props.get("foursquare", ""),
+        "osm_tags": {
+            "category": category_value,
+            "maki": props.get("maki", ""),
+            "wikidata": props.get("wikidata", ""),
+            "foursquare": props.get("foursquare", ""),
+            "landmark": props.get("landmark", False),
+        },
+        
+        # Administrative area levels
+        "neighborhood": admin.get("neighborhood", {}).get("text", ""),
+        "suburb": admin.get("locality", {}).get("text", "") or admin.get("place", {}).get("text", ""),
+        "locality": admin.get("locality", {}).get("text", ""),
+        "lga": admin.get("district", {}).get("text", ""),          # Local Government Area
+        "city": admin.get("place", {}).get("text", ""),
+        "region": admin.get("region", {}).get("text", ""),         # State
+        "region_code": admin.get("region", {}).get("short_code", ""),
+        "postcode": admin.get("postcode", {}).get("text", ""),
+        "country": admin.get("country", {}).get("text", ""),
+        "country_code": admin.get("country", {}).get("short_code", ""),
+        "admin_areas": {
+            "neighborhood": admin.get("neighborhood", {}).get("text", ""),
+            "suburb": admin.get("locality", {}).get("text", "") or admin.get("place", {}).get("text", ""),
+            "locality": admin.get("locality", {}).get("text", ""),
+            "lga": admin.get("district", {}).get("text", ""),
+            "city": admin.get("place", {}).get("text", ""),
+            "region": admin.get("region", {}).get("text", ""),
+            "region_code": admin.get("region", {}).get("short_code", ""),
+            "postcode": admin.get("postcode", {}).get("text", ""),
+            "country": admin.get("country", {}).get("text", ""),
+            "country_code": admin.get("country", {}).get("short_code", ""),
+        },
+        
+        # Geometry & bounds
+        "geometry": feature.get("geometry", {}),
+        "bbox": feature.get("bbox"),
+        
+        # Raw context (for any fields we didn't explicitly extract)
+        "context_raw": context,
+    }
+
+
 async def _cache_geocode_result(normalized_address: str, original_address: str, result: dict):
-    """Save geocode result to cache"""
+    """Save geocode result to cache (stores full rich metadata)"""
     try:
         cache_entry = {
             "id": str(uuid.uuid4()),
@@ -849,7 +933,15 @@ async def _cache_geocode_result(normalized_address: str, original_address: str, 
             "original_address": original_address,
             "latitude": result["latitude"],
             "longitude": result["longitude"],
-            "place_name": result["place_name"],
+            "place_name": result.get("place_name", ""),
+            "place_id": result.get("place_id", ""),
+            "location_type": result.get("location_type", ""),
+            "suburb": result.get("suburb", ""),
+            "lga": result.get("lga", ""),
+            "region": result.get("region", ""),
+            "postcode": result.get("postcode", ""),
+            "country": result.get("country", ""),
+            "country_code": result.get("country_code", ""),
             "created_at": datetime.now(timezone.utc),
             "hit_count": 1
         }
@@ -2260,11 +2352,11 @@ async def generoute_status(current_user: User = Depends(get_current_user)):
 
 @api_router.get("/geocode")
 async def geocode_address(query: str, current_user: User = Depends(get_current_user)):
-    """Search for addresses using Mapbox Geocoding API with location and proximity bias"""
+    """Search for addresses using Mapbox Geocoding API with full metadata.
+    Returns: formatted_address, place_id, location_type, categories, admin levels (suburb, LGA, state)"""
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
-    # Get proximity/country context from user's existing stops
     geo_context = await get_user_geocoding_context(current_user.user_id)
     
     params = {
@@ -2287,52 +2379,7 @@ async def geocode_address(query: str, current_user: User = Depends(get_current_u
             raise HTTPException(status_code=response.status_code, detail="Geocoding failed")
         
         data = response.json()
-        results = []
-        for feature in data.get("features", []):
-            # Extract detailed address components
-            context = feature.get("context", [])
-            address_components = {}
-            
-            for ctx in context:
-                ctx_id = ctx.get("id", "")
-                if ctx_id.startswith("postcode"):
-                    address_components["postcode"] = ctx.get("text")
-                elif ctx_id.startswith("place"):
-                    address_components["city"] = ctx.get("text")
-                elif ctx_id.startswith("region"):
-                    address_components["region"] = ctx.get("text")
-                elif ctx_id.startswith("country"):
-                    address_components["country"] = ctx.get("text")
-                    address_components["country_code"] = ctx.get("short_code")
-            
-            # Extract address number if available
-            properties = feature.get("properties", {})
-            address_number = properties.get("address")
-            
-            result = {
-                "id": feature["id"],
-                "place_name": feature["place_name"],
-                "longitude": feature["center"][0],
-                "latitude": feature["center"][1],
-                "place_type": feature.get("place_type", []),
-                "relevance": feature.get("relevance", 1.0),
-                # Detailed address components
-                "address_number": address_number,
-                "street": feature.get("text"),  # Street name
-                "postcode": address_components.get("postcode"),
-                "city": address_components.get("city"),
-                "suburb": address_components.get("city"),  # Suburb is usually the place
-                "region": address_components.get("region"),  # State/Province
-                "country": address_components.get("country"),
-                "country_code": address_components.get("country_code"),
-                # Full formatted address
-                "full_address": feature["place_name"],
-                # Bounding box if available
-                "bbox": feature.get("bbox")
-            }
-            results.append(result)
-        
-        return results
+        return [_extract_rich_feature(f) for f in data.get("features", [])]
 
 def _extract_steps(legs: list) -> list:
     """Extract steps from Mapbox route legs — shared by batch and single paths"""

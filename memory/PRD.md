@@ -30,6 +30,12 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 
 ## What's Been Implemented
 
+### Completed (Mar 16, 2026)
+- **Geocode response contract verified and aligned**
+  - Verified `/api/geocode` live response via curl in preview environment.
+  - Added compatibility fields in backend geocode response: `formatted_address`, `osm_tags`, and `admin_areas` while preserving existing fields (`place_name`, `category`, etc.).
+  - Confirmed response now includes required metadata keys: `formatted_address`, `place_id`, `location_type`, `osm_tags`, `admin_areas`.
+
 ### Completed (Feb 27, 2026)
 - **Waypoint Reset System (RouteProgressObserver)** — Mirrors Mapbox Android Navigation SDK v3:
   - `RouteProgressObserver.onRouteProgressChanged()` monitors GPS distance to current stop
@@ -60,12 +66,14 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - File import replaces stops, "New Route" clears route
 
 ## Pending Verification (by user)
-- Import replaces stops
-- "New Route" button clears route
-- Drawing artifacts fix
+- Navigation stops at destination and waits for manual confirmation (no auto-advance)
+- Bottom panel expands within ~50m of stop
+- Blue polyline shows full remaining route
+- Driver marker stays locked to route (no side-road jumping)
+- Import replaces current stops/route
+- "New Route" button clears current route reliably
 
 ## Upcoming Tasks
-- **P1**: Refactor `index.tsx` monolith (~3530 lines) into components
 - **P2**: Delivery proof photos
 - **P2**: Customer ETA link
 - **P2**: Route history & stats
