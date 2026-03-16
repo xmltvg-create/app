@@ -529,7 +529,17 @@ async def get_stops(current_user: User = Depends(get_current_user)):
 
 @api_router.post("/stops", response_model=Stop)
 async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_current_user)):
-    # Get current max order efficiently - only fetch the highest order value
+    # Idempotency: check for existing stop at same coordinates (prevents duplicates on retry)
+    existing = await db.stops.find_one({
+        "user_id": current_user.user_id,
+        "latitude": stop_data.latitude,
+        "longitude": stop_data.longitude,
+        "address": stop_data.address
+    }, {"_id": 0})
+    if existing:
+        return Stop(**existing)
+    
+    # Get current max order efficiently
     max_order_doc = await db.stops.find(
         {"user_id": current_user.user_id},
         {"order": 1, "_id": 0}
@@ -941,19 +951,33 @@ async def process_import(
     failed_addresses = []
     created_stops = []
     
-    # Process each row
-    for idx, row in df.iterrows():
+    # --- Concurrent geocoding with semaphore (5 parallel) ---
+    sem = asyncio.Semaphore(5)
+    
+    async def geocode_row(idx, row):
         address = str(row.get(field_mapping.address, '')).strip()
         if not address or address.lower() == 'nan':
-            continue
-        
-        # Geocode the address
-        geo_result = await geocode_address_async(address, user_id=current_user.user_id)
-        
+            return None
+        async with sem:
+            geo_result = await geocode_address_async(address, user_id=current_user.user_id)
         if not geo_result:
-            failed_count += 1
-            failed_addresses.append(address)
+            return {"failed": True, "address": address}
+        return {"failed": False, "geo_result": geo_result, "row": row, "idx": idx}
+    
+    tasks = [geocode_row(idx, row) for idx, row in df.iterrows()]
+    results = await asyncio.gather(*tasks)
+    
+    # Process results in order
+    for result in results:
+        if result is None:
             continue
+        if result["failed"]:
+            failed_count += 1
+            failed_addresses.append(result["address"])
+            continue
+        
+        geo_result = result["geo_result"]
+        row = result["row"]
         
         # Extract mapped fields
         name = None
@@ -962,7 +986,6 @@ async def process_import(
             if pd.notna(name_val):
                 name = str(name_val).strip()
         
-        # Get mobile number if mapped
         mobile_number = None
         if field_mapping.mobile_number and field_mapping.mobile_number in df.columns:
             mobile_val = row.get(field_mapping.mobile_number)
@@ -993,22 +1016,20 @@ async def process_import(
                 except (ValueError, TypeError):
                     pass
         
-        # Create stop
         max_order += 1
-        # Extract suburb from geocoded address or via reverse geocoding
-        suburb = extract_suburb_from_address(geo_result.get("place_name", address))
+        suburb = extract_suburb_from_address(geo_result.get("place_name", row.get(field_mapping.address, '')))
         if not suburb:
             suburb = await reverse_geocode_suburb(geo_result["latitude"], geo_result["longitude"])
         
         stop = Stop(
             user_id=current_user.user_id,
-            address=geo_result.get("place_name", address),
+            address=geo_result.get("place_name", row.get(field_mapping.address, '')),
             name=name,
             mobile_number=mobile_number,
             suburb=suburb,
             latitude=geo_result["latitude"],
             longitude=geo_result["longitude"],
-            priority="medium",  # Default priority
+            priority="medium",
             notes=notes,
             weight=weight,
             quantity=quantity,
@@ -1018,9 +1039,6 @@ async def process_import(
         await db.stops.insert_one(stop.dict())
         created_stops.append(stop)
         success_count += 1
-        
-        # Add small delay to avoid rate limiting
-        await asyncio.sleep(0.1)
     
     return ImportResult(
         success_count=success_count,
