@@ -15,6 +15,7 @@ from haversine import haversine, Unit
 import pandas as pd
 import io
 import asyncio
+from openlocationcode import openlocationcode as olc
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -768,15 +769,47 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
             logger.info(f"Geocode cache HIT for: {address[:50]}...")
             metadata = cached.get("metadata")
             if isinstance(metadata, dict) and metadata:
+                centroid_lat = cached.get("latitude")
+                centroid_lng = cached.get("longitude")
+                centroid_plus_code = _encode_plus_code(centroid_lat, centroid_lng)
                 return {
-                    "latitude": cached["latitude"],
-                    "longitude": cached["longitude"],
+                    "latitude": centroid_lat,
+                    "longitude": centroid_lng,
+                    "rooftop_centroid": {
+                        "latitude": centroid_lat,
+                        "longitude": centroid_lng,
+                    },
+                    "access_navigation_point": metadata.get("access_navigation_point") or {
+                        "latitude": centroid_lat,
+                        "longitude": centroid_lng,
+                        "source": "centroid_fallback",
+                    },
+                    "centroid_plus_code": metadata.get("centroid_plus_code") or centroid_plus_code,
+                    "access_plus_code": metadata.get("access_plus_code") or centroid_plus_code,
+                    "plus_code": metadata.get("plus_code") or metadata.get("access_plus_code") or centroid_plus_code,
+                    "interpolation_status": metadata.get("interpolation_status") or metadata.get("location_type") or cached.get("location_type", "unknown"),
                     **metadata,
                 }
 
+            centroid_lat = cached.get("latitude")
+            centroid_lng = cached.get("longitude")
+            centroid_plus_code = _encode_plus_code(centroid_lat, centroid_lng)
             return {
-                "latitude": cached["latitude"],
-                "longitude": cached["longitude"],
+                "latitude": centroid_lat,
+                "longitude": centroid_lng,
+                "rooftop_centroid": {
+                    "latitude": centroid_lat,
+                    "longitude": centroid_lng,
+                },
+                "access_navigation_point": {
+                    "latitude": centroid_lat,
+                    "longitude": centroid_lng,
+                    "source": "centroid_fallback",
+                },
+                "centroid_plus_code": centroid_plus_code,
+                "access_plus_code": centroid_plus_code,
+                "plus_code": centroid_plus_code,
+                "interpolation_status": cached.get("location_type", "unknown"),
                 "place_name": cached["place_name"],
                 "formatted_address": cached.get("place_name", ""),
                 "place_id": cached.get("place_id", ""),
@@ -840,9 +873,11 @@ async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict
     """Call Mapbox geocoding API and return rich result with full metadata"""
     try:
         params = {
+            "q": address,
             "access_token": MAPBOX_TOKEN,
             "limit": 1,
-            "types": "address,poi,place"
+            "types": "address,street,place",
+            "routing": "true",
         }
         if geo_context.get("proximity"):
             params["proximity"] = geo_context["proximity"]
@@ -853,7 +888,7 @@ async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict
         
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                f"https://api.mapbox.com/geocoding/v5/mapbox.places/{address}.json",
+                "https://api.mapbox.com/search/geocode/v6/forward",
                 params=params,
                 timeout=10.0
             )
@@ -868,46 +903,127 @@ async def _call_mapbox_geocode(address: str, geo_context: dict) -> Optional[Dict
     return None
 
 
+def _encode_plus_code(lat: Optional[float], lng: Optional[float]) -> str:
+    try:
+        if lat is None or lng is None:
+            return ""
+        return olc.encode(float(lat), float(lng), codeLength=11)
+    except Exception:
+        return ""
+
+
+def _extract_access_navigation_point(feature: dict, props: dict, centroid_lat: Optional[float], centroid_lng: Optional[float]) -> Dict[str, Any]:
+    coordinates_meta = props.get("coordinates") if isinstance(props.get("coordinates"), dict) else {}
+
+    routable_points = []
+    if isinstance(coordinates_meta.get("routable_points"), list):
+        routable_points = coordinates_meta.get("routable_points")
+    elif isinstance(props.get("routable_points"), list):
+        routable_points = props.get("routable_points")
+    elif isinstance(feature.get("routable_points"), list):
+        routable_points = feature.get("routable_points")
+
+    if routable_points:
+        rp = routable_points[0]
+        if isinstance(rp, dict):
+            rp_lat = rp.get("latitude")
+            rp_lng = rp.get("longitude")
+            if rp_lat is not None and rp_lng is not None:
+                return {
+                    "latitude": rp_lat,
+                    "longitude": rp_lng,
+                    "source": "routable_point",
+                }
+
+    return {
+        "latitude": centroid_lat,
+        "longitude": centroid_lng,
+        "source": "centroid_fallback",
+    }
+
+
 def _extract_rich_feature(feature: dict) -> Dict:
     """Extract all available metadata from a Mapbox geocoding feature"""
     props = feature.get("properties", {})
     context = feature.get("context", [])
     
-    # Parse administrative levels from context array
+    # Parse administrative levels from v5 context array or v6 context object
     admin = {}
-    for ctx in context:
-        ctx_id = ctx.get("id", "")
-        prefix = ctx_id.split(".")[0] if "." in ctx_id else ctx_id
-        admin[prefix] = {
-            "id": ctx_id,
-            "text": ctx.get("text", ""),
-            "short_code": ctx.get("short_code"),
-            "wikidata": ctx.get("wikidata"),
-        }
-    
-    place_name = feature.get("place_name", "")
+    if isinstance(context, list):
+        for ctx in context:
+            if not isinstance(ctx, dict):
+                continue
+            ctx_id = ctx.get("id", "")
+            prefix = ctx_id.split(".")[0] if "." in ctx_id else ctx_id
+            admin[prefix] = {
+                "id": ctx_id,
+                "text": ctx.get("text", ""),
+                "short_code": ctx.get("short_code"),
+                "wikidata": ctx.get("wikidata"),
+            }
+    elif isinstance(context, dict):
+        for prefix, ctx in context.items():
+            if not isinstance(ctx, dict):
+                continue
+            admin[prefix] = {
+                "id": ctx.get("mapbox_id") or ctx.get("id", ""),
+                "text": ctx.get("name") or ctx.get("text", ""),
+                "short_code": ctx.get("short_code"),
+                "wikidata": ctx.get("wikidata") or ctx.get("wikidata_id"),
+            }
+
+    place_name = (
+        feature.get("place_name")
+        or props.get("full_address")
+        or props.get("name_preferred")
+        or props.get("name")
+        or ""
+    )
     category_value = props.get("category", "")
     categories = [c.strip() for c in category_value.split(",") if c.strip()] if category_value else []
 
+    center = feature.get("center") or (feature.get("geometry", {}) or {}).get("coordinates", [None, None])
+    centroid_lng = center[0] if isinstance(center, list) and len(center) > 1 else None
+    centroid_lat = center[1] if isinstance(center, list) and len(center) > 1 else None
+
+    access_point = _extract_access_navigation_point(feature, props, centroid_lat, centroid_lng)
+    interpolation_status = (
+        props.get("accuracy")
+        or ((props.get("coordinates") or {}).get("accuracy") if isinstance(props.get("coordinates"), dict) else None)
+        or "unknown"
+    )
+
+    centroid_plus_code = _encode_plus_code(centroid_lat, centroid_lng)
+    access_plus_code = _encode_plus_code(access_point.get("latitude"), access_point.get("longitude"))
+
     return {
         # Core coordinates
-        "latitude": feature["center"][1],
-        "longitude": feature["center"][0],
+        "latitude": centroid_lat,
+        "longitude": centroid_lng,
+        "rooftop_centroid": {
+            "latitude": centroid_lat,
+            "longitude": centroid_lng,
+        },
+        "access_navigation_point": access_point,
+        "centroid_plus_code": centroid_plus_code,
+        "access_plus_code": access_plus_code,
+        "plus_code": access_plus_code or centroid_plus_code,
+        "interpolation_status": interpolation_status,
         
         # Formatted address
         "place_name": place_name,
         "formatted_address": place_name,
-        "text": feature.get("text", ""),             # Street/place name only
+        "text": feature.get("text", props.get("name", "")),             # Street/place name only
         "address_number": props.get("address", ""),   # House number
         
         # Identifiers
-        "id": feature.get("id", ""),
-        "place_id": feature.get("id", ""),
-        "place_type": feature.get("place_type", []),
+        "id": feature.get("id", props.get("mapbox_id", "")),
+        "place_id": feature.get("id", props.get("mapbox_id", "")),
+        "place_type": feature.get("place_type", [props.get("feature_type")] if props.get("feature_type") else []),
         "relevance": feature.get("relevance", 1.0),
         
         # Location accuracy / type (ROOFTOP, INTERPOLATED, APPROXIMATE, etc.)
-        "location_type": props.get("accuracy", "approximate"),
+        "location_type": interpolation_status,
         
         # OSM-like tags & categories
         "category": category_value,                      # e.g. "shop", "restaurant"
@@ -2399,16 +2515,18 @@ async def generoute_status(current_user: User = Depends(get_current_user)):
 @api_router.get("/geocode")
 async def geocode_address(query: str, current_user: User = Depends(get_current_user)):
     """Search for addresses using Mapbox Geocoding API with full metadata.
-    Returns: formatted_address, place_id, location_type, categories, admin levels (suburb, LGA, state)"""
+    Returns: rooftop centroid, access/navigation point, plus code, interpolation status, and rich metadata"""
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
     
     geo_context = await get_user_geocoding_context(current_user.user_id)
     
     params = {
+        "q": query,
         "access_token": MAPBOX_TOKEN,
         "limit": 5,
-        "types": "address,poi,place"
+        "types": "address,street,place",
+        "routing": "true",
     }
     if geo_context.get("proximity"):
         params["proximity"] = geo_context["proximity"]
@@ -2417,7 +2535,7 @@ async def geocode_address(query: str, current_user: User = Depends(get_current_u
     
     async with httpx.AsyncClient() as client:
         response = await client.get(
-            f"https://api.mapbox.com/geocoding/v5/mapbox.places/{query}.json",
+            "https://api.mapbox.com/search/geocode/v6/forward",
             params=params
         )
         
