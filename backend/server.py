@@ -120,6 +120,7 @@ class GeocodeCacheEntry(BaseModel):
     latitude: float
     longitude: float
     place_name: str
+    metadata: Optional[Dict[str, Any]] = None
     suburb: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     hit_count: int = 1  # Track how often this cache entry is used
@@ -138,6 +139,7 @@ class Stop(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None  # Weight in kg
     quantity: Optional[int] = None  # Quantity of items
+    geocode_metadata: Optional[Dict[str, Any]] = None
     completed: bool = False  # Whether stop has been completed
     completed_at: Optional[datetime] = None
     order: int = 0
@@ -154,6 +156,7 @@ class StopCreate(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None
     quantity: Optional[int] = None
+    geocode_metadata: Optional[Dict[str, Any]] = None
 
 class StopUpdate(BaseModel):
     address: Optional[str] = None
@@ -166,6 +169,7 @@ class StopUpdate(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None
     quantity: Optional[int] = None
+    geocode_metadata: Optional[Dict[str, Any]] = None
     completed: Optional[bool] = None
     order: Optional[int] = None
 
@@ -565,6 +569,7 @@ async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_cu
         notes=stop_data.notes,
         weight=stop_data.weight,
         quantity=stop_data.quantity,
+        geocode_metadata=_build_stop_geocode_metadata(stop_data.geocode_metadata),
         order=max_order + 1
     )
     
@@ -580,6 +585,8 @@ async def update_stop(stop_id: str, stop_data: StopUpdate, current_user: User = 
     update_dict = {k: v for k, v in stop_data.dict().items() if v is not None}
     if "time_window" in update_dict and update_dict["time_window"]:
         update_dict["time_window"] = update_dict["time_window"].dict() if hasattr(update_dict["time_window"], 'dict') else update_dict["time_window"]
+    if "geocode_metadata" in update_dict:
+        update_dict["geocode_metadata"] = _build_stop_geocode_metadata(update_dict.get("geocode_metadata"))
     
     if update_dict:
         await db.stops.update_one({"id": stop_id}, {"$set": update_dict})
@@ -741,7 +748,7 @@ async def get_user_geocoding_context(user_id: str) -> Dict[str, any]:
     return {}
 
 
-async def geocode_address_async(address: str, user_id: str = None) -> Optional[Dict[str, float]]:
+async def geocode_address_async(address: str, user_id: str = None) -> Optional[Dict[str, Any]]:
     """Geocode a single address using Mapbox API with database caching, proximity and country bias"""
     if not MAPBOX_TOKEN:
         return None
@@ -759,10 +766,35 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
                 {"$inc": {"hit_count": 1}}
             )
             logger.info(f"Geocode cache HIT for: {address[:50]}...")
+            metadata = cached.get("metadata")
+            if isinstance(metadata, dict) and metadata:
+                return {
+                    "latitude": cached["latitude"],
+                    "longitude": cached["longitude"],
+                    **metadata,
+                }
+
             return {
                 "latitude": cached["latitude"],
                 "longitude": cached["longitude"],
-                "place_name": cached["place_name"]
+                "place_name": cached["place_name"],
+                "formatted_address": cached.get("place_name", ""),
+                "place_id": cached.get("place_id", ""),
+                "location_type": cached.get("location_type", ""),
+                "suburb": cached.get("suburb", ""),
+                "lga": cached.get("lga", ""),
+                "region": cached.get("region", ""),
+                "postcode": cached.get("postcode", ""),
+                "country": cached.get("country", ""),
+                "country_code": cached.get("country_code", ""),
+                "admin_areas": {
+                    "suburb": cached.get("suburb", ""),
+                    "lga": cached.get("lga", ""),
+                    "region": cached.get("region", ""),
+                    "postcode": cached.get("postcode", ""),
+                    "country": cached.get("country", ""),
+                    "country_code": cached.get("country_code", ""),
+                },
             }
     except Exception as e:
         logger.error(f"Cache lookup error: {e}")
@@ -869,6 +901,7 @@ def _extract_rich_feature(feature: dict) -> Dict:
         "address_number": props.get("address", ""),   # House number
         
         # Identifiers
+        "id": feature.get("id", ""),
         "place_id": feature.get("id", ""),
         "place_type": feature.get("place_type", []),
         "relevance": feature.get("relevance", 1.0),
@@ -924,6 +957,17 @@ def _extract_rich_feature(feature: dict) -> Dict:
     }
 
 
+def _build_stop_geocode_metadata(source: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Prepare geocode metadata payload for stop storage (all metadata, excluding coordinates)."""
+    if not source or not isinstance(source, dict):
+        return None
+
+    metadata = {k: v for k, v in source.items() if k not in {"latitude", "longitude"}}
+    if "formatted_address" not in metadata and source.get("place_name"):
+        metadata["formatted_address"] = source.get("place_name")
+    return metadata or None
+
+
 async def _cache_geocode_result(normalized_address: str, original_address: str, result: dict):
     """Save geocode result to cache (stores full rich metadata)"""
     try:
@@ -934,6 +978,7 @@ async def _cache_geocode_result(normalized_address: str, original_address: str, 
             "latitude": result["latitude"],
             "longitude": result["longitude"],
             "place_name": result.get("place_name", ""),
+            "metadata": _build_stop_geocode_metadata(result),
             "place_id": result.get("place_id", ""),
             "location_type": result.get("location_type", ""),
             "suburb": result.get("suburb", ""),
@@ -1125,6 +1170,7 @@ async def process_import(
             notes=notes,
             weight=weight,
             quantity=quantity,
+            geocode_metadata=_build_stop_geocode_metadata(geo_result),
             order=max_order
         )
         

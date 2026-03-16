@@ -35,6 +35,10 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Verified `/api/geocode` live response via curl in preview environment.
   - Added compatibility fields in backend geocode response: `formatted_address`, `osm_tags`, and `admin_areas` while preserving existing fields (`place_name`, `category`, etc.).
   - Confirmed response now includes required metadata keys: `formatted_address`, `place_id`, `location_type`, `osm_tags`, `admin_areas`.
+- **Geocode metadata surfaced in navigation + sidebar stop details**
+  - Added `geocode_metadata` persistence on stops (manual add + import flow + stop update payload support).
+  - Navigation bottom panel now renders full geocoding metadata for the active stop.
+  - Sidebar stop details modal now renders full geocoding metadata with key/value rows.
 
 ### Completed (Feb 27, 2026)
 - **Waypoint Reset System (RouteProgressObserver)** — Mirrors Mapbox Android Navigation SDK v3:

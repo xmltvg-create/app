@@ -1,9 +1,9 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stop } from '../../store/stopsStore';
 import { ViewMode } from '../../types/route';
-import { formatDistance, getManeuverIcon } from '../../utils/route';
+import { formatDistance, getManeuverIcon, getGeocodeMetadataEntries } from '../../utils/route';
 
 interface NavigationPanelProps {
   viewMode: ViewMode;
@@ -72,6 +72,10 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   const realStops = (stops as any[]).filter((s: any) => !s.is_current_location);
   const totalStops = realStops.length || stops.length;
   const currentStopNumber = currentLegIndex + 1;
+  const geocodeMetaEntries = useMemo(
+    () => getGeocodeMetadataEntries(currentLeg?.to_stop?.geocode_metadata),
+    [currentLeg?.to_stop?.geocode_metadata]
+  );
 
   return (
     <>
@@ -188,6 +192,27 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
           ) : null}
 
+          {geocodeMetaEntries.length > 0 ? (
+            <View style={styles.immersiveMetaBox} testID="navigation-geocode-metadata-box">
+              <View style={styles.immersiveMetaHeader}>
+                <Ionicons name="information-circle-outline" size={14} color="#60a5fa" />
+                <Text style={styles.immersiveMetaTitle}>Geocoding Metadata</Text>
+              </View>
+              <ScrollView style={styles.immersiveMetaList} nestedScrollEnabled>
+                {geocodeMetaEntries.map((entry) => (
+                  <View
+                    key={entry.key}
+                    style={styles.immersiveMetaRow}
+                    testID={`navigation-geocode-meta-${entry.key}`}
+                  >
+                    <Text style={styles.immersiveMetaLabel}>{entry.label}</Text>
+                    <Text style={styles.immersiveMetaValue}>{entry.value}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
           {/* Quick Actions */}
           <View style={styles.immersiveQuickRow}>
             <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onCallCustomer}>
@@ -284,6 +309,13 @@ const styles = StyleSheet.create({
   immersiveDetailText: { fontSize: 12, color: '#cbd5e1' },
   immersiveNotesBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, marginBottom: 12 },
   immersiveNotesText: { fontSize: 13, color: '#e2e8f0', lineHeight: 18, flex: 1 },
+  immersiveMetaBox: { backgroundColor: 'rgba(15, 23, 42, 0.45)', borderWidth: 1, borderColor: 'rgba(96, 165, 250, 0.25)', borderRadius: 10, padding: 10, marginBottom: 12 },
+  immersiveMetaHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  immersiveMetaTitle: { color: '#bfdbfe', fontSize: 12, fontWeight: '700', letterSpacing: 0.3 },
+  immersiveMetaList: { maxHeight: 120 },
+  immersiveMetaRow: { marginBottom: 8 },
+  immersiveMetaLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
+  immersiveMetaValue: { color: '#dbeafe', fontSize: 11, marginTop: 2 },
   immersiveQuickRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 12 },
   immersiveQuickBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
   immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },

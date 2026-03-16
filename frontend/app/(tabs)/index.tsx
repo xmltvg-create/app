@@ -38,7 +38,7 @@ import { usePlanningMapHtml } from '../../src/hooks/usePlanningMapHtml';
 import { useNavigationMapHtml } from '../../src/hooks/useNavigationMapHtml';
 import {
   calculateDistance, formatDistance, formatDuration, getSuburbColor,
-  getManeuverIcon, isPointInPolygon, extractPhoneNumber,
+  getManeuverIcon, isPointInPolygon, extractPhoneNumber, getGeocodeMetadataEntries,
   SECTION_COLORS, ALERT_TYPES,
 } from '../../src/utils/route';
 import { RouteProgressObserver } from '../../src/utils/RouteProgressObserver';
@@ -61,6 +61,10 @@ export default function RouteScreen() {
   const [stopsCollapsed, setStopsCollapsed] = useState(false);
   const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
   const [selectedStopModal, setSelectedStopModal] = useState<any>(null);
+  const selectedStopMetadataEntries = useMemo(
+    () => getGeocodeMetadataEntries(selectedStopModal?.geocode_metadata),
+    [selectedStopModal?.geocode_metadata]
+  );
   
   // Toggle suburb collapse/expand
   const toggleSuburbCollapse = (suburb: string) => {
@@ -1902,6 +1906,27 @@ export default function RouteScreen() {
                       </>
                     )}
                   </View>
+
+                  {selectedStopMetadataEntries.length > 0 && (
+                    <View style={styles.stopModalMetaCard} testID="sidebar-stop-geocode-metadata-box">
+                      <View style={styles.stopModalMetaHeader}>
+                        <Ionicons name="information-circle-outline" size={16} color="#2563eb" />
+                        <Text style={styles.stopModalMetaTitle}>Geocoding Metadata</Text>
+                      </View>
+                      <ScrollView style={styles.stopModalMetaList} nestedScrollEnabled>
+                        {selectedStopMetadataEntries.map((entry) => (
+                          <View
+                            key={entry.key}
+                            style={styles.stopModalMetaRow}
+                            testID={`sidebar-stop-geocode-meta-${entry.key}`}
+                          >
+                            <Text style={styles.stopModalMetaLabel}>{entry.label}</Text>
+                            <Text style={styles.stopModalMetaValue}>{entry.value}</Text>
+                          </View>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
                 </View>
 
                 <View style={styles.stopModalActions}>
@@ -2899,6 +2924,40 @@ const styles = StyleSheet.create({
   stopModalStatusText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  stopModalMetaCard: {
+    marginTop: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    backgroundColor: '#eff6ff',
+    padding: 12,
+  },
+  stopModalMetaHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stopModalMetaTitle: {
+    color: '#1d4ed8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  stopModalMetaList: {
+    maxHeight: 160,
+    marginTop: 8,
+  },
+  stopModalMetaRow: {
+    marginBottom: 8,
+  },
+  stopModalMetaLabel: {
+    color: '#1e3a8a',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  stopModalMetaValue: {
+    color: '#334155',
+    fontSize: 11,
+    marginTop: 2,
   },
   stopModalActions: {
 

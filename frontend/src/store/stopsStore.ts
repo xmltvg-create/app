@@ -23,6 +23,7 @@ export interface Stop {
   mobile_number?: string;  // Customer phone number from XLS import
   weight?: number;
   quantity?: number;
+  geocode_metadata?: Record<string, any>;
   completed?: boolean;
   completed_at?: string;
   order: number;
@@ -40,6 +41,7 @@ export interface StopCreate {
   notes?: string;
   weight?: number;
   quantity?: number;
+  geocode_metadata?: Record<string, any>;
 }
 
 export interface StopUpdate {
@@ -53,6 +55,7 @@ export interface StopUpdate {
   notes?: string;
   weight?: number;
   quantity?: number;
+  geocode_metadata?: Record<string, any>;
   order?: number;
 }
 

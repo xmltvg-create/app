@@ -25,8 +25,19 @@ const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 interface GeocodingResult {
   id: string;
   place_name: string;
+  formatted_address?: string;
   latitude: number;
   longitude: number;
+  place_id?: string;
+  location_type?: string;
+  place_type?: string[];
+  category?: string;
+  categories?: string[];
+  osm_tags?: Record<string, any>;
+  admin_areas?: Record<string, any>;
+  geometry?: any;
+  bbox?: any;
+  context_raw?: any[];
 }
 
 export default function AddStopScreen() {
@@ -88,10 +99,10 @@ export default function AddStopScreen() {
   const selectLocation = useCallback((result: GeocodingResult) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setSelectedLocation(result);
-    setSearchQuery(result.place_name);
+    setSearchQuery(result.formatted_address || result.place_name);
     setSearchResults([]);
     if (!name) {
-      const shortName = result.place_name.split(',')[0];
+      const shortName = (result.formatted_address || result.place_name).split(',')[0];
       setName(shortName);
     }
     Keyboard.dismiss();
@@ -114,11 +125,12 @@ export default function AddStopScreen() {
     setSaving(true);
     try {
       await addStop({
-        address: selectedLocation.place_name,
+        address: selectedLocation.formatted_address || selectedLocation.place_name,
         name: name || undefined,
         suburb: suburb || undefined,
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
+        geocode_metadata: selectedLocation,
         time_window: (timeStart || timeEnd) ? {
           start: timeStart || undefined,
           end: timeEnd || undefined,
@@ -229,7 +241,7 @@ export default function AddStopScreen() {
                       <Ionicons name="location" size={18} color="#3b82f6" />
                     </View>
                     <Text style={styles.searchResultText} numberOfLines={2}>
-                      {result.place_name}
+                      {result.formatted_address || result.place_name}
                     </Text>
                     <Ionicons name="chevron-forward" size={18} color="#475569" />
                   </TouchableOpacity>
@@ -244,7 +256,7 @@ export default function AddStopScreen() {
                   <Ionicons name="checkmark-circle" size={20} color="#10b981" />
                 </View>
                 <Text style={styles.selectedLocationText} numberOfLines={2}>
-                  {selectedLocation.place_name}
+                  {selectedLocation.formatted_address || selectedLocation.place_name}
                 </Text>
               </View>
             )}
