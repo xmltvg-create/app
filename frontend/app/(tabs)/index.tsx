@@ -1019,6 +1019,43 @@ export default function RouteScreen() {
     Speech.stop();
   };
 
+  // Snap a GPS point to the nearest position on the active route polyline.
+  // Returns the snapped [lng, lat] or the original if too far from the route (>100m).
+  const snapToRouteGeometry = (lng: number, lat: number): { lng: number; lat: number } => {
+    const coords = navigationData?.geometry?.coordinates;
+    if (!coords || coords.length < 2) return { lng, lat };
+
+    let minDistSq = Infinity;
+    let snappedLng = lng;
+    let snappedLat = lat;
+
+    for (let i = 0; i < coords.length - 1; i++) {
+      const ax = coords[i][0], ay = coords[i][1];
+      const bx = coords[i + 1][0], by = coords[i + 1][1];
+      const dx = bx - ax, dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) continue;
+
+      // Project point onto segment, clamped to [0,1]
+      const t = Math.max(0, Math.min(1, ((lng - ax) * dx + (lat - ay) * dy) / lenSq));
+      const px = ax + t * dx;
+      const py = ay + t * dy;
+      const dSq = (lng - px) * (lng - px) + (lat - py) * (lat - py);
+
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        snappedLng = px;
+        snappedLat = py;
+      }
+    }
+
+    // If snapped point is > ~100m from raw GPS, don't snap (driver may have left the route)
+    // Rough conversion: 0.001° ≈ 111m at equator
+    if (Math.sqrt(minDistSq) > 0.001) return { lng, lat };
+
+    return { lng: snappedLng, lat: snappedLat };
+  };
+
   const updateLiveRoute = async (location: { latitude: number; longitude: number }) => {
     if (!navigationData || !mapboxToken) {
       console.log('[LiveRoute] Skipped: navData=', !!navigationData, 'token=', !!mapboxToken);
@@ -1032,9 +1069,11 @@ export default function RouteScreen() {
     }
     
     try {
-      // Fetch current → next stop for accurate turn-by-turn data
-      const coordinates = `${location.longitude},${location.latitude};${currentLeg.to_stop.longitude},${currentLeg.to_stop.latitude}`;
-      console.log('[LiveRoute] Fetching from API:', coordinates);
+      // Snap GPS to the active route geometry before calling Directions API
+      // This prevents Mapbox from snapping to parallel streets or service roads
+      const snapped = snapToRouteGeometry(location.longitude, location.latitude);
+      const coordinates = `${snapped.lng},${snapped.lat};${currentLeg.to_stop.longitude},${currentLeg.to_stop.latitude}`;
+      console.log('[LiveRoute] Fetching from API (snapped):', coordinates);
       
       const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
       console.log('[LiveRoute] Response status:', response.status);

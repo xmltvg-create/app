@@ -484,18 +484,43 @@ export function useNavigationMapHtml({
         });
       });
       
+      // --- Route snapping helper ---
+      // Projects a point onto the nearest segment of the live-route polyline
+      var _routeCoords = null; // cached from updateLiveRoute
+      function snapToLiveRoute(lng, lat) {
+        if (!_routeCoords || _routeCoords.length < 2) return { lng: lng, lat: lat };
+        var minD = Infinity, sLng = lng, sLat = lat;
+        for (var i = 0; i < _routeCoords.length - 1; i++) {
+          var ax = _routeCoords[i][0], ay = _routeCoords[i][1];
+          var bx = _routeCoords[i+1][0], by = _routeCoords[i+1][1];
+          var dx = bx - ax, dy = by - ay;
+          var lenSq = dx*dx + dy*dy;
+          if (lenSq === 0) continue;
+          var t = Math.max(0, Math.min(1, ((lng-ax)*dx + (lat-ay)*dy) / lenSq));
+          var px = ax + t*dx, py = ay + t*dy;
+          var d = (lng-px)*(lng-px) + (lat-py)*(lat-py);
+          if (d < minD) { minD = d; sLng = px; sLat = py; }
+        }
+        // Don't snap if too far (~100m)
+        if (Math.sqrt(minD) > 0.001) return { lng: lng, lat: lat };
+        return { lng: sLng, lat: sLat };
+      }
+
       // --- Global update functions (JS injection from React Native) ---
       window.updateDriverLocation = function(lat, lng, heading) {
-        gpsLng = lng;
-        gpsLat = lat;
+        // Snap to route for smooth on-road positioning
+        var snapped = snapToLiveRoute(lng, lat);
+        gpsLng = snapped.lng;
+        gpsLat = snapped.lat;
         gpsHeading = heading;
-        targetLng = lng;
-        targetLat = lat;
+        targetLng = snapped.lng;
+        targetLat = snapped.lat;
         targetBearing = heading;
       };
       
       window.updateLiveRoute = function(geometry) {
         if (!geometry || !geometry.coordinates || !map) return;
+        _routeCoords = geometry.coordinates; // cache for snapping
         var source = map.getSource('live-route');
         if (!source) return;
         source.setData({ type: 'Feature', geometry: geometry });
