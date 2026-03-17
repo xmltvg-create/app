@@ -28,6 +28,8 @@ interface GeocodingResult {
   formatted_address?: string;
   latitude: number;
   longitude: number;
+  rooftop_centroid?: { latitude: number; longitude: number };
+  map_pinpoint?: { latitude: number; longitude: number; source?: string };
   place_id?: string;
   location_type?: string;
   place_type?: string[];
@@ -120,6 +122,10 @@ export default function AddStopScreen() {
 
   const handleSave = async () => {
     if (!selectedLocation) return;
+
+    const mapPin = selectedLocation.map_pinpoint || selectedLocation.rooftop_centroid;
+    const pinLat = mapPin?.latitude ?? selectedLocation.latitude;
+    const pinLng = mapPin?.longitude ?? selectedLocation.longitude;
     
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setSaving(true);
@@ -128,8 +134,8 @@ export default function AddStopScreen() {
         address: selectedLocation.formatted_address || selectedLocation.place_name,
         name: name || undefined,
         suburb: suburb || undefined,
-        latitude: selectedLocation.latitude,
-        longitude: selectedLocation.longitude,
+        latitude: pinLat,
+        longitude: pinLng,
         geocode_metadata: selectedLocation,
         time_window: (timeStart || timeEnd) ? {
           start: timeStart || undefined,
