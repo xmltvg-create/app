@@ -5,7 +5,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
 import { StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
-import { registerAndroidAuto } from '../src/car/androidAuto/registerAndroidAuto';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -23,9 +22,6 @@ export default function RootLayout() {
     };
     
     handleUpdateError();
-    registerAndroidAuto().catch((error) => {
-      console.warn('[AndroidAuto] Registration call failed:', error);
-    });
 
   }, []);
 
