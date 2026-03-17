@@ -6,8 +6,12 @@ node_modules/
 # Expo
 .expo/
 dist/
+dist-*/
+dist-check/
+dist-android/
 web-build/
 expo-env.d.ts
+.ruff_cache/
 
 # Native
 .kotlin/
@@ -20,6 +24,7 @@ expo-env.d.ts
 
 # Metro
 .metro-health-check*
+.metro-cache/
 
 # debug
 npm-debug.*

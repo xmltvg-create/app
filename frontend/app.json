@@ -21,14 +21,14 @@
         "backgroundColor": "#000000"
       },
       "edgeToEdgeEnabled": true,
-      "androidStatusBar": {
-        "backgroundColor": "#000000"
-      },
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE"
       ]
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#000000"
     },
     "web": {
       "bundler": "metro",
@@ -47,8 +47,7 @@
           "backgroundColor": "#000"
         }
       ],
-      "expo-font",
-      "./plugins/withAndroidAuto"
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

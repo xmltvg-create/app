@@ -50,6 +50,18 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Sanitized malformed `.gitignore` tail entries and removed `frontend/package-lock.json` to reduce yarn/npm lock conflicts in build pipelines.
   - Reproduced deployment-export flow locally with `expo export --platform ios --platform android --no-bytecode`; export completed successfully (no `android-auto.global` resolution error).
 
+### Completed (Mar 17, 2026 - Deployment fix round 2)
+- **Fixed EAS APK build tar upload failure (`ENOENT lstat .../frontend/��@@��9@8`)**
+  - Removed corrupted/surrogate filenames from `frontend/` root (including stray `=` and non-UTF artifact filename).
+  - Removed generated build/cache folders from source (`dist*`, `.expo`, `.metro-cache`, `.ruff_cache`) and expanded `frontend/.gitignore` to prevent re-inclusion.
+- **Fixed Expo config schema issues shown by expo-doctor in deployment logs**
+  - Moved `androidStatusBar` to valid top-level Expo config location.
+  - Corrected non-square app assets by regenerating square `icon.png`, `adaptive-icon.png`, and `favicon.png` (512x512).
+- **Reduced dependency/build friction for production build**
+  - Removed `react-native-android-auto` dependency from frontend package (runtime disabled in this branch).
+  - Moved `@types/react` to dependencies to avoid `expo install` check failures in production install contexts.
+  - Verified: `npx expo-doctor` passes checks and `npx expo export --platform ios --platform android --no-bytecode` succeeds.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
