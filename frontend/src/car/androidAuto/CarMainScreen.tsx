@@ -12,7 +12,7 @@ interface CarStop {
 }
 
 export const CarMainScreen = () => {
-  const { useCarNavigation } = require('react-native-android-auto/src/index');
+  const { useCarNavigation } = require('react-native-android-auto/src/AndroidAutoReact');
   const navigation = useCarNavigation();
   const [loading, setLoading] = useState(true);
   const [stops, setStops] = useState<CarStop[]>([]);

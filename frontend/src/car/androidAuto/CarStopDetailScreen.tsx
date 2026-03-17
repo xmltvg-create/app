@@ -15,7 +15,7 @@ const sendStopAction = async (stopId: string, action: CarAction) => {
 };
 
 export const CarStopDetailScreen = (props: any) => {
-  const { useCarNavigation } = require('react-native-android-auto/src/index');
+  const { useCarNavigation } = require('react-native-android-auto/src/AndroidAutoReact');
   const navigation = useCarNavigation();
   const stop = props?.route?.params?.stop;
 

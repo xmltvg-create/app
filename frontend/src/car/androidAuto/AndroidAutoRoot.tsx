@@ -3,7 +3,7 @@ import { CarMainScreen } from './CarMainScreen';
 import { CarStopDetailScreen } from './CarStopDetailScreen';
 
 export const AndroidAutoRoot = () => {
-  const { Screen, ScreenManager } = require('react-native-android-auto/src/index');
+  const { Screen, ScreenManager } = require('react-native-android-auto/src/AndroidAutoReact');
   return React.createElement(
     ScreenManager,
     null,
