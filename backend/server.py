@@ -888,6 +888,11 @@ async def geocode_address_async(address: str, user_id: str = None) -> Optional[D
                 "interpolation_status": cached.get("location_type", "unknown"),
                 "place_name": cached["place_name"],
                 "formatted_address": cached.get("place_name", ""),
+                "business_name": cached.get("place_name", ""),
+                "brand": "",
+                "is_business": False,
+                "poi_category": "",
+                "feature_type": "",
                 "place_id": cached.get("place_id", ""),
                 "location_type": cached.get("location_type", ""),
                 "suburb": cached.get("suburb", ""),
@@ -1055,7 +1060,22 @@ def _extract_rich_feature(feature: dict) -> Dict:
         or props.get("name")
         or ""
     )
+    feature_type = props.get("feature_type", "")
+    raw_name = props.get("name_preferred") or props.get("name") or ""
+    if not raw_name and place_name:
+        raw_name = place_name.split(",")[0].strip()
+    brand_value = props.get("brand", "")
     category_value = props.get("category", "")
+    looks_like_street_address = bool(re.match(r"^\s*\d+", raw_name))
+    business_like_feature = feature_type in {"poi", "business"}
+    business_name = raw_name if (business_like_feature or brand_value or category_value) and not looks_like_street_address else ""
+    is_business = bool(
+        business_like_feature
+        or brand_value
+        or category_value
+        or props.get("maki")
+        or props.get("landmark")
+    )
     categories = [c.strip() for c in category_value.split(",") if c.strip()] if category_value else []
 
     center = feature.get("center") or (feature.get("geometry", {}) or {}).get("coordinates", [None, None])
@@ -1096,11 +1116,16 @@ def _extract_rich_feature(feature: dict) -> Dict:
         "formatted_address": place_name,
         "text": feature.get("text", props.get("name", "")),             # Street/place name only
         "address_number": props.get("address", ""),   # House number
+        "business_name": business_name,
+        "brand": brand_value,
+        "is_business": is_business,
+        "poi_category": category_value,
+        "feature_type": feature_type,
         
         # Identifiers
         "id": feature.get("id", props.get("mapbox_id", "")),
         "place_id": feature.get("id", props.get("mapbox_id", "")),
-        "place_type": feature.get("place_type", [props.get("feature_type")] if props.get("feature_type") else []),
+        "place_type": feature.get("place_type", [feature_type] if feature_type else []),
         "relevance": feature.get("relevance", 1.0),
         
         # Location accuracy / type (ROOFTOP, INTERPOLATED, APPROXIMATE, etc.)

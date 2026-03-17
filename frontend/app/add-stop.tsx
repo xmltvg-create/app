@@ -33,6 +33,10 @@ interface GeocodingResult {
   place_id?: string;
   location_type?: string;
   place_type?: string[];
+  business_name?: string;
+  is_business?: boolean;
+  brand?: string;
+  poi_category?: string;
   category?: string;
   categories?: string[];
   osm_tags?: Record<string, any>;
@@ -246,9 +250,24 @@ export default function AddStopScreen() {
                     <View style={styles.resultIconContainer}>
                       <Ionicons name="location" size={18} color="#3b82f6" />
                     </View>
-                    <Text style={styles.searchResultText} numberOfLines={2}>
-                      {result.formatted_address || result.place_name}
-                    </Text>
+                    <View style={styles.searchResultTextWrap}>
+                      {!!result.business_name && result.business_name !== (result.formatted_address || result.place_name) && (
+                        <Text
+                          style={styles.searchResultBusinessName}
+                          numberOfLines={1}
+                          testID={`add-stop-search-result-business-name-${result.id}`}
+                        >
+                          {result.business_name}
+                        </Text>
+                      )}
+                      <Text
+                        style={styles.searchResultText}
+                        numberOfLines={2}
+                        testID={`add-stop-search-result-address-${result.id}`}
+                      >
+                        {result.formatted_address || result.place_name}
+                      </Text>
+                    </View>
                     <Ionicons name="chevron-forward" size={18} color="#475569" />
                   </TouchableOpacity>
                 ))}
@@ -535,10 +554,18 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   searchResultText: {
-    flex: 1,
     color: '#334155',
     fontSize: 14,
     lineHeight: 20,
+  },
+  searchResultTextWrap: {
+    flex: 1,
+  },
+  searchResultBusinessName: {
+    color: '#0f172a',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 2,
   },
   selectedLocation: {
     flexDirection: 'row',
