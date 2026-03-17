@@ -43,6 +43,13 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Verified web app remains operational after Android Auto integration changes.
   - Verified new car APIs with live curl tests.
 
+### Completed (Mar 17, 2026 - Deployment fix)
+- **Fixed EAS export blocker from deployment logs**
+  - Removed Android Auto runtime bootstrap from `app/_layout.tsx` so EAS export no longer walks into Android Auto runtime modules.
+  - Converted `registerAndroidAuto.android.ts` to an explicit no-op in current branch to avoid accidental import-chain traversal during export.
+  - Sanitized malformed `.gitignore` tail entries and removed `frontend/package-lock.json` to reduce yarn/npm lock conflicts in build pipelines.
+  - Reproduced deployment-export flow locally with `expo export --platform ios --platform android --no-bytecode`; export completed successfully (no `android-auto.global` resolution error).
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.

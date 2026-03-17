@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { View, Text } from 'react-native';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -12,8 +13,6 @@ interface CarStop {
 }
 
 export const CarMainScreen = () => {
-  const { useCarNavigation } = require('react-native-android-auto/src/AndroidAutoReact');
-  const navigation = useCarNavigation();
   const [loading, setLoading] = useState(true);
   const [stops, setStops] = useState<CarStop[]>([]);
 
@@ -41,18 +40,10 @@ export const CarMainScreen = () => {
     loadStops();
   }, []);
 
-  const rows = stops.slice(0, 12).map((stop) =>
-    React.createElement('row', {
-      key: stop.id,
-      title: `${stop.order + 1}. ${stop.name || 'Stop'}`,
-      texts: [stop.address, `Status: ${stop.delivery_status || 'pending'}`],
-      onPress: () => navigation.push('stopDetails', { stop }),
-    })
-  );
-
-  return React.createElement(
-    'list-template',
-    { title: 'PathPilot', isLoading: loading },
-    React.createElement('item-list', { header: 'Upcoming Stops' }, ...rows)
+  return (
+    <View>
+      <Text>Android Auto runtime disabled for current deployment build.</Text>
+      <Text>{loading ? 'Loading stops...' : `Stops loaded: ${stops.length}`}</Text>
+    </View>
   );
 };

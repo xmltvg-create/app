@@ -1,13 +1,14 @@
 import React from 'react';
+import { View, Text } from 'react-native';
 import { CarMainScreen } from './CarMainScreen';
 import { CarStopDetailScreen } from './CarStopDetailScreen';
 
 export const AndroidAutoRoot = () => {
-  const { Screen, ScreenManager } = require('react-native-android-auto/src/AndroidAutoReact');
-  return React.createElement(
-    ScreenManager,
-    null,
-    React.createElement(Screen, { name: 'root', render: CarMainScreen }),
-    React.createElement(Screen, { name: 'stopDetails', render: CarStopDetailScreen })
+  return (
+    <View>
+      <Text>Android Auto runtime is disabled in this build.</Text>
+      <CarMainScreen />
+      <CarStopDetailScreen route={{ params: {} }} />
+    </View>
   );
 };
