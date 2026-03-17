@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
 import { StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
+import { registerAndroidAuto } from '../src/car/androidAuto/registerAndroidAuto';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -12,7 +13,7 @@ export default function RootLayout() {
     const handleUpdateError = async () => {
       try {
         // Don't check for updates, just handle any existing errors
-        if (__DEV__) {
+        if (process.env.NODE_ENV !== 'production') {
           console.log('Development mode - updates disabled');
         }
       } catch (error) {
@@ -22,6 +23,10 @@ export default function RootLayout() {
     };
     
     handleUpdateError();
+    registerAndroidAuto().catch((error) => {
+      console.warn('[AndroidAuto] Registration call failed:', error);
+    });
+
   }, []);
 
   return (
@@ -40,6 +45,7 @@ export default function RootLayout() {
           <Stack.Screen name="edit-stop" options={{ presentation: 'modal' }} />
           <Stack.Screen name="import" options={{ presentation: 'modal' }} />
           <Stack.Screen name="stop-detail" options={{ presentation: 'card' }} />
+          <Stack.Screen name="android-auto" options={{ presentation: 'card' }} />
         </Stack>
       </AuthProvider>
     </GestureHandlerRootView>

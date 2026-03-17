@@ -37,6 +37,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-dev-client",
       [
         "expo-splash-screen",
         {
@@ -46,7 +47,8 @@
           "backgroundColor": "#000"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "./plugins/withAndroidAuto"
     ],
     "experiments": {
       "typedRoutes": true

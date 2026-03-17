@@ -30,6 +30,19 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 
 ## What's Been Implemented
 
+### Completed (Mar 17, 2026)
+- **Android Auto foundation added (Dev Build mode)**
+  - Added Expo config plugin `plugins/withAndroidAuto.js` to inject Android Auto manifest entries and create `automotive_app_desc.xml` during prebuild.
+  - Added Android Auto setup screen (`/android-auto`) and Profile entrypoint to view in-car capability + build steps.
+  - Added Android Auto scaffolding files under `src/car/androidAuto/` with Android-only registration split (`registerAndroidAuto.android.ts`) to avoid web regressions.
+- **In-car action backend APIs added**
+  - Added stop action endpoint: `POST /api/car/stop-action` (`delivered | skip | failed`).
+  - Added optimized feed endpoint: `GET /api/car/next-stops`.
+  - Extended stop schema with `delivery_status` and `failure_reason` for in-car workflows.
+- **Stability verified**
+  - Verified web app remains operational after Android Auto integration changes.
+  - Verified new car APIs with live curl tests.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
@@ -94,6 +107,8 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - `GET /api/mapbox-token` — Mapbox access token
 - `GET /api/navigation` — Get navigation data
 - `POST /api/optimize` — Optimize route
+- `GET /api/car/next-stops` — Android Auto stop feed
+- `POST /api/car/stop-action` — Android Auto stop action (delivered/skip/failed)
 
 ## Key Technical Notes
 - Map rendered in WebView; GPS updates via `injectJavaScript`

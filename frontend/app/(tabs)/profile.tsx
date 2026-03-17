@@ -106,6 +106,21 @@ export default function ProfileScreen() {
           </View>
           <Ionicons name="chevron-forward" size={20} color="#64748b" />
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.menuItem}
+          onPress={() => router.push('/android-auto')}
+          testID="profile-android-auto-menu-item"
+        >
+          <View style={[styles.menuIcon, { backgroundColor: '#eff6ff' }]}>
+            <Ionicons name="car-sport-outline" size={20} color="#2563eb" />
+          </View>
+          <View style={styles.menuContent}>
+            <Text style={styles.menuText}>Android Auto</Text>
+            <Text style={styles.menuSubtext}>Open setup and in-car feature status</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color="#64748b" />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.menuSection}>

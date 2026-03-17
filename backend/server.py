@@ -7,7 +7,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 import uuid
 from datetime import datetime, timezone, timedelta
 import httpx
@@ -141,6 +141,8 @@ class Stop(BaseModel):
     weight: Optional[float] = None  # Weight in kg
     quantity: Optional[int] = None  # Quantity of items
     geocode_metadata: Optional[Dict[str, Any]] = None
+    delivery_status: str = "pending"  # pending, delivered, skipped, failed
+    failure_reason: Optional[str] = None
     completed: bool = False  # Whether stop has been completed
     completed_at: Optional[datetime] = None
     order: int = 0
@@ -158,6 +160,8 @@ class StopCreate(BaseModel):
     weight: Optional[float] = None
     quantity: Optional[int] = None
     geocode_metadata: Optional[Dict[str, Any]] = None
+    delivery_status: Optional[str] = "pending"
+    failure_reason: Optional[str] = None
 
 class StopUpdate(BaseModel):
     address: Optional[str] = None
@@ -171,8 +175,16 @@ class StopUpdate(BaseModel):
     weight: Optional[float] = None
     quantity: Optional[int] = None
     geocode_metadata: Optional[Dict[str, Any]] = None
+    delivery_status: Optional[str] = None
+    failure_reason: Optional[str] = None
     completed: Optional[bool] = None
     order: Optional[int] = None
+
+
+class CarStopActionRequest(BaseModel):
+    stop_id: str
+    action: Literal["delivered", "skip", "failed"]
+    reason: Optional[str] = None
 
 class FieldMapping(BaseModel):
     address: str  # Required - column name for address
@@ -571,6 +583,8 @@ async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_cu
         weight=stop_data.weight,
         quantity=stop_data.quantity,
         geocode_metadata=_build_stop_geocode_metadata(stop_data.geocode_metadata),
+        delivery_status=stop_data.delivery_status or "pending",
+        failure_reason=stop_data.failure_reason,
         order=max_order + 1
     )
     
@@ -588,6 +602,10 @@ async def update_stop(stop_id: str, stop_data: StopUpdate, current_user: User = 
         update_dict["time_window"] = update_dict["time_window"].dict() if hasattr(update_dict["time_window"], 'dict') else update_dict["time_window"]
     if "geocode_metadata" in update_dict:
         update_dict["geocode_metadata"] = _build_stop_geocode_metadata(update_dict.get("geocode_metadata"))
+    if update_dict.get("completed") is True and "delivery_status" not in update_dict:
+        update_dict["delivery_status"] = "delivered"
+    if update_dict.get("completed") is False and update_dict.get("delivery_status") == "delivered":
+        update_dict["delivery_status"] = "pending"
     
     if update_dict:
         await db.stops.update_one({"id": stop_id}, {"$set": update_dict})
@@ -624,7 +642,7 @@ async def complete_stop(stop_id: str, current_user: User = Depends(get_current_u
     
     await db.stops.update_one(
         {"id": stop_id},
-        {"$set": {"completed": True, "completed_at": datetime.now(timezone.utc)}}
+        {"$set": {"completed": True, "completed_at": datetime.now(timezone.utc), "delivery_status": "delivered", "failure_reason": None}}
     )
     
     updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
@@ -639,11 +657,59 @@ async def uncomplete_stop(stop_id: str, current_user: User = Depends(get_current
     
     await db.stops.update_one(
         {"id": stop_id},
-        {"$set": {"completed": False, "completed_at": None}}
+        {"$set": {"completed": False, "completed_at": None, "delivery_status": "pending"}}
     )
     
     updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
     return Stop(**updated)
+
+
+@api_router.post("/car/stop-action", response_model=Stop)
+async def car_stop_action(action_data: CarStopActionRequest, current_user: User = Depends(get_current_user)):
+    """Android Auto in-car stop actions: delivered, skip, failed."""
+    existing = await db.stops.find_one({"id": action_data.stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stop not found")
+
+    now_utc = datetime.now(timezone.utc)
+    update_payload: Dict[str, Any] = {}
+
+    if action_data.action == "delivered":
+        update_payload = {
+            "completed": True,
+            "completed_at": now_utc,
+            "delivery_status": "delivered",
+            "failure_reason": None,
+        }
+    elif action_data.action == "skip":
+        update_payload = {
+            "completed": False,
+            "completed_at": None,
+            "delivery_status": "skipped",
+            "failure_reason": action_data.reason,
+        }
+    elif action_data.action == "failed":
+        update_payload = {
+            "completed": False,
+            "completed_at": None,
+            "delivery_status": "failed",
+            "failure_reason": action_data.reason,
+        }
+
+    await db.stops.update_one({"id": action_data.stop_id, "user_id": current_user.user_id}, {"$set": update_payload})
+    updated = await db.stops.find_one({"id": action_data.stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    return Stop(**updated)
+
+
+@api_router.get("/car/next-stops", response_model=List[Stop])
+async def car_next_stops(current_user: User = Depends(get_current_user), limit: int = Query(default=20, ge=1, le=100)):
+    """Optimized stop feed for Android Auto surfaces."""
+    cursor = db.stops.find(
+        {"user_id": current_user.user_id, "completed": {"$ne": True}},
+        {"_id": 0}
+    ).sort("order", 1).limit(limit)
+    stops = await cursor.to_list(limit)
+    return [Stop(**s) for s in stops]
 
 @api_router.post("/stops/reorder")
 async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(get_current_user)):
@@ -2351,7 +2417,7 @@ async def optimize_route(
                 current_latitude=request.current_latitude,
                 current_longitude=request.current_longitude
             )
-            reasoning = f"Optimized using Generoute API (road-based optimization)"
+            reasoning = "Optimized using Generoute API (road-based optimization)"
         except Exception as e:
             print(f"Generoute optimization failed: {e}, falling back to 2-opt")
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
@@ -2369,7 +2435,7 @@ async def optimize_route(
                 current_latitude=request.current_latitude,
                 current_longitude=request.current_longitude
             )
-            reasoning = f"Optimized using Mapbox Optimization API (road-based)"
+            reasoning = "Optimized using Mapbox Optimization API (road-based)"
         except Exception as e:
             print(f"Mapbox optimization failed: {e}, falling back to 2-opt")
             # Fallback to 2-opt if Mapbox fails
@@ -2379,11 +2445,11 @@ async def optimize_route(
             optimized_stops = [stops[i] for i in improved_indices]
             if current_loc_stop:
                 optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
-            reasoning = f"Mapbox failed, used 2-Opt fallback"
+            reasoning = "Mapbox failed, used 2-Opt fallback"
             
     elif algorithm_used == "nearest_neighbor":
         optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        reasoning = f"Optimized using Nearest Neighbor algorithm (greedy, fast)"
+        reasoning = "Optimized using Nearest Neighbor algorithm (greedy, fast)"
         
     elif algorithm_used == "two_opt":
         # Start with nearest neighbor, then improve with 2-opt
@@ -2391,26 +2457,26 @@ async def optimize_route(
         route_indices = [stops.index(s) for s in nn_result]
         improved_indices = two_opt_improve(route_indices, distance_matrix)
         optimized_stops = [stops[i] for i in improved_indices]
-        reasoning = f"Optimized using 2-Opt improvement heuristic"
+        reasoning = "Optimized using 2-Opt improvement heuristic"
         
     elif algorithm_used == "simulated_annealing":
         optimized_stops = simulated_annealing_optimize(stops, distance_matrix, start_index, iterations=5000 + len(stops) * 100)
-        reasoning = f"Optimized using Simulated Annealing (meta-heuristic)"
+        reasoning = "Optimized using Simulated Annealing (meta-heuristic)"
         
     elif algorithm_used == "genetic":
         optimized_stops = genetic_algorithm_optimize(stops, distance_matrix, start_index, 
                                                       generations=100 + len(stops) * 2,
                                                       population_size=max(30, len(stops)))
-        reasoning = f"Optimized using Genetic Algorithm (evolutionary)"
+        reasoning = "Optimized using Genetic Algorithm (evolutionary)"
         
     elif algorithm_used == "clarke_wright":
         optimized_stops = clarke_wright_savings(stops, distance_matrix, start_index)
-        reasoning = f"Optimized using Clarke-Wright Savings (VRP algorithm)"
+        reasoning = "Optimized using Clarke-Wright Savings (VRP algorithm)"
         
     else:
         # Default to nearest neighbor
         optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        reasoning = f"Optimized using Nearest Neighbor algorithm"
+        reasoning = "Optimized using Nearest Neighbor algorithm"
     
     # Remove current location stop from results (it's just for optimization)
     if current_loc_stop:

@@ -24,6 +24,8 @@ export interface Stop {
   weight?: number;
   quantity?: number;
   geocode_metadata?: Record<string, any>;
+  delivery_status?: 'pending' | 'delivered' | 'skipped' | 'failed';
+  failure_reason?: string;
   completed?: boolean;
   completed_at?: string;
   order: number;
@@ -42,6 +44,8 @@ export interface StopCreate {
   weight?: number;
   quantity?: number;
   geocode_metadata?: Record<string, any>;
+  delivery_status?: 'pending' | 'delivered' | 'skipped' | 'failed';
+  failure_reason?: string;
 }
 
 export interface StopUpdate {
@@ -56,6 +60,8 @@ export interface StopUpdate {
   weight?: number;
   quantity?: number;
   geocode_metadata?: Record<string, any>;
+  delivery_status?: 'pending' | 'delivered' | 'skipped' | 'failed';
+  failure_reason?: string;
   order?: number;
 }
 
