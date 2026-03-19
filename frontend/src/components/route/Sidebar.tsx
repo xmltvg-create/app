@@ -330,6 +330,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <Text style={[styles.stopName, item.completed && styles.stopNameCompleted]} numberOfLines={2}>
                             {item.address}
                           </Text>
+                          {item.geocode_metadata?.geocode_needs_fix ? (
+                            <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${item.id}`}>
+                              <Ionicons name="warning-outline" size={12} color="#f59e0b" />
+                              <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
+                            </View>
+                          ) : null}
                         </View>
                       </Pressable>
                     )}
@@ -378,6 +384,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         >
                           {stop.address}
                         </Text>
+                        {stop.geocode_metadata?.geocode_needs_fix ? (
+                          <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${stop.id}`}>
+                            <Ionicons name="warning-outline" size={12} color="#f59e0b" />
+                            <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
+                          </View>
+                        ) : null}
                         {stop.weight && (
                           <Text style={styles.stopWeight}>
                             {stop.weight} kg
@@ -732,6 +744,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
     fontWeight: '500',
+  },
+  stopNeedsFixBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginTop: 6,
+  },
+  stopNeedsFixBadgeText: {
+    marginLeft: 4,
+    color: '#b45309',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
   dragListContainer: {
     flex: 1,

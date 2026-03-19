@@ -181,6 +181,17 @@ class StopUpdate(BaseModel):
     order: Optional[int] = None
 
 
+class RegeocodeStopRequest(BaseModel):
+    address: Optional[str] = None
+
+
+class RegeocodeStopResponse(BaseModel):
+    success: bool
+    geocoded: bool
+    message: str
+    stop: Stop
+
+
 class CarStopActionRequest(BaseModel):
     stop_id: str
     action: Literal["delivered", "skip", "failed"]
@@ -662,6 +673,83 @@ async def uncomplete_stop(stop_id: str, current_user: User = Depends(get_current
     
     updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
     return Stop(**updated)
+
+
+@api_router.post("/stops/{stop_id}/regeocode", response_model=RegeocodeStopResponse)
+async def regeocode_stop(
+    stop_id: str,
+    payload: Optional[RegeocodeStopRequest] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """Re-geocode a stop's address. Keeps existing coordinates if geocoding fails."""
+    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Stop not found")
+
+    payload_address = payload.address if payload else None
+    address_input = payload_address if payload_address is not None else existing.get("address", "")
+    clean_address = re.sub(r"\s+", " ", str(address_input).replace("\n", " ").replace("\r", " ")).strip()
+    if not clean_address:
+        raise HTTPException(status_code=400, detail="Address is required for re-geocoding")
+
+    geo_result = await geocode_address_async(clean_address, user_id=current_user.user_id)
+
+    if not geo_result:
+        metadata = dict(existing.get("geocode_metadata") or {})
+        metadata["geocode_needs_fix"] = True
+        metadata["geocode_status"] = "failed"
+        metadata["geocode_issue"] = "Geocoding failed for current address; previous coordinates retained."
+        metadata["import_original_address"] = clean_address
+
+        await db.stops.update_one(
+            {"id": stop_id, "user_id": current_user.user_id},
+            {
+                "$set": {
+                    "address": clean_address,
+                    "geocode_metadata": metadata,
+                }
+            },
+        )
+
+        updated_failed = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+        return RegeocodeStopResponse(
+            success=True,
+            geocoded=False,
+            message="Could not geocode this address. Previous coordinates were kept.",
+            stop=Stop(**updated_failed),
+        )
+
+    suburb = extract_suburb_from_address(geo_result.get("place_name", clean_address))
+    if not suburb:
+        suburb = await reverse_geocode_suburb(geo_result["latitude"], geo_result["longitude"])
+
+    metadata = _build_stop_geocode_metadata(geo_result) or {}
+    metadata["import_original_address"] = clean_address
+    metadata["geocoded_formatted_address"] = geo_result.get("place_name", "")
+    metadata["geocode_needs_fix"] = False
+    metadata["geocode_status"] = "ok"
+    metadata.pop("geocode_issue", None)
+
+    await db.stops.update_one(
+        {"id": stop_id, "user_id": current_user.user_id},
+        {
+            "$set": {
+                "address": clean_address,
+                "latitude": geo_result["latitude"],
+                "longitude": geo_result["longitude"],
+                "suburb": suburb,
+                "geocode_metadata": metadata,
+            }
+        },
+    )
+
+    updated = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
+    return RegeocodeStopResponse(
+        success=True,
+        geocoded=True,
+        message="Address geocoded and stop location updated.",
+        stop=Stop(**updated),
+    )
 
 
 @api_router.post("/car/stop-action", response_model=Stop)

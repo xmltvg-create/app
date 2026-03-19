@@ -16,6 +16,7 @@ import {
   Linking,
   Modal,
   FlatList,
+  TextInput,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -54,7 +55,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -63,10 +64,21 @@ export default function RouteScreen() {
   const [stopsCollapsed, setStopsCollapsed] = useState(false);
   const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
   const [selectedStopModal, setSelectedStopModal] = useState<any>(null);
+  const [editingStopAddress, setEditingStopAddress] = useState('');
+  const [savingStopAddress, setSavingStopAddress] = useState(false);
+  const [regeocodingStop, setRegeocodingStop] = useState(false);
   const selectedStopMetadataEntries = useMemo(
     () => getGeocodeMetadataEntries(selectedStopModal?.geocode_metadata),
     [selectedStopModal?.geocode_metadata]
   );
+
+  useEffect(() => {
+    if (selectedStopModal?.address) {
+      setEditingStopAddress(selectedStopModal.address);
+    } else {
+      setEditingStopAddress('');
+    }
+  }, [selectedStopModal?.id, selectedStopModal?.address]);
   
   // Toggle suburb collapse/expand
   const toggleSuburbCollapse = (suburb: string) => {
@@ -1485,6 +1497,95 @@ export default function RouteScreen() {
     }
   };
 
+  const handleSaveStopAddressOnly = async () => {
+    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    const nextAddress = editingStopAddress.trim();
+
+    if (!selectedStopId) {
+      Alert.alert('No stop selected', 'Please reopen stop details and try again.');
+      return;
+    }
+    if (!nextAddress) {
+      Alert.alert('Address required', 'Please enter an address before saving.');
+      return;
+    }
+
+    const metadata = {
+      ...(selectedStopModal?.geocode_metadata || {}),
+      geocode_needs_fix: true,
+      geocode_status: 'pending_regeocode',
+      geocode_issue: 'Address updated manually. Re-geocode required.',
+      import_original_address: nextAddress,
+    };
+
+    setSavingStopAddress(true);
+    try {
+      await updateStop(selectedStopId, {
+        address: nextAddress,
+        geocode_metadata: metadata,
+      });
+
+      setSelectedStopModal((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          address: nextAddress,
+          geocode_metadata: metadata,
+        };
+      });
+
+      await fetchStops();
+      Alert.alert('Address saved', 'Address updated. Tap Re-geocode to refresh location coordinates.');
+    } catch (error) {
+      console.error('Save stop address error:', error);
+      Alert.alert('Update failed', 'Could not save the updated address.');
+    } finally {
+      setSavingStopAddress(false);
+    }
+  };
+
+  const handleRegeocodeSelectedStop = async () => {
+    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    if (!selectedStopId) {
+      Alert.alert('No stop selected', 'Please reopen stop details and try again.');
+      return;
+    }
+
+    setRegeocodingStop(true);
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${BACKEND_URL}/api/stops/${selectedStopId}/regeocode`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ address: editingStopAddress.trim() || selectedStopModal?.address || '' }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.detail || 'Failed to re-geocode address');
+      }
+
+      if (data?.stop) {
+        setSelectedStopModal(data.stop);
+      }
+      await fetchStops();
+
+      if (data?.geocoded) {
+        Alert.alert('Geocoded', data?.message || 'Stop location updated successfully.');
+      } else {
+        Alert.alert('Geocode warning', data?.message || 'Could not geocode address. Previous coordinates were kept.');
+      }
+    } catch (error: any) {
+      console.error('Re-geocode stop error:', error);
+      Alert.alert('Re-geocode failed', error?.message || 'Could not re-geocode this stop.');
+    } finally {
+      setRegeocodingStop(false);
+    }
+  };
+
   // Handle drag and drop reorder
   const handleDragEnd = async ({ data }: { data: Stop[] }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -1922,7 +2023,57 @@ export default function RouteScreen() {
                 </View>
 
                 <View style={styles.stopModalBody}>
-                  <Text style={styles.stopModalAddress}>{selectedStopModal.address}</Text>
+                  <Text style={styles.stopModalFieldLabel}>Address</Text>
+                  <TextInput
+                    style={styles.stopModalAddressInput}
+                    value={editingStopAddress}
+                    onChangeText={setEditingStopAddress}
+                    placeholder="Enter stop address"
+                    multiline
+                    testID="stop-address-edit-input"
+                  />
+
+                  {selectedStopModal?.geocode_metadata?.geocode_needs_fix ? (
+                    <View style={styles.stopModalNeedsFixBadge} testID="stop-needs-geocode-fix-badge">
+                      <Ionicons name="warning-outline" size={14} color="#f59e0b" />
+                      <Text style={styles.stopModalNeedsFixText}>Needs geocode fix</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.stopModalAddressActions}>
+                    <TouchableOpacity
+                      style={[styles.stopModalAddressBtn, styles.stopModalAddressSaveBtn, savingStopAddress && styles.stopModalAddressBtnDisabled]}
+                      onPress={handleSaveStopAddressOnly}
+                      disabled={savingStopAddress}
+                      testID="stop-address-save-button"
+                    >
+                      {savingStopAddress ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <>
+                          <Ionicons name="save-outline" size={18} color="#fff" />
+                          <Text style={styles.stopModalAddressBtnText}>Save Address</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.stopModalAddressBtn, styles.stopModalAddressGeocodeBtn, regeocodingStop && styles.stopModalAddressBtnDisabled]}
+                      onPress={handleRegeocodeSelectedStop}
+                      disabled={regeocodingStop}
+                      testID="stop-address-regeocode-button"
+                    >
+                      {regeocodingStop ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <>
+                          <Ionicons name="locate-outline" size={18} color="#fff" />
+                          <Text style={styles.stopModalAddressBtnText}>Re-geocode</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
                   {selectedStopModal.suburb && (
                     <View style={styles.stopModalSuburbContainer}>
                       <Ionicons name="business" size={14} color="#8b5cf6" />
@@ -2939,12 +3090,80 @@ const styles = StyleSheet.create({
   stopModalBody: {
     marginBottom: 24,
   },
+  stopModalFieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 8,
+  },
+  stopModalAddressInput: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: '#0f172a',
+    lineHeight: 22,
+    backgroundColor: '#f8fafc',
+    minHeight: 58,
+    marginBottom: 10,
+  },
   stopModalAddress: {
     fontSize: 18,
     fontWeight: '600',
     color: '#1e293b',
     marginBottom: 12,
     lineHeight: 24,
+  },
+  stopModalNeedsFixBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginBottom: 10,
+  },
+  stopModalNeedsFixText: {
+    color: '#b45309',
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 6,
+  },
+  stopModalAddressActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  stopModalAddressBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  stopModalAddressSaveBtn: {
+    backgroundColor: '#334155',
+  },
+  stopModalAddressGeocodeBtn: {
+    backgroundColor: '#2563eb',
+  },
+  stopModalAddressBtnDisabled: {
+    opacity: 0.65,
+  },
+  stopModalAddressBtnText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 6,
   },
   stopModalSuburbContainer: {
     flexDirection: 'row',
