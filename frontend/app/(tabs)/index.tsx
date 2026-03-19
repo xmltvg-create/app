@@ -1306,6 +1306,32 @@ export default function RouteScreen() {
     }
   };
 
+  const handleShowRouteOverview = useCallback(() => {
+    if (viewMode !== 'navigating') return;
+    if (!mapRef.current || !isMapReady) {
+      Alert.alert('Map not ready', 'Please wait for the map to finish loading.');
+      return;
+    }
+
+    const hasOverviewRoute =
+      (navigationData?.geometry?.coordinates?.length || 0) > 0 ||
+      (routeGeometry?.coordinates?.length || 0) > 0 ||
+      (liveRoute?.geometry?.coordinates?.length || 0) > 0;
+
+    if (!hasOverviewRoute) {
+      Alert.alert('No route available', 'Start navigation to view a route overview.');
+      return;
+    }
+
+    mapRef.current.injectJS(`
+      if (window.showRouteOverview) {
+        window.showRouteOverview();
+      }
+    `);
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, [viewMode, isMapReady, navigationData, routeGeometry, liveRoute]);
+
   const moveToNextStop = async () => {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
       const nextIndex = currentLegIndex + 1;
@@ -1642,6 +1668,7 @@ export default function RouteScreen() {
           onSkipStop={handleSkipStop}
           onUndoStop={handleUndo}
           onReroute={handleReroute}
+          onShowRouteOverview={handleShowRouteOverview}
           onOpenSidebar={() => {
             setSidebarExpanded(true);
             Animated.spring(sidebarAnim, { toValue: 1, useNativeDriver: false }).start();

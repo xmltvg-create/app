@@ -67,6 +67,8 @@ export function useNavigationMapHtml({
     
     const currentLocJson = JSON.stringify(initLoc);
     const fullRouteJson = 'null';
+    const overviewRouteGeometry = navigationData?.geometry || routeGeometry || null;
+    const overviewRouteJson = overviewRouteGeometry ? JSON.stringify(overviewRouteGeometry) : 'null';
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
     const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = initLoc.heading || 0;
@@ -95,6 +97,7 @@ export function useNavigationMapHtml({
     var currentLoc = ${currentLocJson};
     var stopsGeoJSON = ${stopsGeoJSON};
     var fullRoute = ${fullRouteJson};
+    var overviewRoute = ${overviewRouteJson};
     var liveRoute = ${liveRouteJson};
     var traveledPath = ${traveledPathJson};
     
@@ -140,6 +143,21 @@ export function useNavigationMapHtml({
     var isProgrammaticMove = false;
     var isUserInteracting = false;
     var userInteractionTimeout = null;
+    var followModePauseUntil = 0;
+    var OVERVIEW_FOLLOW_PAUSE_MS = 8000;
+
+    function setFollowModePausedFor(ms) {
+      followModePauseUntil = Date.now() + Math.max(ms || 0, 0);
+      isUserInteracting = true;
+      clearTimeout(userInteractionTimeout);
+      userInteractionTimeout = setTimeout(function() {
+        isUserInteracting = false;
+      }, Math.max(ms || 0, 0));
+    }
+
+    function isFollowModePaused() {
+      return Date.now() < followModePauseUntil;
+    }
     
     function shortestAngleDelta(from, to) {
       var d = ((to - from) % 360 + 540) % 360 - 180;
@@ -174,8 +192,8 @@ export function useNavigationMapHtml({
         });
       }
       
-      // Chase camera (only when user isn't interacting)
-      if (!isUserInteracting) {
+      // Chase camera (only when user isn't interacting and follow mode isn't paused)
+      if (!isUserInteracting && !isFollowModePaused()) {
         camLng += (targetLng - camLng) * SPEED_POS * dt;
         camLat += (targetLat - camLat) * SPEED_POS * dt;
         var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
@@ -200,6 +218,7 @@ export function useNavigationMapHtml({
     
     // Recenter camera — snap velocity state only, let the loop handle smooth movement
     function forcePanTo(lng, lat, bearing) {
+      followModePauseUntil = 0;
       isUserInteracting = false;
       clearTimeout(userInteractionTimeout);
       camLng = lng; camLat = lat; camBearing = bearing;
@@ -487,6 +506,7 @@ export function useNavigationMapHtml({
       // --- Route snapping helper ---
       // Projects a point onto the nearest segment of the live-route polyline
       var _routeCoords = null; // cached from updateLiveRoute
+      var _overviewRouteCoords = overviewRoute && overviewRoute.coordinates ? overviewRoute.coordinates : null;
       function snapToLiveRoute(lng, lat) {
         if (!_routeCoords || _routeCoords.length < 2) return { lng: lng, lat: lat };
         var minD = Infinity, sLng = lng, sLat = lat;
@@ -506,6 +526,48 @@ export function useNavigationMapHtml({
         return { lng: sLng, lat: sLat };
       }
 
+      function getOverviewCoordinates() {
+        if (_overviewRouteCoords && _overviewRouteCoords.length > 0) {
+          return _overviewRouteCoords;
+        }
+        if (overviewRoute && overviewRoute.coordinates && overviewRoute.coordinates.length > 0) {
+          return overviewRoute.coordinates;
+        }
+        if (_routeCoords && _routeCoords.length > 0) {
+          return _routeCoords;
+        }
+        return [];
+      }
+
+      window.showRouteOverview = function() {
+        if (!map) return;
+        var coords = getOverviewCoordinates();
+        if (!coords || coords.length === 0) return;
+
+        setFollowModePausedFor(OVERVIEW_FOLLOW_PAUSE_MS);
+
+        if (coords.length === 1) {
+          map.easeTo({
+            center: coords[0],
+            zoom: Math.max(map.getZoom(), 16),
+            duration: 700,
+            essential: true
+          });
+          return;
+        }
+
+        var bounds = new mapboxgl.LngLatBounds(coords[0], coords[0]);
+        for (var i = 1; i < coords.length; i++) {
+          bounds.extend(coords[i]);
+        }
+
+        map.fitBounds(bounds, {
+          padding: 50,
+          duration: 900,
+          essential: true
+        });
+      };
+
       // --- Global update functions (JS injection from React Native) ---
       window.updateDriverLocation = function(lat, lng, heading) {
         // Snap to route for smooth on-road positioning
@@ -521,6 +583,9 @@ export function useNavigationMapHtml({
       window.updateLiveRoute = function(geometry) {
         if (!geometry || !geometry.coordinates || !map) return;
         _routeCoords = geometry.coordinates; // cache for snapping
+        if (!_overviewRouteCoords || _overviewRouteCoords.length === 0) {
+          _overviewRouteCoords = geometry.coordinates;
+        }
         var source = map.getSource('live-route');
         if (!source) return;
         source.setData({ type: 'Feature', geometry: geometry });
@@ -552,6 +617,7 @@ export function useNavigationMapHtml({
         
         // 2. Update full route if new geometry provided
         if (routeGeometry && routeGeometry.coordinates) {
+          _overviewRouteCoords = routeGeometry.coordinates;
           var fullRouteSource = map.getSource('full-route');
           if (fullRouteSource) {
             fullRouteSource.setData({ type: 'Feature', geometry: routeGeometry });

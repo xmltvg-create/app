@@ -35,6 +35,7 @@ interface NavigationPanelProps {
   onSkipStop: () => void;
   onUndoStop: () => void;
   onReroute: () => void;
+  onShowRouteOverview: () => void;
   onOpenSidebar: () => void;
   onShareETA: () => void;
   onCallCustomer: () => void;
@@ -65,6 +66,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onSkipStop,
   onUndoStop,
   onReroute,
+  onShowRouteOverview,
   onOpenSidebar,
   onShareETA,
   onCallCustomer,
@@ -215,6 +217,13 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
 
           {/* Quick Actions */}
           <View style={styles.immersiveQuickRow}>
+            <TouchableOpacity
+              style={styles.immersiveQuickBtn}
+              onPress={onShowRouteOverview}
+              testID="navigation-overview-button"
+            >
+              <Ionicons name="scan-outline" size={20} color="#38bdf8" />
+            </TouchableOpacity>
             <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onCallCustomer}>
               <Ionicons name="call" size={20} color="#10b981" />
             </TouchableOpacity>
