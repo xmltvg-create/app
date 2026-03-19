@@ -17,6 +17,14 @@ import io
 import asyncio
 from openlocationcode import openlocationcode as olc
 
+ORTOOLS_AVAILABLE = True
+ORTOOLS_IMPORT_ERROR: Optional[str] = None
+try:
+    from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+except Exception as _ortools_exc:
+    ORTOOLS_AVAILABLE = False
+    ORTOOLS_IMPORT_ERROR = str(_ortools_exc)
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
@@ -26,6 +34,9 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+if not ORTOOLS_AVAILABLE:
+    logger.warning("OR-Tools is not available at startup: %s", ORTOOLS_IMPORT_ERROR)
 
 # MongoDB connection with connection pooling settings for production
 mongo_url = os.environ['MONGO_URL']
@@ -1561,6 +1572,109 @@ def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
     
     return matrix
 
+
+def build_time_matrix_from_distance(distance_matrix: List[List[float]], avg_speed_kmh: float = 38.0) -> List[List[int]]:
+    """Approximate travel-time matrix (seconds) from distance matrix (km)."""
+    if avg_speed_kmh <= 0:
+        avg_speed_kmh = 38.0
+
+    n = len(distance_matrix)
+    time_matrix = [[0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            # seconds = (km / kmh) * 3600
+            time_matrix[i][j] = max(1, int((distance_matrix[i][j] / avg_speed_kmh) * 3600))
+    return time_matrix
+
+
+def ortools_optimize(
+    stops: List[dict],
+    distance_matrix: List[List[float]],
+    start_index: int = 0,
+    time_limit_seconds: int = 10,
+) -> List[dict]:
+    """Optimize single-vehicle stop sequence with OR-Tools.
+
+    Objective priority:
+    1) Minimize travel time (approximated from distance)
+    2) Minimize distance as a secondary tie-breaker
+    """
+    if len(stops) <= 1:
+        return stops
+
+    if not ORTOOLS_AVAILABLE or pywrapcp is None or routing_enums_pb2 is None:
+        raise RuntimeError(f"OR-Tools not available: {ORTOOLS_IMPORT_ERROR or 'import failed'}")
+
+    n = len(stops)
+    safe_start_index = start_index if 0 <= start_index < n else 0
+    time_matrix = build_time_matrix_from_distance(distance_matrix)
+
+    manager = pywrapcp.RoutingIndexManager(n, 1, [safe_start_index], [safe_start_index])
+    routing = pywrapcp.RoutingModel(manager)
+
+    # Primary objective: time. Secondary tie-breaker: distance.
+    # Weight time heavily so solver prioritizes it, then distance differences resolve ties.
+    TIME_WEIGHT = 1000
+
+    def blended_cost_callback(from_index: int, to_index: int) -> int:
+        from_node = manager.IndexToNode(from_index)
+        to_node = manager.IndexToNode(to_index)
+        return int(time_matrix[from_node][to_node] * TIME_WEIGHT + distance_matrix[from_node][to_node])
+
+    blended_cost_idx = routing.RegisterTransitCallback(blended_cost_callback)
+    routing.SetArcCostEvaluatorOfAllVehicles(blended_cost_idx)
+
+    def time_callback(from_index: int, to_index: int) -> int:
+        from_node = manager.IndexToNode(from_index)
+        to_node = manager.IndexToNode(to_index)
+        return int(time_matrix[from_node][to_node])
+
+    time_idx = routing.RegisterTransitCallback(time_callback)
+    routing.AddDimension(time_idx, 0, 10**9, True, "Time")
+
+    def distance_callback(from_index: int, to_index: int) -> int:
+        from_node = manager.IndexToNode(from_index)
+        to_node = manager.IndexToNode(to_index)
+        return int(distance_matrix[from_node][to_node])
+
+    distance_idx = routing.RegisterTransitCallback(distance_callback)
+    routing.AddDimension(distance_idx, 0, 10**9, True, "Distance")
+
+    search_params = pywrapcp.DefaultRoutingSearchParameters()
+    search_params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
+    search_params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    search_params.time_limit.seconds = max(2, min(int(time_limit_seconds), 30))
+
+    solution = routing.SolveWithParameters(search_params)
+    if not solution:
+        raise ValueError("OR-Tools could not find a route solution")
+
+    ordered_indices: List[int] = []
+    index = routing.Start(0)
+    while not routing.IsEnd(index):
+        ordered_indices.append(manager.IndexToNode(index))
+        index = solution.Value(routing.NextVar(index))
+    ordered_indices.append(manager.IndexToNode(index))
+
+    # Remove repeated terminal return-to-start node for open sequencing output.
+    if len(ordered_indices) > 1 and ordered_indices[0] == ordered_indices[-1]:
+        ordered_indices = ordered_indices[:-1]
+
+    # Ensure stable uniqueness and full coverage.
+    seen = set()
+    deduped: List[int] = []
+    for idx in ordered_indices:
+        if idx not in seen:
+            deduped.append(idx)
+            seen.add(idx)
+    for idx in range(n):
+        if idx not in seen:
+            deduped.append(idx)
+
+    return [stops[i] for i in deduped]
+
 def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[float]], start_index: int = 0) -> List[dict]:
     """Basic nearest neighbor optimization - greedy approach"""
     if len(stops) <= 1:
@@ -2113,7 +2227,7 @@ class RefinementSection(BaseModel):
     stop_ids: List[str]  # IDs of stops in this section
 
 class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
+    algorithm: str = "auto"  # auto, ortools, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
@@ -2248,7 +2362,21 @@ def optimize_segment(stops: List[dict], algorithm: str, start_point: dict = None
     distance_matrix = calculate_distance_matrix(working_stops)
     
     # Apply optimization algorithm
-    if algorithm in ['two_opt', 'auto'] or len(working_stops) <= 10:
+    if algorithm == 'ortools':
+        try:
+            optimized = ortools_optimize(
+                working_stops,
+                distance_matrix,
+                start_index=start_idx,
+                time_limit_seconds=8,
+            )
+        except Exception as exc:
+            logger.warning("OR-Tools segment optimization failed, using 2-Opt fallback: %s", exc)
+            nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
+            route_indices = [working_stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized = [working_stops[i] for i in improved_indices]
+    elif algorithm in ['two_opt', 'auto'] or len(working_stops) <= 10:
         nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
         route_indices = [working_stops.index(s) for s in nn_result]
         improved_indices = two_opt_improve(route_indices, distance_matrix)
@@ -2274,6 +2402,7 @@ async def optimize_route(
     
     Algorithms:
     - auto: Smart selection based on stop count (uses LLM for small routes, heuristics for large)
+    - ortools: Google OR-Tools guided local search (single-vehicle, time-first)
     - nearest_neighbor: Greedy approach, fast O(n²)
     - two_opt: Improvement heuristic, good quality
     - simulated_annealing: Meta-heuristic, better for medium routes
@@ -2610,6 +2739,24 @@ async def optimize_route(
                 optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
             reasoning = "Mapbox failed, used 2-Opt fallback"
             
+    elif algorithm_used == "ortools":
+        try:
+            ortools_time_limit = max(4, min(20, 8 + len(stops) // 8))
+            optimized_stops = ortools_optimize(
+                stops,
+                distance_matrix,
+                start_index=start_index,
+                time_limit_seconds=ortools_time_limit,
+            )
+            reasoning = "Optimized using OR-Tools (travel-time first, distance tie-break)"
+        except Exception as e:
+            logger.warning("OR-Tools optimization failed, using 2-Opt fallback: %s", e)
+            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            route_indices = [stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized_stops = [stops[i] for i in improved_indices]
+            reasoning = f"OR-Tools failed ({str(e)[:80]}), used 2-Opt fallback"
+
     elif algorithm_used == "nearest_neighbor":
         optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
         reasoning = "Optimized using Nearest Neighbor algorithm (greedy, fast)"
@@ -2687,6 +2834,13 @@ async def list_optimization_algorithms(response: Response):
                 "name": "Auto Select",
                 "description": "Automatically selects the best algorithm based on route size",
                 "best_for": "All route sizes"
+            },
+            {
+                "id": "ortools",
+                "name": "OR-Tools",
+                "description": "Google OR-Tools single-vehicle optimization prioritizing travel time, then distance",
+                "best_for": "High-quality sequencing with fallback safety",
+                "complexity": "CP-SAT / local search"
             },
             {
                 "id": "nearest_neighbor",

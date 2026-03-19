@@ -101,7 +101,7 @@ export default function RouteScreen() {
   // Algorithm selection
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
+    'auto' | 'ortools' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
   
   // Navigation state
@@ -177,6 +177,7 @@ export default function RouteScreen() {
   // Algorithm info
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
+    { id: 'ortools', name: '🧠 OR-Tools', desc: 'Time-first optimization with smart fallback' },
     { id: 'generoute', name: '🚀 Generoute', desc: 'Cloud-based, real road optimization' },
     { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
     { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
