@@ -471,14 +471,28 @@ frontend:
         agent: "testing"
         comment: "✅ STOP ADDRESS CORRECTION UX FULLY FUNCTIONAL! Comprehensive Playwright testing verified all requirements: 1) ✅ Stop details modal opens when clicking stop items 2) ✅ Editable address input visible with testID='stop-address-edit-input' (visible, editable, shows current address) 3) ✅ Save Address button exists with testID='stop-address-save-button' (functional, saves modified address) 4) ✅ Re-geocode button exists with testID='stop-address-regeocode-button' (visible and accessible) 5) ✅ Needs-fix badge appears in modal with testID='stop-needs-geocode-fix-badge' when geocode_needs_fix=true (text: 'Needs geocode fix') 6) ✅ Modal remains open after Save Address (correct behavior, not breaking) 7) ✅ Sidebar stop list shows needs-fix badge with testID='stop-needs-geocode-fix-badge-{stop_id}' for flagged stops (text: 'NEEDS FIX') 8) ✅ Geocoding Metadata section displays detailed info. Tested with stop '99 Test Street, Sydney NSW 2000' - modified address to 'CORRECTED - 99 Test Street, Sydney NSW 2000', saved successfully, modal persisted correctly. All UI elements render properly, buttons are functional, and the geocode fix workflow operates as designed."
 
+  - task: "Stop Delete UX - Immediate deletion without confirmation dialog"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/index.tsx, /app/frontend/src/store/stopsStore.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ STOP DELETE UX FULLY VERIFIED! Comprehensive Playwright testing confirms all requirements met: 1) ✅ Delete button present with testID='stop-delete-button' in stop details modal (lines 2174-2188 in index.tsx) - button is visible and enabled 2) ✅ Deletion happens IMMEDIATELY without confirmation dialog - clicked Delete button, verified no 'Cancel', 'Are you sure', or confirmation dialogs appear 3) ✅ Stop list count decreases correctly - tested with 163 stops, after deletion count became 162 (decrease of 1), deleted stop (Cartwright 3 Pacific Boulevard) completely disappeared from UI 4) ✅ UI remains stable after deletion - successfully opened another stop modal after deletion, no crashes or freezes detected. Implementation details: handleDeleteSelectedStop() function (lines 1590-1636) directly calls deleteStop() and reorderStops() without any confirmation prompts, modal closes automatically after deletion, and navigation data updates if in navigation mode. All test screenshots captured showing successful deletion flow. Feature working as designed."
+
 test_plan:
   current_focus:
-    - "Route Refinement - Lasso drawing UI"
+    - "Stop Delete UX - Immediate deletion"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
 
 agent_communication:
+  - agent: "testing"
+    message: "✅ STOP DELETE UX VERIFICATION COMPLETE! All 4 requirements successfully verified through Playwright browser automation testing: 1) ✅ REQ 1 VERIFIED: Delete button present with correct testID='stop-delete-button' in stop details modal (lines 2174-2188, index.tsx), button is visible and enabled 2) ✅ REQ 2 VERIFIED: Deletion happens IMMEDIATELY without confirmation dialog - clicked Delete button on test stop 'Cartwright 3 Pacific Boulevard', confirmed zero 'Cancel'/'Are you sure' prompts appeared (checked within 500ms of click) 3) ✅ REQ 3 VERIFIED: Stop count decreased correctly (163→162, decrease of exactly 1), deleted stop completely disappeared from UI (0 occurrences found), backend API confirmed removal 4) ✅ REQ 4 VERIFIED: UI remains stable after deletion - successfully opened another stop modal (25 parkana crescent) after deletion, no crashes/freezes detected. Implementation correct: handleDeleteSelectedStop() function (lines 1590-1636) directly calls deleteStop() + reorderStops() without confirmation prompts, modal auto-closes, navigation data updates if in nav mode. Feature working perfectly as designed."
   - agent: "testing"
     message: "✅ STOP ADDRESS CORRECTION UX TESTING COMPLETE! All review requirements verified successfully: 1) Stop details modal opens correctly when clicking stop items 2) Editable address input present with testID='stop-address-edit-input' (visible, editable, displays current address) 3) Save Address button functional with testID='stop-address-save-button' (successfully saves modified address without breaking modal) 4) Re-geocode button present with testID='stop-address-regeocode-button' 5) Needs-fix badge appears in modal with testID='stop-needs-geocode-fix-badge' when stop has geocode issues (displays 'Needs geocode fix') 6) Sidebar stop list correctly shows needs-fix badges with testID pattern 'stop-needs-geocode-fix-badge-{stop_id}' (displays 'NEEDS FIX') 7) Modal remains open after saving address (correct behavior as specified) 8) Geocoding Metadata section displays detailed debugging info. Tested with real stop '99 Test Street, Sydney NSW 2000', modified address, saved, verified persistence. Complete geocode fix workflow operational."
   - agent: "main"
