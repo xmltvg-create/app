@@ -55,7 +55,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop, deleteStop, reorderStops } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -67,6 +67,7 @@ export default function RouteScreen() {
   const [editingStopAddress, setEditingStopAddress] = useState('');
   const [savingStopAddress, setSavingStopAddress] = useState(false);
   const [regeocodingStop, setRegeocodingStop] = useState(false);
+  const [deletingStop, setDeletingStop] = useState(false);
   const selectedStopMetadataEntries = useMemo(
     () => getGeocodeMetadataEntries(selectedStopModal?.geocode_metadata),
     [selectedStopModal?.geocode_metadata]
@@ -1586,6 +1587,54 @@ export default function RouteScreen() {
     }
   };
 
+  const handleDeleteSelectedStop = async () => {
+    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    if (!selectedStopId) {
+      Alert.alert('No stop selected', 'Please reopen stop details and try again.');
+      return;
+    }
+
+    setDeletingStop(true);
+    try {
+      const remainingStopsAfterDelete = stops
+        .filter((s) => s.id !== selectedStopId)
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+      await deleteStop(selectedStopId);
+
+      // Keep remaining order contiguous
+      if (remainingStopsAfterDelete.length > 0) {
+        await reorderStops(remainingStopsAfterDelete.map((s) => s.id));
+      }
+
+      // If navigating, rebuild route immediately from current location.
+      if (viewMode === 'navigating') {
+        if (remainingStopsAfterDelete.length === 0) {
+          setSelectedStopModal(null);
+          setNavigationData(null);
+          setLiveRoute(null);
+          stopNavigation();
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          return;
+        }
+
+        await fetchNavigationData(currentLocation || null);
+        setCurrentLegIndex(0);
+        progressObserverRef.current.resetToFirstLeg();
+        speakInstruction('Stop deleted. Updated route loaded.');
+      }
+
+      await fetchStops();
+      setSelectedStopModal(null);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      console.error('Delete stop error:', error);
+      Alert.alert('Delete failed', 'Could not delete this stop. Please try again.');
+    } finally {
+      setDeletingStop(false);
+    }
+  };
+
   // Handle drag and drop reorder
   const handleDragEnd = async ({ data }: { data: Stop[] }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -2122,6 +2171,22 @@ export default function RouteScreen() {
                 </View>
 
                 <View style={styles.stopModalActions}>
+                  <TouchableOpacity
+                    style={[styles.stopModalBtn, styles.stopModalBtnDelete, deletingStop && styles.stopModalAddressBtnDisabled]}
+                    onPress={handleDeleteSelectedStop}
+                    disabled={deletingStop}
+                    testID="stop-delete-button"
+                  >
+                    {deletingStop ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Ionicons name="trash-outline" size={20} color="#fff" />
+                        <Text style={styles.stopModalBtnText}>Delete</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+
                   {!selectedStopModal.completed && (
                     <TouchableOpacity
                       style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
@@ -3236,6 +3301,9 @@ const styles = StyleSheet.create({
   },
   stopModalBtnNavigate: {
     backgroundColor: '#3b82f6',
+  },
+  stopModalBtnDelete: {
+    backgroundColor: '#dc2626',
   },
   stopModalBtnText: {
     fontSize: 16,

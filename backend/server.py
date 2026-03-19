@@ -647,7 +647,29 @@ async def delete_stop(stop_id: str, current_user: User = Depends(get_current_use
     result = await db.stops.delete_one({"id": stop_id, "user_id": current_user.user_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Stop not found")
-    return {"message": "Stop deleted"}
+
+    # Reindex remaining stops to keep ordering contiguous after deletion
+    remaining_stops = await db.stops.find(
+        {"user_id": current_user.user_id},
+        {"id": 1, "order": 1, "_id": 0}
+    ).sort("order", 1).to_list(2000)
+
+    if remaining_stops:
+        from pymongo import UpdateOne
+        reorder_ops = [
+            UpdateOne(
+                {"id": stop["id"], "user_id": current_user.user_id},
+                {"$set": {"order": index}}
+            )
+            for index, stop in enumerate(remaining_stops)
+        ]
+        await db.stops.bulk_write(reorder_ops, ordered=False)
+
+    return {
+        "message": "Stop deleted",
+        "deleted_stop_id": stop_id,
+        "remaining_count": len(remaining_stops),
+    }
 
 @api_router.post("/stops/{stop_id}/complete")
 async def complete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
