@@ -97,6 +97,23 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - **Validation status**
   - Verified with live API tests and backend testing agent: imported address now persists exactly as provided.
 
+### Completed (Mar 19, 2026 - Stop address correction flow)
+- **Added single-stop address correction UX in Stop Details modal**
+  - Added editable address input in stop modal.
+  - Added two-step flow per user choice:
+    - `Save Address` (updates text only, does not auto-geocode)
+    - `Re-geocode` (separate action to refresh coordinates)
+- **Added problematic geocode badge**
+  - Stops now show `Needs geocode fix` badge when `geocode_metadata.geocode_needs_fix = true`.
+  - Badge appears in stop modal and sidebar stop list.
+- **Backend support for safe re-geocoding**
+  - Added endpoint: `POST /api/stops/{stop_id}/regeocode`.
+  - On success: updates lat/lng/suburb + clears needs-fix flag.
+  - On geocode failure: keeps previous coordinates and returns warning (no coordinate loss).
+- **Validation status**
+  - Testing agent report: `/app/test_reports/iteration_7.json` (backend 9/9 pass, frontend pass).
+  - Frontend automation agent also verified modal controls and badge behavior.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
