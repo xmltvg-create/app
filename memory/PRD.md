@@ -177,6 +177,16 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 - **Validation status**
   - Backend deployment-focused validation passed (deep testing): root probe returns 200, health/readiness schemas valid, repeated root requests stable.
 
+### Completed (Mar 19, 2026 - Deployment readiness re-check)
+- **Ran deployment agent + live health checks for production readiness**
+  - Updated supervisor Expo command to production-safe mode: `yarn expo start --tunnel --port 3000`.
+  - Re-ran deployment agent scan: status **PASS / READY FOR PRODUCTION** (no blockers remaining).
+- **Readiness endpoint validation after fix**
+  - `GET /` -> 200
+  - `GET /health` -> 200
+  - `GET /ready` -> 200
+  - `GET /live` -> 200
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
