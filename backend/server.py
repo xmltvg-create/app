@@ -3640,6 +3640,12 @@ async def shutdown_db_client():
     except Exception as e:
         logger.error(f"Error during shutdown: {str(e)}")
 
+# Root-level probe endpoint for platforms that check GET / directly.
+@app.get("/")
+async def root_probe():
+    """Lightweight root probe that never depends on MongoDB."""
+    return {"status": "ok", "service": "route-optimizer", "probe": "root"}
+
 # Root-level health check for Kubernetes probes (without /api prefix)
 @app.get("/health")
 async def root_health_check():
