@@ -114,6 +114,15 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Testing agent report: `/app/test_reports/iteration_7.json` (backend 9/9 pass, frontend pass).
   - Frontend automation agent also verified modal controls and badge behavior.
 
+### Completed (Mar 19, 2026 - Expo remote update crash fix)
+- **Fixed recurring Expo runtime crash:** `java.io.IOException: Failed to download remote update`
+  - Root cause: Expo service was forced into `--tunnel` mode and repeatedly failed ngrok connection, causing startup flapping and update-download failures on device.
+  - Updated supervisor Expo command from `--tunnel` to `--host lan` and reloaded supervisor.
+  - Added explicit `EXPO_PACKAGER_PROXY_URL` in `frontend/.env` so manifests resolve to the current preview host instead of `0.0.0.0`.
+- **Validation status**
+  - `expo` supervisor process now stays RUNNING (stable uptime instead of restart loop).
+  - External checks now return 200 for app root, `/index.exp`, and Metro bundle URL.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
