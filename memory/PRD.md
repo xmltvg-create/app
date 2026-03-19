@@ -152,6 +152,21 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Backend + frontend testing agent report: `/app/test_reports/iteration_8.json` (all checks passed).
   - Frontend automation agent confirmed button visibility, immediate delete behavior, list count decrement, and UI stability.
 
+### Completed (Mar 19, 2026 - OR-Tools integration)
+- **Added OR-Tools as a new optimization algorithm option** (user choices: add option, single vehicle, basic sequencing, time-first + distance tie-break, fallback enabled)
+  - Backend now supports `algorithm: "ortools"` in `/api/optimize`.
+  - Implemented OR-Tools optimizer with blended objective prioritizing travel-time estimate, then distance.
+  - Added fallback to existing 2-Opt path if OR-Tools fails.
+  - Added OR-Tools support inside segmented optimization helper (`optimize_segment`) and algorithm listing endpoint.
+- **Dependency integration**
+  - Added `ortools==9.10.4067` with protobuf-compatible versioning in backend dependencies.
+- **Frontend integration**
+  - Added `OR-Tools` to algorithm picker list and selected algorithm type union.
+  - Added `testID="algorithm-picker-dropdown"` to algorithm selector chevron for reliable automated testing.
+- **Validation status**
+  - Testing agent report: `/app/test_reports/iteration_9.json` confirms OR-Tools backend integration works and fallback path is present.
+  - Frontend automation agent verified dropdown testID, OR-Tools option visibility, and selection flow stability.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
