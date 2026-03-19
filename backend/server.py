@@ -1309,19 +1309,37 @@ async def process_import(
     failed_count = 0
     failed_addresses = []
     created_stops = []
+
+    def _clean_import_address(value: Any) -> str:
+        if value is None:
+            return ""
+        try:
+            if pd.isna(value):
+                return ""
+        except Exception:
+            pass
+        text = str(value).replace("\n", " ").replace("\r", " ").strip()
+        text = re.sub(r"\s+", " ", text)
+        return text
     
     # --- Concurrent geocoding with semaphore (5 parallel) ---
     sem = asyncio.Semaphore(5)
     
     async def geocode_row(idx, row):
-        address = str(row.get(field_mapping.address, '')).strip()
-        if not address or address.lower() == 'nan':
+        raw_address = _clean_import_address(row.get(field_mapping.address, ''))
+        if not raw_address:
             return None
         async with sem:
-            geo_result = await geocode_address_async(address, user_id=current_user.user_id)
+            geo_result = await geocode_address_async(raw_address, user_id=current_user.user_id)
         if not geo_result:
-            return {"failed": True, "address": address}
-        return {"failed": False, "geo_result": geo_result, "row": row, "idx": idx}
+            return {"failed": True, "address": raw_address}
+        return {
+            "failed": False,
+            "geo_result": geo_result,
+            "row": row,
+            "idx": idx,
+            "raw_address": raw_address,
+        }
     
     tasks = [geocode_row(idx, row) for idx, row in df.iterrows()]
     results = await asyncio.gather(*tasks)
@@ -1337,6 +1355,7 @@ async def process_import(
         
         geo_result = result["geo_result"]
         row = result["row"]
+        raw_address = result.get("raw_address") or _clean_import_address(row.get(field_mapping.address, ''))
         
         # Extract mapped fields
         name = None
@@ -1376,13 +1395,17 @@ async def process_import(
                     pass
         
         max_order += 1
-        suburb = extract_suburb_from_address(geo_result.get("place_name", row.get(field_mapping.address, '')))
+        suburb = extract_suburb_from_address(geo_result.get("place_name", raw_address))
         if not suburb:
             suburb = await reverse_geocode_suburb(geo_result["latitude"], geo_result["longitude"])
+
+        geocode_metadata = _build_stop_geocode_metadata(geo_result)
+        geocode_metadata["import_original_address"] = raw_address
+        geocode_metadata["geocoded_formatted_address"] = geo_result.get("place_name", "")
         
         stop = Stop(
             user_id=current_user.user_id,
-            address=geo_result.get("place_name", row.get(field_mapping.address, '')),
+            address=raw_address,
             name=name,
             mobile_number=mobile_number,
             suburb=suburb,
@@ -1392,7 +1415,7 @@ async def process_import(
             notes=notes,
             weight=weight,
             quantity=quantity,
-            geocode_metadata=_build_stop_geocode_metadata(geo_result),
+            geocode_metadata=geocode_metadata,
             order=max_order
         )
         

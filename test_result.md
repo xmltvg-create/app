@@ -434,6 +434,18 @@ backend:
         agent: "testing"
         comment: "✅ SECTION-BASED OPTIMIZATION API WORKING PERFECTLY! Comprehensive testing completed: 1) Created test session with Bearer token authentication 2) Created 6 test stops distributed across Brisbane suburbs 3) Tested POST /api/optimize with sections parameter (Section 1: 3 stops, Section 2: 2 stops, 1 remaining) 4) Verified response contains algorithm='section_refinement', section_count=2, proper stop ordering (S1 stops -> S2 stops -> remaining), total distance calculation (12.36 km), and optimization reasoning. All API requirements met and functioning correctly."
 
+  - task: "CSV/XLS Import Address Preservation Bug Fix"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high" 
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ CRITICAL BUG FIX VERIFIED - CSV/XLS IMPORT ADDRESS PRESERVATION WORKING PERFECTLY! Comprehensive testing completed: 1) Created test CSV with exact address 'UNIT 164 PALM LAKE RESORT 96 VILLAGE WAY LITTLE MOUNTAIN QLD 4551 Australia' 2) Tested POST /api/import/process with field mapping 3) VERIFIED CRITICAL FIX: Original address preserved exactly in stop.address field (not replaced by geocoded place_name) 4) Geocoded formatted address stored separately in geocode_metadata.geocoded_formatted_address ('96 Village Way, Little Mountain Queensland 4551, Australia') 5) Import original address preserved in geocode_metadata.import_original_address 6) Persistence verified via GET /api/stops - address remains exactly as imported. The bug fix ensures imported addresses maintain their original text while geocoded data is stored separately in metadata for reference. All test requirements met perfectly - address preservation functionality working correctly."
+
 test_plan:
   current_focus:
     - "Route Refinement - Lasso drawing UI"
@@ -468,3 +480,5 @@ agent_communication:
     message: "Route Overview Feature implemented! Added Overview button (test ID: 'navigation-overview-button') to NavigationPanel quick actions. Button triggers handleShowRouteOverview() which injects window.showRouteOverview() into map WebView. Map implementation uses fitBounds() with 50px padding and 900ms animation. Follow-mode camera pauses for 8 seconds after overview using setFollowModePausedFor() to prevent immediate snap-back to user location. Feature integrated into velocity-based smooth camera system."
   - agent: "testing"
     message: "✅ ROUTE OVERVIEW FEATURE CODE REVIEW COMPLETE! Comprehensive code verification confirms full implementation: 1) Overview button exists with correct test ID 'navigation-overview-button' in NavigationPanel.tsx (lines 220-226) 2) Handler handleShowRouteOverview() properly implemented with safety checks (viewMode, mapRef, isMapReady, route data validation) in index.tsx (lines 1309-1333) 3) Map function window.showRouteOverview() correctly uses fitBounds with 50px padding in useNavigationMapHtml.ts (lines 529-569) 4) Follow-mode pause implemented with 8-second timer (OVERVIEW_FOLLOW_PAUSE_MS = 8000) preventing camera snap-back (lines 145-160, 196) 5) All other quick actions preserved (call, share, reroute, undo). ⚠️ LIMITATION: Unable to test live in browser due to geolocation permission denial ('Could not get current location: GeolocationPositionError') - browser cannot enter navigation mode without GPS. This is expected browser environment limitation, NOT a code issue. All code implementation verified as CORRECT and COMPLETE."
+  - agent: "testing"
+    message: "✅ CSV/XLS IMPORT ADDRESS PRESERVATION BUG FIX VALIDATION COMPLETE! Comprehensive testing confirms the critical bug fix is working perfectly: 1) CORE TEST: Created CSV with exact test address 'UNIT 164 PALM LAKE RESORT 96 VILLAGE WAY LITTLE MOUNTAIN QLD 4551 Australia' 2) Tested POST /api/import/process with field mapping { address: 'Delivery Address' } 3) VERIFIED CRITICAL REQUIREMENT: stop.address preserves exact original text from file (not replaced by geocoded place_name) 4) VERIFIED SEPARATION: geocoded formatted address ('96 Village Way, Little Mountain Queensland 4551, Australia') stored separately in geocode_metadata.geocoded_formatted_address 5) VERIFIED PERSISTENCE: address remains exactly as imported when fetched via GET /api/stops 6) All geocode metadata properly preserved including import_original_address field. The bug fix ensures imported stop addresses maintain their original file text while geocoded data is available separately for reference. Address preservation functionality working correctly as specified in review request."
