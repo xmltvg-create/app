@@ -167,6 +167,16 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Testing agent report: `/app/test_reports/iteration_9.json` confirms OR-Tools backend integration works and fallback path is present.
   - Frontend automation agent verified dropdown testID, OR-Tools option visibility, and selection flow stability.
 
+### Completed (Mar 19, 2026 - Deployment probe 404 fix)
+- **Fixed deployment health-probe restart loop**
+  - Root cause from logs: platform health checks were hitting `GET /` and receiving `404`, causing repeated restart cycles despite backend startup success.
+  - Added lightweight root endpoint `GET /` that always returns 200 JSON and does not depend on MongoDB.
+- **Why this resolves deployment failures**
+  - Kubernetes/platform probes can now succeed immediately on `/` even during transient Atlas delays.
+  - Existing `/health`, `/ready`, `/live` behavior remains intact.
+- **Validation status**
+  - Backend deployment-focused validation passed (deep testing): root probe returns 200, health/readiness schemas valid, repeated root requests stable.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
