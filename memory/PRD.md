@@ -138,6 +138,20 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
     - `/health` => `{"status": "ok"}`
     - `/live` => `{"alive": true}`
 
+### Completed (Mar 19, 2026 - Stop delete button)
+- **Added single-stop Delete action in Stop Details modal** (user choices: modal-only, immediate delete, single stop)
+  - New red `Delete` button added to stop modal with `testID="stop-delete-button"`.
+  - Delete executes immediately (no confirmation dialog).
+- **Auto reindex/reorder after deletion**
+  - Backend `DELETE /api/stops/{stop_id}` now reindexes remaining stops with bulk write to keep contiguous order.
+  - Frontend also refreshes/reorders list and refetches stops after delete.
+- **Delete during navigation supported**
+  - If a stop is deleted while navigating, route data is rebuilt from current location and leg index resets safely.
+  - If last stop is deleted, navigation exits cleanly.
+- **Validation status**
+  - Backend + frontend testing agent report: `/app/test_reports/iteration_8.json` (all checks passed).
+  - Frontend automation agent confirmed button visibility, immediate delete behavior, list count decrement, and UI stability.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
