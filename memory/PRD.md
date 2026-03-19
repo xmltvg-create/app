@@ -87,6 +87,16 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Frontend testing agent report (`/app/test_reports/iteration_6.json`) confirms implementation and wiring are correct.
   - Full end-to-end button interaction in web preview is limited by browser location-permission constraints; mobile verification still recommended.
 
+### Completed (Mar 19, 2026 - Import address preservation fix)
+- **Fixed XLS/XLSX/CSV import dropping address details**
+  - Root cause: import flow stored geocoded `place_name` as `stop.address`, which removed important source details (e.g., unit/resort text).
+  - Updated import processing to persist the exact source address text from the file in `stop.address`.
+  - Added metadata split for clarity:
+    - `geocode_metadata.import_original_address` (raw imported address)
+    - `geocode_metadata.geocoded_formatted_address` (Mapbox formatted address)
+- **Validation status**
+  - Verified with live API tests and backend testing agent: imported address now persists exactly as provided.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
