@@ -226,6 +226,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={[styles.algorithmPickerBtn, (stops.length < 2 || optimizing) && styles.actionBtnDisabled]}
                   onPress={onShowAlgorithmPicker}
                   disabled={stops.length < 2 || optimizing}
+                  testID="algorithm-picker-dropdown"
                 >
                   <Ionicons name="chevron-down" size={16} color="#fff" />
                 </TouchableOpacity>
