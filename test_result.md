@@ -446,6 +446,19 @@ backend:
         agent: "testing"
         comment: "✅ CRITICAL BUG FIX VERIFIED - CSV/XLS IMPORT ADDRESS PRESERVATION WORKING PERFECTLY! Comprehensive testing completed: 1) Created test CSV with exact address 'UNIT 164 PALM LAKE RESORT 96 VILLAGE WAY LITTLE MOUNTAIN QLD 4551 Australia' 2) Tested POST /api/import/process with field mapping 3) VERIFIED CRITICAL FIX: Original address preserved exactly in stop.address field (not replaced by geocoded place_name) 4) Geocoded formatted address stored separately in geocode_metadata.geocoded_formatted_address ('96 Village Way, Little Mountain Queensland 4551, Australia') 5) Import original address preserved in geocode_metadata.import_original_address 6) Persistence verified via GET /api/stops - address remains exactly as imported. The bug fix ensures imported addresses maintain their original text while geocoded data is stored separately in metadata for reference. All test requirements met perfectly - address preservation functionality working correctly."
 
+frontend:
+  - task: "Stop Address Correction UX - Manual address editing with geocode fix workflow"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/index.tsx, /app/frontend/src/components/route/Sidebar.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ STOP ADDRESS CORRECTION UX FULLY FUNCTIONAL! Comprehensive Playwright testing verified all requirements: 1) ✅ Stop details modal opens when clicking stop items 2) ✅ Editable address input visible with testID='stop-address-edit-input' (visible, editable, shows current address) 3) ✅ Save Address button exists with testID='stop-address-save-button' (functional, saves modified address) 4) ✅ Re-geocode button exists with testID='stop-address-regeocode-button' (visible and accessible) 5) ✅ Needs-fix badge appears in modal with testID='stop-needs-geocode-fix-badge' when geocode_needs_fix=true (text: 'Needs geocode fix') 6) ✅ Modal remains open after Save Address (correct behavior, not breaking) 7) ✅ Sidebar stop list shows needs-fix badge with testID='stop-needs-geocode-fix-badge-{stop_id}' for flagged stops (text: 'NEEDS FIX') 8) ✅ Geocoding Metadata section displays detailed info. Tested with stop '99 Test Street, Sydney NSW 2000' - modified address to 'CORRECTED - 99 Test Street, Sydney NSW 2000', saved successfully, modal persisted correctly. All UI elements render properly, buttons are functional, and the geocode fix workflow operates as designed."
+
 test_plan:
   current_focus:
     - "Route Refinement - Lasso drawing UI"
@@ -454,6 +467,8 @@ test_plan:
   test_priority: "high_first"
 
 agent_communication:
+  - agent: "testing"
+    message: "✅ STOP ADDRESS CORRECTION UX TESTING COMPLETE! All review requirements verified successfully: 1) Stop details modal opens correctly when clicking stop items 2) Editable address input present with testID='stop-address-edit-input' (visible, editable, displays current address) 3) Save Address button functional with testID='stop-address-save-button' (successfully saves modified address without breaking modal) 4) Re-geocode button present with testID='stop-address-regeocode-button' 5) Needs-fix badge appears in modal with testID='stop-needs-geocode-fix-badge' when stop has geocode issues (displays 'Needs geocode fix') 6) Sidebar stop list correctly shows needs-fix badges with testID pattern 'stop-needs-geocode-fix-badge-{stop_id}' (displays 'NEEDS FIX') 7) Modal remains open after saving address (correct behavior as specified) 8) Geocoding Metadata section displays detailed debugging info. Tested with real stop '99 Test Street, Sydney NSW 2000', modified address, saved, verified persistence. Complete geocode fix workflow operational."
   - agent: "main"
     message: "Initial implementation complete. Backend APIs implemented with Emergent Auth, Mapbox geocoding/directions, stops CRUD, and LLM-powered route optimization. Frontend has login screen, route map with WebView Mapbox, stops list with drag-and-drop, add/edit stop modals. Need to test authenticated flows."
   - agent: "testing"
