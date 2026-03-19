@@ -75,6 +75,18 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Added `expo-keep-awake` dependency and implemented root-level keep-awake activation for native runtimes.
   - Added web runtime guards to avoid wake-lock permission failures in browser preview environments.
 
+### Completed (Mar 19, 2026 - Route overview)
+- **Added `showRouteOverview()` in navigation map WebView**
+  - Computes route bounds from available route coordinates and calls `map.fitBounds()`.
+  - Uses `padding: 50` so the full route is visible without touching edges.
+  - Temporarily pauses follow-mode camera behavior for 8 seconds to prevent immediate snap-back.
+- **Added navigation UI trigger**
+  - Added Overview quick-action button in `NavigationPanel` with `testID="navigation-overview-button"`.
+  - Wired `index.tsx` handler (`handleShowRouteOverview`) to inject JS and call `window.showRouteOverview()`.
+- **Validation status**
+  - Frontend testing agent report (`/app/test_reports/iteration_6.json`) confirms implementation and wiring are correct.
+  - Full end-to-end button interaction in web preview is limited by browser location-permission constraints; mobile verification still recommended.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
@@ -117,8 +129,11 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
 ## Pending Verification (by user)
 - Navigation stops at destination and waits for manual confirmation (no auto-advance)
 - Bottom panel expands within ~50m of stop
-- Blue polyline shows full remaining route
 - Driver marker stays locked to route (no side-road jumping)
+- `Overview` button zooms out to full route with padding and camera does not instantly snap back
+- Live rerouting remains tethered to current GPS location
+- Single active-leg polyline behavior is correct during navigation
+- Screen stays awake during active navigation
 - Import replaces current stops/route
 - "New Route" button clears current route reliably
 
