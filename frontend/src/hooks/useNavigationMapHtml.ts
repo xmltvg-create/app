@@ -66,7 +66,7 @@ export function useNavigationMapHtml({
     });
     
     const currentLocJson = JSON.stringify(initLoc);
-    const fullRouteJson = navigationData?.geometry || routeGeometry ? JSON.stringify(navigationData?.geometry || routeGeometry) : 'null';
+    const fullRouteJson = 'null';
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
     const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = initLoc.heading || 0;

@@ -47,6 +47,8 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
 const COLLAPSED_WIDTH = 56;
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+const AUTO_REROUTE_DEVIATION_METERS = 40;
+const AUTO_REROUTE_COOLDOWN_MS = 12000;
 
 export default function RouteScreen() {
   const { user } = useAuth();
@@ -150,6 +152,14 @@ export default function RouteScreen() {
   const proximityNotifiedRef = useRef<number>(-1); // tracks legIndex for which proximity notification was already fired
   const lastMapUpdateRef = useRef<number>(0);
   const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigationDataRef = useRef<NavigationData | null>(null);
+  const currentLegIndexRef = useRef<number>(0);
+  const mapboxTokenRef = useRef<string>('');
+  const isNavigatingRef = useRef<boolean>(false);
+  const currentLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
+  const updateLiveRouteRef = useRef<(location: { latitude: number; longitude: number }) => void | Promise<void>>(() => {});
+  const autoRerouteLockRef = useRef<boolean>(false);
+  const lastAutoRerouteAtRef = useRef<number>(0);
   
   // Algorithm info
   const algorithms = [
@@ -227,13 +237,34 @@ export default function RouteScreen() {
     setIsMapReady(false);
   }, [viewMode]);
 
+  // Keep latest mutable values for long-lived GPS callbacks
+  useEffect(() => {
+    navigationDataRef.current = navigationData;
+  }, [navigationData]);
+
+  useEffect(() => {
+    currentLegIndexRef.current = currentLegIndex;
+  }, [currentLegIndex]);
+
+  useEffect(() => {
+    mapboxTokenRef.current = mapboxToken;
+  }, [mapboxToken]);
+
+  useEffect(() => {
+    isNavigatingRef.current = isNavigating;
+  }, [isNavigating]);
+
+  useEffect(() => {
+    currentLocationRef.current = currentLocation;
+  }, [currentLocation]);
+
   // Fetch initial route when map becomes ready during navigation
   useEffect(() => {
     if (isMapReady && viewMode === 'navigating' && currentLocation && navigationData) {
       console.log('[Init] Map ready, fetching initial route...');
-      updateLiveRoute(currentLocation);
+      updateLiveRouteRef.current?.(currentLocation);
     }
-  }, [isMapReady, viewMode, navigationData]);
+  }, [isMapReady, viewMode, navigationData, currentLocation]);
 
   // Sync drawing mode state with the map's WebView (only when actively drawing)
   useEffect(() => {
@@ -284,11 +315,13 @@ export default function RouteScreen() {
         const location = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.High,
         });
-        setCurrentLocation({
+        const initialLoc = {
           latitude: location.coords.latitude,
           longitude: location.coords.longitude,
           heading: location.coords.heading || 0,
-        });
+        };
+        setCurrentLocation(initialLoc);
+        currentLocationRef.current = initialLoc;
       }
     } catch (error) {
       console.error('Location error:', error);
@@ -355,13 +388,14 @@ export default function RouteScreen() {
     return token ? { 'Authorization': `Bearer ${token}` } : {};
   };
 
-  const fetchNavigationData = async () => {
+  const fetchNavigationData = async (originOverride?: { latitude: number; longitude: number } | null) => {
     try {
       const headers = await getAuthHeaders();
       // Include current location in navigation request
       let url = `${BACKEND_URL}/api/navigation`;
-      if (currentLocation) {
-        url += `?current_lat=${currentLocation.latitude}&current_lng=${currentLocation.longitude}`;
+      const liveOrigin = originOverride || currentLocationRef.current || currentLocation;
+      if (liveOrigin) {
+        url += `?current_lat=${liveOrigin.latitude}&current_lng=${liveOrigin.longitude}`;
       }
       const response = await fetch(url, { headers });
       
@@ -406,6 +440,7 @@ export default function RouteScreen() {
           longitude: location.coords.longitude,
         };
         setCurrentLocation(userLocation);
+        currentLocationRef.current = userLocation;
       } catch (error) {
         console.log('Could not get current location');
       }
@@ -905,6 +940,7 @@ export default function RouteScreen() {
           heading: location.coords.heading || 0,
         };
         setCurrentLocation(userLocation);
+        currentLocationRef.current = userLocation;
         console.log('✅ Got current location for navigation:', userLocation);
       } catch (error) {
         console.error('❌ Could not get current location:', error);
@@ -919,12 +955,16 @@ export default function RouteScreen() {
     
     // Reset to first stop when starting navigation
     setCurrentLegIndex(0);
+    currentLegIndexRef.current = 0;
+    if (userLocation) {
+      initialLocationRef.current = userLocation;
+    }
     
     // Initialize RouteProgressObserver for this navigation session
     progressObserverRef.current.resetToFirstLeg();
     
-    // Fetch navigation data with current location
-    await fetchNavigationData();
+    // Fetch navigation data with current live location (prevents stale/static origin)
+    await fetchNavigationData(userLocation || null);
     setShowAlgorithmPicker(false);
     setViewMode('navigating');
     setSidebarExpanded(false);
@@ -984,6 +1024,7 @@ export default function RouteScreen() {
           }
 
           setCurrentLocation(newLocation);
+          currentLocationRef.current = newLocation;
           setCurrentSpeed(Math.round((location.coords.speed || 0) * 3.6));
           
           // Add to traveled path
@@ -999,7 +1040,7 @@ export default function RouteScreen() {
             return prev;
           });
           
-          updateLiveRoute(newLocation);
+          updateLiveRouteRef.current?.(newLocation);
         }
       );
       
@@ -1012,6 +1053,7 @@ export default function RouteScreen() {
 
   const stopLiveTracking = () => {
     setIsNavigating(false);
+    initialLocationRef.current = null;
     if (locationSubscription.current) {
       try {
         locationSubscription.current.remove();
@@ -1086,39 +1128,7 @@ export default function RouteScreen() {
         const data = await response.json();
         console.log('[LiveRoute] Got data, geometry coords:', data.geometry?.coordinates?.length || 0);
         
-        // Extend the live route geometry to include ALL remaining legs after the current one
-        if (data.geometry?.coordinates && navigationData.legs.length > currentLegIndex + 1) {
-          // Get the remaining route geometry from navigationData (legs after the current one)
-          // Build a coordinate list from subsequent leg geometries stored in navigationData.geometry
-          const fullRouteCoords = navigationData.geometry?.coordinates;
-          if (fullRouteCoords && fullRouteCoords.length > 0) {
-            // Find the closest point in the full route to the current leg's destination
-            const destLng = currentLeg.to_stop.longitude;
-            const destLat = currentLeg.to_stop.latitude;
-            let bestIdx = -1;
-            let bestDist = Infinity;
-            for (let i = 0; i < fullRouteCoords.length; i++) {
-              const dx = fullRouteCoords[i][0] - destLng;
-              const dy = fullRouteCoords[i][1] - destLat;
-              const d = dx * dx + dy * dy;
-              if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-              }
-            }
-            // Append the full route after the current stop's position
-            if (bestIdx >= 0 && bestIdx < fullRouteCoords.length - 1) {
-              const remainingCoords = fullRouteCoords.slice(bestIdx);
-              const lastLiveCoord = data.geometry.coordinates[data.geometry.coordinates.length - 1];
-              // Only append if the last live coord is close to the splice point (avoid gaps)
-              const dx = lastLiveCoord[0] - remainingCoords[0][0];
-              const dy = lastLiveCoord[1] - remainingCoords[0][1];
-              if (Math.sqrt(dx * dx + dy * dy) < 0.01) { // ~1km tolerance
-                data.geometry.coordinates = [...data.geometry.coordinates, ...remainingCoords.slice(1)];
-              }
-            }
-          }
-        }
+        // Keep exactly one visible segment: current position -> active waypoint
         
         setLiveRoute(data);
         
@@ -1163,6 +1173,10 @@ export default function RouteScreen() {
       console.error('Live route error:', error);
     }
   };
+
+  useEffect(() => {
+    updateLiveRouteRef.current = updateLiveRoute;
+  }, [updateLiveRoute]);
 
   const handleArrivalAtStop = async () => {
     const currentLeg = navigationData?.legs[currentLegIndex];
@@ -1249,10 +1263,10 @@ export default function RouteScreen() {
     }
     
     speakInstruction('Undone. Returning to previous stop.');
-    await fetchNavigationData();
+    await fetchNavigationData(currentLocationRef.current || currentLocation || null);
   };
 
-  // NEW: Reroute function
+  // Reroute current segment only
   const handleReroute = async () => {
     if (!currentLocation) {
       Alert.alert('Location Error', 'Cannot determine your current location.');
@@ -1263,19 +1277,19 @@ export default function RouteScreen() {
     speakInstruction('Recalculating route...');
     
     try {
-      // Rebuild route from current location through remaining stops
-      const remainingStops = navigationData?.stops.slice(currentLegIndex) || stops.slice(currentLegIndex);
-      
-      if (remainingStops.length === 0) {
-        Alert.alert('No Stops', 'No remaining stops to route to.');
+      const activeLeg = navigationData?.legs[currentLegIndex];
+      const activeStop = activeLeg?.to_stop;
+
+      if (!activeStop) {
+        Alert.alert('No Active Stop', 'No active waypoint to route to.');
         setIsRerouting(false);
         return;
       }
       
-      // Get directions from current location to remaining stops
+      // Single segment only: current location -> active waypoint
       const coordinates = [
         `${currentLocation.longitude},${currentLocation.latitude}`,
-        ...remainingStops.map(stop => `${stop.longitude},${stop.latitude}`)
+        `${activeStop.longitude},${activeStop.latitude}`
       ].join(';');
       
       const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
@@ -1302,7 +1316,7 @@ export default function RouteScreen() {
       const nav = navigationData;
       if (nav && currentLocation && mapRef.current) {
         const remainingWaypoints = nav.legs
-          .slice(nextIndex)
+          .slice(nextIndex, nextIndex + 1)
           .filter((leg) => leg.to_stop)
           .map((leg) => ({
             longitude: leg.to_stop!.longitude,

@@ -62,6 +62,19 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - Moved `@types/react` to dependencies to avoid `expo install` check failures in production install contexts.
   - Verified: `npx expo-doctor` passes checks and `npx expo export --platform ios --platform android --no-bytecode` succeeds.
 
+### Completed (Mar 19, 2026)
+- **Navigation route rendering refactor: single active segment**
+  - Updated live route behavior to render only one segment at a time: `current position -> active waypoint`.
+  - Removed logic that appended the full remaining polyline in live updates.
+  - Updated next-leg transition logic (`moveToNextStop`) to provide only the next waypoint to map route refresh.
+  - Updated reroute logic to rebuild only the active segment (not all remaining stops).
+- **Live origin tethering improvements**
+  - `fetchNavigationData` now accepts an origin override and prioritizes live location refs over stale state.
+  - Start navigation now seeds origin from freshly read GPS location to avoid stale/hardcoded origin at session start.
+- **Wake lock utility (app session, platform-safe)**
+  - Added `expo-keep-awake` dependency and implemented root-level keep-awake activation for native runtimes.
+  - Added web runtime guards to avoid wake-lock permission failures in browser preview environments.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.

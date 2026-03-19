@@ -84,3 +84,7 @@ android-sdk/
 *.env.*
 
 model.patch
+-e 
+# Environment files
+*.env
+*.env.*

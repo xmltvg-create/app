@@ -3,11 +3,20 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
 
 export default function RootLayout() {
   useEffect(() => {
+    const isWebRuntime = typeof document !== 'undefined';
+    if (Platform.OS !== 'web' && !isWebRuntime) {
+      import('expo-keep-awake')
+        .then(({ activateKeepAwakeAsync }) => activateKeepAwakeAsync('planner-global-navigation'))
+        .catch((error) => {
+          console.warn('[WakeLock] Activation failed:', error);
+        });
+    }
+
     // Suppress update errors by catching them silently
     const handleUpdateError = async () => {
       try {
@@ -22,6 +31,22 @@ export default function RootLayout() {
     };
     
     handleUpdateError();
+
+    return () => {
+      if (Platform.OS !== 'web' && !isWebRuntime) {
+        import('expo-keep-awake')
+          .then(({ deactivateKeepAwake }) => {
+            try {
+              deactivateKeepAwake('planner-global-navigation');
+            } catch (error) {
+              console.warn('[WakeLock] Deactivation failed:', error);
+            }
+          })
+          .catch(() => {
+            // No-op
+          });
+      }
+    };
 
   }, []);
 
