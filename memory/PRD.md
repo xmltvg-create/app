@@ -123,6 +123,21 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - `expo` supervisor process now stays RUNNING (stable uptime instead of restart loop).
   - External checks now return 200 for app root, `/index.exp`, and Metro bundle URL.
 
+### Completed (Mar 19, 2026 - Deployment Mongo timeout hardening)
+- **Hardened backend startup/readiness for Atlas transient network timeouts**
+  - Updated Mongo client connection behavior in `backend/server.py` to avoid eager socket creation and tolerate slower Atlas handshakes:
+    - `minPoolSize` reduced to `0`
+    - `serverSelectionTimeoutMS/connectTimeoutMS/socketTimeoutMS` increased to `30000`
+    - Added `waitQueueTimeoutMS=30000`
+    - Added `connect=False` for lazy connection boot
+  - Increased startup ping retries and improved degraded-mode logging so app startup does not crash-loop when Atlas is temporarily unavailable.
+  - Added readiness grace window (`DB_READY_GRACE_SECONDS`, default 300s): during warm-up, `/ready` returns 200 with `status: warming_up` instead of immediate 503 flapping.
+- **Validation status**
+  - Local backend probe checks on `127.0.0.1:8001` passed:
+    - `/ready` => `200` with `{"ready": true, "database": "connected"}`
+    - `/health` => `{"status": "ok"}`
+    - `/live` => `{"alive": true}`
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.

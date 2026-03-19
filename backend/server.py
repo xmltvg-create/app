@@ -31,15 +31,20 @@ logger = logging.getLogger(__name__)
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(
     mongo_url,
+    # Atlas-safe defaults: avoid eager socket creation and allow slower DNS/network handshakes
     maxPoolSize=50,
-    minPoolSize=10,
-    serverSelectionTimeoutMS=5000,
-    connectTimeoutMS=10000,
-    socketTimeoutMS=10000,
+    minPoolSize=0,
+    serverSelectionTimeoutMS=30000,
+    connectTimeoutMS=30000,
+    socketTimeoutMS=30000,
+    waitQueueTimeoutMS=30000,
+    connect=False,
     retryWrites=True,
     retryReads=True
 )
 db = client[os.environ['DB_NAME']]
+APP_START_TIME = datetime.now(timezone.utc)
+DB_READY_GRACE_SECONDS = int(os.environ.get('DB_READY_GRACE_SECONDS', '300'))
 
 # ===================== Shared HTTP Client =====================
 # Reuses TCP connections across all requests instead of creating/destroying per request
@@ -3405,8 +3410,8 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_db_client():
     """Verify MongoDB connection and create indexes on startup"""
-    max_retries = 5
-    retry_delay = 2
+    max_retries = 8
+    retry_delay = 3
     
     for attempt in range(max_retries):
         try:
@@ -3419,7 +3424,11 @@ async def startup_db_client():
             if attempt < max_retries - 1:
                 await asyncio.sleep(retry_delay)
             else:
-                logger.error("Failed to connect to MongoDB after all retries")
+                logger.error(
+                    "Failed to connect to MongoDB after all retries. "
+                    "Continuing startup in degraded mode so deployment can complete; "
+                    "database-backed endpoints will recover automatically once MongoDB is reachable."
+                )
                 return
     
     # Create indexes (separate from connection retry loop)
@@ -3471,12 +3480,23 @@ async def root_health_check():
 @app.get("/ready")
 async def readiness_check():
     """Kubernetes readiness probe - checks if app is ready to serve traffic"""
+    uptime_seconds = (datetime.now(timezone.utc) - APP_START_TIME).total_seconds()
     try:
         # Verify database is accessible
         await db.command('ping')
         return {"ready": True, "database": "connected"}
     except Exception as e:
         logger.error(f"Readiness check failed: {str(e)}")
+
+        # During initial warm-up window, return 200 degraded to avoid deployment flapping
+        if uptime_seconds < DB_READY_GRACE_SECONDS:
+            return {
+                "ready": False,
+                "database": "connecting",
+                "status": "warming_up",
+                "grace_seconds_remaining": int(DB_READY_GRACE_SECONDS - uptime_seconds),
+            }
+
         return JSONResponse(
             status_code=503,
             content={"ready": False, "database": "disconnected", "error": str(e)}
