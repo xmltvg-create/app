@@ -187,6 +187,15 @@ A map-based delivery route planner and turn-by-turn navigation app built with Re
   - `GET /ready` -> 200
   - `GET /live` -> 200
 
+### Completed (Mar 20, 2026 - Driving-mode waypoint address mismatch fix)
+- **Fixed wrong address shown after clicking waypoint in driving mode**
+  - Root cause: marker click handler could fall back to array index mapping, which drifted from displayed waypoint order.
+  - Updated navigation map marker GeoJSON to include `stopId` for every waypoint (`useNavigationMapHtml.ts`).
+  - Updated `MARKER_CLICKED` handling to resolve selected stop strictly by `message.stopId` (`index.tsx`).
+  - Removed index-based fallback from this path to prevent ID/address mismatches.
+- **Validation status**
+  - Frontend automation/code validation confirms marker click now maps by waypoint ID and preserves click interaction flow.
+
 ### Completed (Mar 16, 2026)
 - **Geocode response contract verified and aligned**
   - Verified `/api/geocode` live response via curl in preview environment.
