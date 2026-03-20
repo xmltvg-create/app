@@ -1760,10 +1760,10 @@ export default function RouteScreen() {
         onMapReady={() => setIsMapReady(true)}
         onMessage={(message) => {
           if (message.type === 'MARKER_CLICKED') {
-            const clickedStop = stops.find(s => 
-              (s._id && s._id === message.stopId) || 
-              (s.id && s.id === message.stopId)
-            ) || stops[message.stopIndex];
+            const navStops = (navigationData?.stops || []).filter((s: any) => !s.is_current_location);
+            const clickedStopById = [...navStops, ...stops].find((s: any) => s?.id === message.stopId);
+            const clickedStop = clickedStopById;
+
             if (clickedStop) {
               setSelectedStopModal(clickedStop);
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);

@@ -31,19 +31,23 @@ export function useNavigationMapHtml({
     const initLoc = initialLocationRef.current || currentLocation || { latitude: -26.78, longitude: 153.12, heading: 0 };
     
     const allStopsMarkers = navigationData?.stops.map((stop, index) => ({
+      stopId: stop.id,
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
       name: stop.name || stop.address,
+      address: stop.address || '',
       suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed ? 1 : 0,
       isCurrent: index === currentLegIndex ? 1 : 0,
     })) || stops.map((stop, index) => ({
+      stopId: stop.id,
       lng: stop.longitude,
       lat: stop.latitude,
       label: (index + 1).toString(),
       name: stop.name || stop.address,
+      address: stop.address || '',
       suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed ? 1 : 0,
@@ -57,8 +61,10 @@ export function useNavigationMapHtml({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [m.lng, m.lat] },
         properties: {
+          stopId: m.stopId,
           label: m.label,
           name: m.name,
+          address: m.address,
           completed: m.completed,
           isCurrent: m.isCurrent,
         }
