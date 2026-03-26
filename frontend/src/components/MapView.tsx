@@ -65,6 +65,9 @@ const MapViewInner = forwardRef<MapViewRef, MapViewProps>(
       },
       recenterCamera: (location) => {
         injectJS(`
+          if (window.exitOverviewMode) {
+            window.exitOverviewMode();
+          }
           if (window.forcePanTo) {
             window.forcePanTo(${location.longitude}, ${location.latitude}, ${location.heading || 0});
           } else if (window.map) {

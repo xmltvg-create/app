@@ -151,6 +151,7 @@ export function useNavigationMapHtml({
     var userInteractionTimeout = null;
     var followModePauseUntil = 0;
     var OVERVIEW_FOLLOW_PAUSE_MS = 8000;
+    var isOverviewMode = false;
 
     function setFollowModePausedFor(ms) {
       followModePauseUntil = Date.now() + Math.max(ms || 0, 0);
@@ -162,7 +163,7 @@ export function useNavigationMapHtml({
     }
 
     function isFollowModePaused() {
-      return Date.now() < followModePauseUntil;
+      return isOverviewMode || Date.now() < followModePauseUntil;
     }
     
     function shortestAngleDelta(from, to) {
@@ -224,6 +225,7 @@ export function useNavigationMapHtml({
     
     // Recenter camera — snap velocity state only, let the loop handle smooth movement
     function forcePanTo(lng, lat, bearing) {
+      isOverviewMode = false;
       followModePauseUntil = 0;
       isUserInteracting = false;
       clearTimeout(userInteractionTimeout);
@@ -550,7 +552,10 @@ export function useNavigationMapHtml({
         var coords = getOverviewCoordinates();
         if (!coords || coords.length === 0) return;
 
-        setFollowModePausedFor(OVERVIEW_FOLLOW_PAUSE_MS);
+        // Persistent overview mode — stays until user taps recenter
+        isOverviewMode = true;
+        isUserInteracting = true;
+        clearTimeout(userInteractionTimeout);
 
         if (coords.length === 1) {
           map.easeTo({
@@ -572,6 +577,18 @@ export function useNavigationMapHtml({
           duration: 900,
           essential: true
         });
+      };
+
+      // Exit overview and resume driver-following mode
+      window.exitOverviewMode = function() {
+        isOverviewMode = false;
+        isUserInteracting = false;
+        clearTimeout(userInteractionTimeout);
+        followModePauseUntil = 0;
+        // Snap camera back to driver
+        camLng = targetLng;
+        camLat = targetLat;
+        camBearing = targetBearing;
       };
 
       // --- Global update functions (JS injection from React Native) ---
@@ -615,6 +632,9 @@ export function useNavigationMapHtml({
       // @param liveGeometry   - Fresh live-route geometry to next immediate stop (or null)
       // @param cameraTarget   - { lng, lat, bearing } for the camera reset
       window.resetNavigationForNextLeg = function(stopsGeoJSON, routeGeometry, liveGeometry, cameraTarget) {
+        // Exit overview mode when navigating to next leg
+        isOverviewMode = false;
+        
         // 1. Update stops source (mark completed / highlight next)
         var stopsSource = map.getSource('nav-stops');
         if (stopsSource && stopsGeoJSON) {
@@ -688,5 +708,5 @@ export function useNavigationMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, currentLeg, currentLegIndex, navigationData, stops, routeGeometry, mapStyle, nightMode]);
+  }, [mapboxToken, navigationData, routeGeometry, mapStyle, nightMode]);
 }

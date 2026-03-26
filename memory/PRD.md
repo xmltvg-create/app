@@ -9,7 +9,7 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Stop management (add, edit, delete, re-geocode)
 - Route optimization (multiple algorithms including OR-Tools)
 - Full-screen driving mode with turn-by-turn navigation
-- Route overview mode
+- Route overview mode with persistent viewport
 - Delivery tracking (delivered, failed, skipped)
 
 ## Architecture
@@ -30,7 +30,12 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Waypoint click ID mismatch fix (driving mode)
 - Expo tunnel configuration (Cloudflare tunnel)
 - **Max Driving Mode waypoint visibility fix** (2026-03-26): ETA/distance stats and destination address now persist as overlay in immersive mode
-- **Completed stops persistence fix** (2026-03-26): Fixed 4 bugs causing completed waypoints to disappear from map after refresh/state change. Backend now returns all stops (completed + incomplete) from /api/optimize and /api/navigation. Frontend GeoJSON builders use stop.order for stable labels.
+- **Completed stops persistence fix** (2026-03-26): Fixed 4 bugs causing completed waypoints to disappear from map after refresh/state change
+- **Map overview zoom/center persistence fix** (2026-03-27): Fixed 3 root causes of map resetting every ~10 seconds:
+  1. Replaced time-based follow pause (8s) with persistent `isOverviewMode` flag
+  2. Stabilized `useMemo` deps (removed `stops`, `currentLeg`, `currentLegIndex`) to prevent WebView HTML regeneration
+  3. Guarded init useEffect with ref to fire only once instead of every 800ms GPS update
+  4. Added `exitOverviewMode()` and wired `recenterCamera` to clear overview mode
 
 ## Key API Endpoints
 - `GET /`: Root health probe

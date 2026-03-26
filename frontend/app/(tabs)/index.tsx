@@ -272,11 +272,17 @@ export default function RouteScreen() {
     currentLocationRef.current = currentLocation;
   }, [currentLocation]);
 
-  // Fetch initial route when map becomes ready during navigation
+  // Fetch initial route when map becomes ready during navigation (runs ONCE)
+  const initRouteRef = useRef(false);
   useEffect(() => {
-    if (isMapReady && viewMode === 'navigating' && currentLocation && navigationData) {
+    if (isMapReady && viewMode === 'navigating' && currentLocation && navigationData && !initRouteRef.current) {
+      initRouteRef.current = true;
       console.log('[Init] Map ready, fetching initial route...');
       updateLiveRouteRef.current?.(currentLocation);
+    }
+    // Reset when leaving navigation so it re-fires on next entry
+    if (viewMode !== 'navigating') {
+      initRouteRef.current = false;
     }
   }, [isMapReady, viewMode, navigationData, currentLocation]);
 
