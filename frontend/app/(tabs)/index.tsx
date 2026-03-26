@@ -1370,10 +1370,10 @@ export default function RouteScreen() {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [stop.longitude, stop.latitude] },
             properties: {
-              label: (index + 1).toString(),
+              label: stop.order != null ? (stop.order + 1).toString() : (index + 1).toString(),
               name: stop.name || stop.address,
-              completed: stop.completed || index < nextIndex ? 1 : 0,
-              isCurrent: index === nextIndex ? 1 : 0,
+              completed: stop.completed || (!stop.completed && index < nextIndex) ? 1 : 0,
+              isCurrent: !stop.completed && index === nextIndex ? 1 : 0,
             },
           })),
         };

@@ -246,6 +246,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }
 
       const result: OptimizeResult = await response.json();
+      // Merge: result.stops includes both optimized incomplete + completed stops from backend
       set({ stops: result.stops });
       return result;
     } catch (error) {

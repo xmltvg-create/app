@@ -2409,10 +2409,12 @@ async def optimize_route(
     - genetic: Evolutionary algorithm, best for complex routes
     - clarke_wright: VRP savings algorithm, treats start as depot
     """
-    stops = await db.stops.find({"user_id": current_user.user_id, "completed": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(1000)
+    all_user_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    completed_stops = [s for s in all_user_stops if s.get("completed")]
+    stops = [s for s in all_user_stops if not s.get("completed")]
     
     if len(stops) < 2:
-        return {"message": "Need at least 2 stops to optimize", "stops": stops, "algorithm": "none"}
+        return {"message": "Need at least 2 stops to optimize", "stops": stops + completed_stops, "algorithm": "none"}
     
     # Handle current location as starting point
     start_index = 0
@@ -2541,7 +2543,7 @@ async def optimize_route(
             "stop_count": len(optimized_stops),
             "hub_count": len(request.hubs),
             "started_from_current_location": current_loc_stop is not None,
-            "stops": optimized_stops
+            "stops": optimized_stops + completed_stops
         }
     
     # ========== STANDARD OPTIMIZATION (no hubs) ==========
@@ -2687,7 +2689,7 @@ async def optimize_route(
             "stop_count": len(optimized_stops),
             "section_count": len(request.sections),
             "started_from_current_location": current_loc_stop is not None,
-            "stops": optimized_stops
+            "stops": optimized_stops + completed_stops
         }
     
     # Auto-select algorithm based on stop count
@@ -2820,7 +2822,7 @@ async def optimize_route(
         "total_distance_km": round(total_distance, 2),
         "stop_count": len(optimized_stops),
         "started_from_current_location": current_loc_stop is not None,
-        "stops": optimized_stops
+        "stops": optimized_stops + completed_stops
     }
 
 @api_router.get("/optimize/algorithms")
@@ -3107,10 +3109,12 @@ async def get_navigation_route(
     current_lng: Optional[float] = Query(None, description="Current longitude")
 ):
     """Get full navigation data for all stops in order with waypoint splitting for large routes"""
-    stops = await db.stops.find({"user_id": current_user.user_id, "completed": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(1000)
+    all_user_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    completed_stops = [s for s in all_user_stops if s.get("completed")]
+    stops = [s for s in all_user_stops if not s.get("completed")]
     
     if len(stops) < 1:
-        return {"error": "Need at least 1 stop for navigation", "stops": stops}
+        return {"error": "Need at least 1 stop for navigation", "stops": all_user_stops}
     
     if not MAPBOX_TOKEN:
         raise HTTPException(status_code=500, detail="Mapbox token not configured")
@@ -3324,16 +3328,16 @@ async def get_navigation_route(
     } if all_geometry_coords else None
     
     # Calculate completion stats
-    completed_count = sum(1 for s in stops if s.get("completed", False))
+    completed_count = len(completed_stops)
     
     return {
         "total_distance": total_distance,
         "total_duration": total_duration,
         "geometry": combined_geometry,
         "legs": all_legs,
-        "stops": stops,
+        "stops": stops + completed_stops,
         "completed_count": completed_count,
-        "total_stops": len(stops),
+        "total_stops": len(all_user_stops),
         "chunks_used": len(chunks)
     }
 

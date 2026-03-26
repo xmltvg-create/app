@@ -34,24 +34,24 @@ export function useNavigationMapHtml({
       stopId: stop.id,
       lng: stop.longitude,
       lat: stop.latitude,
-      label: (index + 1).toString(),
+      label: stop.order != null ? (stop.order + 1).toString() : (index + 1).toString(),
       name: stop.name || stop.address,
       address: stop.address || '',
       suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed ? 1 : 0,
-      isCurrent: index === currentLegIndex ? 1 : 0,
+      isCurrent: !stop.completed && index === currentLegIndex ? 1 : 0,
     })) || stops.map((stop, index) => ({
       stopId: stop.id,
       lng: stop.longitude,
       lat: stop.latitude,
-      label: (index + 1).toString(),
+      label: stop.order != null ? (stop.order + 1).toString() : (index + 1).toString(),
       name: stop.name || stop.address,
       address: stop.address || '',
       suburb: stop.suburb || '',
       suburbColor: getSuburbColor(stop.suburb),
       completed: stop.completed ? 1 : 0,
-      isCurrent: index === currentLegIndex ? 1 : 0,
+      isCurrent: !stop.completed && index === currentLegIndex ? 1 : 0,
     }));
     
     // Build GeoJSON FeatureCollection for stops
