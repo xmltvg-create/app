@@ -16,7 +16,7 @@ import uuid
 # Backend URL from environment
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 if not BASE_URL:
-    BASE_URL = "https://delivery-nav-2.preview.emergentagent.com"
+    BASE_URL = "https://waypoint-nav-1.preview.emergentagent.com"
 
 
 class TestRegeocodeAddressAPI:

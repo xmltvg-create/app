@@ -115,21 +115,19 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
         <Text style={styles.immersiveSpeedUnit}>km/h</Text>
       </View>
 
-      {/* Compact Stats Row - Only when not in immersive mode */}
-      {!immersiveMode && (
-        <View style={[styles.immersiveStatsRow, { top: insets.top + 80 }]}>
-          <View style={styles.immersiveStatChip}>
-            <Ionicons name="time-outline" size={14} color="#10b981" />
-            <Text style={styles.immersiveStatText}>{etaToNextStop}</Text>
-          </View>
-          <View style={styles.immersiveStatChip}>
-            <Ionicons name="navigate-outline" size={14} color="#3b82f6" />
-            <Text style={styles.immersiveStatText}>
-              {liveRoute ? formatDistance(liveRoute.distance) : '--'}
-            </Text>
-          </View>
+      {/* Compact Stats Row - Always visible */}
+      <View style={[styles.immersiveStatsRow, { top: insets.top + 80 }]}>
+        <View style={styles.immersiveStatChip}>
+          <Ionicons name="time-outline" size={14} color="#10b981" />
+          <Text style={styles.immersiveStatText}>{etaToNextStop}</Text>
         </View>
-      )}
+        <View style={styles.immersiveStatChip}>
+          <Ionicons name="navigate-outline" size={14} color="#3b82f6" />
+          <Text style={styles.immersiveStatText}>
+            {liveRoute ? formatDistance(liveRoute.distance) : '--'}
+          </Text>
+        </View>
+      </View>
 
       {/* Expandable Bottom Panel - Tap to expand */}
       {!immersiveMode ? (
@@ -267,21 +265,33 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           </View>
         </View>
       ) : (
-        /* Minimal Bottom Bar - Just main action */
-        <View style={[styles.immersiveBottomMinimal, { paddingBottom: insets.bottom + 8 }]}>
+        /* Persistent Waypoint Overlay - Compact destination info */
+        <View style={[styles.immersiveBottomMinimal, { paddingBottom: insets.bottom + 8 }]} testID="immersive-bottom-minimal">
           <TouchableOpacity 
-            style={styles.immersiveMinimalInfo} 
+            style={styles.immersiveMinimalInfoExpanded}
             onPress={() => setImmersiveMode(false)}
+            activeOpacity={0.8}
+            testID="immersive-expand-button"
           >
-            <Text style={styles.immersiveMinimalStop}>
-              Stop {currentStopNumber}/{totalStops}
-            </Text>
-            <Ionicons name="chevron-up" size={18} color="#64748b" />
+            <View style={styles.immersiveMinimalBadge}>
+              <Text style={styles.immersiveMinimalBadgeText}>{currentStopNumber}</Text>
+            </View>
+            <View style={styles.immersiveMinimalDetails}>
+              <Text style={styles.immersiveMinimalName} numberOfLines={1} testID="immersive-waypoint-name">
+                {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
+              </Text>
+              <Text style={styles.immersiveMinimalAddress} numberOfLines={1} testID="immersive-waypoint-address">
+                {currentLeg?.to_stop?.address || `Stop ${currentStopNumber} of ${totalStops}`}
+              </Text>
+            </View>
+            <Ionicons name="chevron-up" size={16} color="#64748b" />
           </TouchableOpacity>
-          
-          <TouchableOpacity style={styles.immersiveMinimalDelivered} onPress={onMarkDelivered}>
-            <Ionicons name="checkmark" size={26} color="#fff" />
-          </TouchableOpacity>
+
+          <View style={styles.immersiveMinimalActions}>
+            <TouchableOpacity style={styles.immersiveMinimalDelivered} onPress={onMarkDelivered} testID="immersive-delivered-button">
+              <Ionicons name="checkmark" size={26} color="#fff" />
+            </TouchableOpacity>
+          </View>
         </View>
       )}
     </>
@@ -332,9 +342,14 @@ const styles = StyleSheet.create({
   immersiveDeliveredBtn: { flex: 1, height: 48, borderRadius: 24, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   immersiveDeliveredText: { fontSize: 16, fontWeight: '700', color: '#fff' },
   immersiveFailedBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(239, 68, 68, 0.15)', justifyContent: 'center', alignItems: 'center' },
-  immersiveBottomMinimal: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(30, 41, 59, 0.95)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, zIndex: 100 },
-  immersiveMinimalInfo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  immersiveMinimalStop: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  immersiveBottomMinimal: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(30, 41, 59, 0.95)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, zIndex: 100, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  immersiveMinimalInfoExpanded: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, marginRight: 12 },
+  immersiveMinimalBadge: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center' },
+  immersiveMinimalBadgeText: { fontSize: 16, fontWeight: '800', color: '#fff' },
+  immersiveMinimalDetails: { flex: 1 },
+  immersiveMinimalName: { fontSize: 14, fontWeight: '700', color: '#fff' },
+  immersiveMinimalAddress: { fontSize: 11, color: '#94a3b8', marginTop: 1 },
+  immersiveMinimalActions: { flexDirection: 'row', alignItems: 'center' },
   immersiveMinimalDelivered: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#10b981', justifyContent: 'center', alignItems: 'center' },
 });
 

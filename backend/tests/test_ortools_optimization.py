@@ -10,7 +10,7 @@ import requests
 import os
 import time
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://delivery-nav-2.preview.emergentagent.com')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://waypoint-nav-1.preview.emergentagent.com')
 
 class TestORToolsOptimization:
     """Tests for OR-Tools algorithm feature"""

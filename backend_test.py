@@ -7,7 +7,7 @@ import io
 import pandas as pd
 
 # Backend API URL from frontend/.env
-BACKEND_URL = "https://delivery-nav-2.preview.emergentagent.com/api"
+BACKEND_URL = "https://waypoint-nav-1.preview.emergentagent.com/api"
 
 class TestImportAddressPreservation:
     """Test suite specifically for XLS/CSV import address preservation bug fix"""
