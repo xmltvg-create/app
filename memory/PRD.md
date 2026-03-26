@@ -3,15 +3,6 @@
 ## Original Problem Statement
 A route delivery management app built with React Native/Expo frontend and FastAPI backend. Features include route planning, Mapbox-powered navigation, XLS import, stop management, route optimization (including Google OR-Tools), and a full driving mode HUD.
 
-## Core Requirements
-- Route planning with Mapbox GL JS in WebView
-- XLS import with address preservation
-- Stop management (add, edit, delete, re-geocode)
-- Route optimization (multiple algorithms including OR-Tools)
-- Full-screen driving mode with turn-by-turn navigation
-- Route overview mode with persistent viewport
-- Delivery tracking (delivered, failed, skipped)
-
 ## Architecture
 - **Frontend**: React Native Expo with Mapbox GL JS via WebView
 - **Backend**: FastAPI + Motor (async MongoDB)
@@ -29,13 +20,20 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Kubernetes health probes hardening
 - Waypoint click ID mismatch fix (driving mode)
 - Expo tunnel configuration (Cloudflare tunnel)
-- **Max Driving Mode waypoint visibility fix** (2026-03-26): ETA/distance stats and destination address now persist as overlay in immersive mode
-- **Completed stops persistence fix** (2026-03-26): Fixed 4 bugs causing completed waypoints to disappear from map after refresh/state change
-- **Map overview zoom/center persistence fix** (2026-03-27): Fixed 3 root causes of map resetting every ~10 seconds:
-  1. Replaced time-based follow pause (8s) with persistent `isOverviewMode` flag
-  2. Stabilized `useMemo` deps (removed `stops`, `currentLeg`, `currentLegIndex`) to prevent WebView HTML regeneration
-  3. Guarded init useEffect with ref to fire only once instead of every 800ms GPS update
-  4. Added `exitOverviewMode()` and wired `recenterCamera` to clear overview mode
+- Max Driving Mode waypoint visibility fix
+- Completed stops persistence fix (4 bugs across backend & frontend)
+- Map overview zoom/center persistence fix (persistent `isOverviewMode` flag)
+- **60 FPS+ Map Performance Overhaul** (2026-03-27):
+  - Critically-damped spring physics for driver marker & camera interpolation (replaces linear lerp)
+  - Separate spring constants for driver (faster: stiffness 16) vs camera (smoother: stiffness 12)
+  - Spring velocity state with proper jitter elimination at rest
+  - Velocity bleed-off when paused for smooth resume
+  - rAF-aligned 16ms throttle with coalescing (replaced 100ms setTimeout)
+  - GPU CSS hints (will-change, translateZ, backface-visibility)
+  - Removed console.log spam from hot loop
+  - Spring velocity reset on leg transitions and recenter
+  - Init useEffect guarded with ref (fires once, not every 800ms)
+  - useMemo deps stabilized (removed stops/currentLeg/currentLegIndex)
 
 ## Key API Endpoints
 - `GET /`: Root health probe
@@ -45,7 +43,7 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - `POST /api/stops/{id}/regeocode`: Re-geocode address
 - `DELETE /api/stops/{id}`: Delete stop
 - `POST /api/optimize`: Route optimization (returns completed stops appended)
-- `GET /api/navigation`: Navigation data (includes completed stops + accurate completed_count)
+- `GET /api/navigation`: Navigation data (includes completed stops)
 
 ## Backlog
 - P2: Delivery Proof Photos

@@ -195,21 +195,19 @@ export default function RouteScreen() {
   // This prevents rapid-fire updates that cause lag
   const throttledMapUpdate = useCallback(() => {
     if (!mapRef.current || viewMode !== 'navigating' || !isMapReady) {
-      console.log('[MapUpdate] Skipped: mapRef=', !!mapRef.current, 'viewMode=', viewMode, 'isMapReady=', isMapReady);
       return;
     }
     
     const now = Date.now();
     const timeSinceLastUpdate = now - lastMapUpdateRef.current;
     
-    // Minimum 100ms between updates for smooth performance
-    if (timeSinceLastUpdate < 100) {
-      // Schedule update for later if one isn't already pending
+    // rAF-aligned 16ms (~60 FPS) with coalescing
+    if (timeSinceLastUpdate < 16) {
       if (!pendingUpdateRef.current) {
-        pendingUpdateRef.current = setTimeout(() => {
+        pendingUpdateRef.current = requestAnimationFrame(() => {
           pendingUpdateRef.current = null;
           throttledMapUpdate();
-        }, 100 - timeSinceLastUpdate);
+        });
       }
       return;
     }
@@ -218,15 +216,12 @@ export default function RouteScreen() {
     
     // Batch all updates into single call
     if (currentLocation) {
-      console.log('[MapUpdate] Updating location:', currentLocation.latitude.toFixed(5), currentLocation.longitude.toFixed(5));
       mapRef.current.updateLocation(currentLocation);
     }
     if (liveRoute?.geometry) {
-      console.log('[MapUpdate] Updating live route with', liveRoute.geometry.coordinates?.length || 0, 'coordinates');
       mapRef.current.updateLiveRoute(liveRoute.geometry);
     }
     if (traveledPath.length > 0) {
-      console.log('[MapUpdate] Updating traveled path with', traveledPath.length, 'points');
       mapRef.current.updateTraveledPath(traveledPath);
     }
   }, [viewMode, currentLocation, liveRoute, traveledPath, isMapReady]);
@@ -240,7 +235,7 @@ export default function RouteScreen() {
     // Cleanup pending updates on unmount
     return () => {
       if (pendingUpdateRef.current) {
-        clearTimeout(pendingUpdateRef.current);
+        cancelAnimationFrame(pendingUpdateRef.current);
         pendingUpdateRef.current = null;
       }
     };

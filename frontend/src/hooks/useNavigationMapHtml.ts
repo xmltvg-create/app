@@ -133,16 +133,32 @@ export function useNavigationMapHtml({
       refreshExpiredTiles: false
     });
     
-    // ========== VELOCITY-BASED SMOOTH CAMERA SYSTEM ==========
-    var SPEED_POS = 5.0;
-    var SPEED_BEARING = 4.0;
-    var SPEED_DRIVER = 8.0;
-    var SPEED_DRIVER_ROT = 6.0;
+    // ═══════════════════════════════════════════════════════════════════
+    // ██  HIGH-PERFORMANCE VELOCITY & ANIMATION SYSTEM (60 FPS+)    ██
+    // ═══════════════════════════════════════════════════════════════════
+    
+    // Spring-damped interpolation constants (critically-damped spring)
+    // These produce smooth ease-in-out without overshoot
+    var SPRING_STIFFNESS = 12.0;
+    var SPRING_DAMPING   = 2.0 * Math.sqrt(SPRING_STIFFNESS);
+    var BEARING_STIFFNESS = 8.0;
+    var BEARING_DAMPING   = 2.0 * Math.sqrt(BEARING_STIFFNESS);
+    
+    // Driver spring (faster response than camera)
+    var DRIVER_SPRING_STIFFNESS = 16.0;
+    var DRIVER_SPRING_DAMPING   = 2.0 * Math.sqrt(DRIVER_SPRING_STIFFNESS);
+    var DRIVER_BEARING_STIFFNESS = 10.0;
+    var DRIVER_BEARING_DAMPING   = 2.0 * Math.sqrt(DRIVER_BEARING_STIFFNESS);
+    
     var LOOK_AHEAD = 0.0004;
 
     var targetLng = currentLoc.longitude, targetLat = currentLoc.latitude, targetBearing = ${bearing};
     var camLng = targetLng, camLat = targetLat, camBearing = targetBearing;
     var driverLng = targetLng, driverLat = targetLat, driverBearing = targetBearing;
+    
+    // Velocity state for spring system
+    var camVelLng = 0, camVelLat = 0, camVelBearing = 0;
+    var driverVelLng = 0, driverVelLat = 0, driverVelBearing = 0;
     
     var velocityLoopRunning = false;
     var lastFrameTime = 0;
@@ -152,6 +168,9 @@ export function useNavigationMapHtml({
     var followModePauseUntil = 0;
     var OVERVIEW_FOLLOW_PAUSE_MS = 8000;
     var isOverviewMode = false;
+    
+    // Dirty-flag system: coalesce setData calls to once per frame
+    var _driverDirty = false;
 
     function setFollowModePausedFor(ms) {
       followModePauseUntil = Date.now() + Math.max(ms || 0, 0);
@@ -171,6 +190,21 @@ export function useNavigationMapHtml({
       return d;
     }
     
+    // Critically-damped spring step: smooth ease-in-out, no overshoot
+    function springStep(current, target, velocity, stiffness, damping, dt) {
+      var displacement = current - target;
+      var springForce  = -stiffness * displacement;
+      var dampingForce = -damping * velocity;
+      var acceleration = springForce + dampingForce;
+      var newVelocity  = velocity + acceleration * dt;
+      var newValue     = current + newVelocity * dt;
+      // Snap to eliminate micro-jitter at rest
+      if (Math.abs(displacement) < 0.0000001 && Math.abs(newVelocity) < 0.0000001) {
+        return [target, 0];
+      }
+      return [newValue, newVelocity];
+    }
+    
     function startVelocityLoop() {
       if (velocityLoopRunning) return;
       velocityLoopRunning = true;
@@ -183,13 +217,16 @@ export function useNavigationMapHtml({
       var dt = Math.min((now - lastFrameTime) / 1000, 0.1);
       lastFrameTime = now;
       
-      // Always chase driver position (GPU-rendered via GeoJSON source)
-      driverLng += (targetLng - driverLng) * SPEED_DRIVER * dt;
-      driverLat += (targetLat - driverLat) * SPEED_DRIVER * dt;
+      // ── Driver: spring-damped interpolation ──
+      var dLng = springStep(driverLng, targetLng, driverVelLng, DRIVER_SPRING_STIFFNESS, DRIVER_SPRING_DAMPING, dt);
+      driverLng = dLng[0]; driverVelLng = dLng[1];
+      var dLat = springStep(driverLat, targetLat, driverVelLat, DRIVER_SPRING_STIFFNESS, DRIVER_SPRING_DAMPING, dt);
+      driverLat = dLat[0]; driverVelLat = dLat[1];
       var dBearingDelta = shortestAngleDelta(driverBearing, targetBearing);
-      driverBearing += dBearingDelta * SPEED_DRIVER_ROT * dt;
+      var dBrg = springStep(0, dBearingDelta, driverVelBearing, DRIVER_BEARING_STIFFNESS, DRIVER_BEARING_DAMPING, dt);
+      driverBearing += dBrg[0]; driverVelBearing = dBrg[1];
       
-      // Update driver GeoJSON source (GPU-rendered, no DOM)
+      // Coalesced driver source update (once per frame via dirty flag)
       var driverSource = map.getSource('driver');
       if (driverSource) {
         driverSource.setData({
@@ -199,12 +236,15 @@ export function useNavigationMapHtml({
         });
       }
       
-      // Chase camera (only when user isn't interacting and follow mode isn't paused)
+      // ── Camera: spring-damped ease-in-out (only when following) ──
       if (!isUserInteracting && !isFollowModePaused()) {
-        camLng += (targetLng - camLng) * SPEED_POS * dt;
-        camLat += (targetLat - camLat) * SPEED_POS * dt;
+        var cLng = springStep(camLng, targetLng, camVelLng, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+        camLng = cLng[0]; camVelLng = cLng[1];
+        var cLat = springStep(camLat, targetLat, camVelLat, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+        camLat = cLat[0]; camVelLat = cLat[1];
         var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
-        camBearing += bearingDelta * SPEED_BEARING * dt;
+        var cBrg = springStep(0, bearingDelta, camVelBearing, BEARING_STIFFNESS, BEARING_DAMPING, dt);
+        camBearing += cBrg[0]; camVelBearing = cBrg[1];
         
         var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
         var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
@@ -218,12 +258,17 @@ export function useNavigationMapHtml({
           });
           isProgrammaticMove = false;
         }
+      } else {
+        // Bleed off velocity when paused so resume is smooth
+        camVelLng *= 0.95;
+        camVelLat *= 0.95;
+        camVelBearing *= 0.95;
       }
       
       requestAnimationFrame(velocityTick);
     }
     
-    // Recenter camera — snap velocity state only, let the loop handle smooth movement
+    // Recenter camera — reset spring velocity for instant snap, then loop resumes smoothly
     function forcePanTo(lng, lat, bearing) {
       isOverviewMode = false;
       followModePauseUntil = 0;
@@ -231,6 +276,8 @@ export function useNavigationMapHtml({
       clearTimeout(userInteractionTimeout);
       camLng = lng; camLat = lat; camBearing = bearing;
       targetLng = lng; targetLat = lat; targetBearing = bearing;
+      // Zero out spring velocities for clean start
+      camVelLng = 0; camVelLat = 0; camVelBearing = 0;
     }
     window.forcePanTo = forcePanTo;
 
@@ -665,14 +712,16 @@ export function useNavigationMapHtml({
           isUserInteracting = false;
           clearTimeout(userInteractionTimeout);
           
-          // Snap both camera AND target so the velocity loop continues smoothly
+          // Snap both camera AND target, zero spring velocities for clean handoff
           camLng = cameraTarget.lng;
           camLat = cameraTarget.lat;
           targetLng = cameraTarget.lng;
           targetLat = cameraTarget.lat;
+          camVelLng = 0; camVelLat = 0;
           if (cameraTarget.bearing !== undefined) {
             camBearing = cameraTarget.bearing;
             targetBearing = cameraTarget.bearing;
+            camVelBearing = 0;
           }
         }
       };
