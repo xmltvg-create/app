@@ -18,6 +18,7 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - **Database**: MongoDB
 - **Optimization**: Google OR-Tools (v9.10.4067)
 - **Deployment**: Kubernetes with health probes
+- **Tunnel**: Cloudflare (replaced ngrok due to session limits)
 
 ## What's Been Implemented
 - Route Overview (`showRouteOverview()`)
@@ -27,14 +28,19 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Google OR-Tools route optimization
 - Kubernetes health probes hardening
 - Waypoint click ID mismatch fix (driving mode)
-- Expo tunnel configuration
+- Expo tunnel configuration (Cloudflare tunnel)
 - **Max Driving Mode waypoint visibility fix** (2026-03-26): ETA/distance stats and destination address now persist as overlay in immersive mode
+- **Completed stops persistence fix** (2026-03-26): Fixed 4 bugs causing completed waypoints to disappear from map after refresh/state change. Backend now returns all stops (completed + incomplete) from /api/optimize and /api/navigation. Frontend GeoJSON builders use stop.order for stable labels.
 
 ## Key API Endpoints
 - `GET /`: Root health probe
+- `GET /api/stops`: Returns ALL stops including completed
+- `POST /api/stops/{id}/complete`: Mark stop as delivered
+- `POST /api/stops/{id}/uncomplete`: Revert to pending
 - `POST /api/stops/{id}/regeocode`: Re-geocode address
 - `DELETE /api/stops/{id}`: Delete stop
-- `POST /api/optimize`: Route optimization (supports `algorithm: "ortools"`)
+- `POST /api/optimize`: Route optimization (returns completed stops appended)
+- `GET /api/navigation`: Navigation data (includes completed stops + accurate completed_count)
 
 ## Backlog
 - P2: Delivery Proof Photos
@@ -49,5 +55,6 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 
 ## Critical Notes
 - OR-Tools pinned to 9.10.4067 (protobuf conflicts)
-- Expo runs with `--tunnel` mode
+- Expo runs via Cloudflare tunnel (ngrok at session capacity)
 - Backend `GET /` must remain decoupled from MongoDB
+- Cloudflare tunnel URL changes on restart — update .env accordingly
