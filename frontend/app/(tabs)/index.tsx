@@ -2150,7 +2150,7 @@ export default function RouteScreen() {
                     )}
                   </View>
 
-                  {selectedStopMetadataEntries.length > 0 && (
+                  {viewMode !== 'navigating' && selectedStopMetadataEntries.length > 0 && (
                     <View style={styles.stopModalMetaCard} testID="sidebar-stop-geocode-metadata-box">
                       <View style={styles.stopModalMetaHeader}>
                         <Ionicons name="information-circle-outline" size={16} color="#2563eb" />
