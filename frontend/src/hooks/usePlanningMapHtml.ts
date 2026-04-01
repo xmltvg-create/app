@@ -93,7 +93,14 @@ export function usePlanningMapHtml({
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; }
     #map { width: 100%; height: 100%; }
-    .mapboxgl-popup-content { border-radius: 8px; padding: 8px 12px; font-family: -apple-system, system-ui, sans-serif; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+    .mapboxgl-popup-content { background: rgba(15,23,42,0.92); color: #e2e8f0; border-radius: 10px; padding: 12px 16px; font-family: -apple-system, system-ui, sans-serif; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 1px solid rgba(99,102,241,0.3); max-width: 280px; }
+    .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: rgba(15,23,42,0.92); }
+    .mapboxgl-popup-anchor-top .mapboxgl-popup-tip { border-bottom-color: rgba(15,23,42,0.92); }
+    .mapboxgl-popup-close-button { color: #94a3b8; font-size: 18px; padding: 4px 8px; }
+    .parcel-popup-title { font-weight: 700; font-size: 14px; color: #f1f5f9; margin-bottom: 4px; }
+    .parcel-popup-addr { color: #93c5fd; font-size: 12px; }
+    .parcel-popup-coords { color: #64748b; font-size: 11px; margin-top: 6px; }
+    .parcel-popup-loading { font-style: italic; }
     /* Lasso Drawing Canvas */
     #draw-canvas {
       display: none;
@@ -149,6 +156,45 @@ export function usePlanningMapHtml({
     
     // ========== VECTOR LAYERS (GPU-RENDERED) ==========
     map.on('load', function() {
+      // --- Property Parcel Boundary Layers (building footprints) ---
+      map.addLayer({
+        id: 'parcel-fill',
+        type: 'fill',
+        source: 'composite',
+        'source-layer': 'building',
+        paint: {
+          'fill-color': '#6366f1',
+          'fill-opacity': 0.15
+        }
+      });
+      map.addLayer({
+        id: 'parcel-outline',
+        type: 'line',
+        source: 'composite',
+        'source-layer': 'building',
+        paint: {
+          'line-color': '#4f46e5',
+          'line-width': 1.5,
+          'line-opacity': 0.7
+        }
+      });
+      map.addSource('parcel-highlight', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+      });
+      map.addLayer({
+        id: 'parcel-highlight-fill',
+        type: 'fill',
+        source: 'parcel-highlight',
+        paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.3 }
+      });
+      map.addLayer({
+        id: 'parcel-highlight-outline',
+        type: 'line',
+        source: 'parcel-highlight',
+        paint: { 'line-color': '#2563eb', 'line-width': 2.5, 'line-opacity': 0.9 }
+      });
+      
       // --- Current location (blue dot via circle layer) ---
       if (currentLoc) {
         map.addSource('current-location', {
@@ -395,6 +441,88 @@ export function usePlanningMapHtml({
       map.on('mouseleave', 'clusters', function() { map.getCanvas().style.cursor = ''; });
       map.on('mouseenter', 'unclustered-point', function() { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'unclustered-point', function() { map.getCanvas().style.cursor = ''; });
+      
+      // --- Parcel hover & click interactions ---
+      var currentParcelPopup = null;
+      
+      map.on('mousemove', 'parcel-fill', function(e) {
+        if (!e.features || !e.features.length) return;
+        map.getCanvas().style.cursor = 'pointer';
+        var src = map.getSource('parcel-highlight');
+        if (src) src.setData({ type: 'FeatureCollection', features: [e.features[0]] });
+      });
+      map.on('mouseleave', 'parcel-fill', function() {
+        map.getCanvas().style.cursor = '';
+        if (!currentParcelPopup) {
+          var src = map.getSource('parcel-highlight');
+          if (src) src.setData({ type: 'FeatureCollection', features: [] });
+        }
+      });
+      
+      map.on('click', 'parcel-fill', function(e) {
+        var stopFeatures = map.queryRenderedFeatures(e.point, { layers: ['unclustered-point'] });
+        if (stopFeatures.length > 0) return;
+        if (!e.features || !e.features.length) return;
+        var feature = e.features[0];
+        var coords = e.lngLat;
+        
+        var src = map.getSource('parcel-highlight');
+        if (src) src.setData({ type: 'FeatureCollection', features: [feature] });
+        
+        if (currentParcelPopup) currentParcelPopup.remove();
+        
+        var props = feature.properties || {};
+        var typeLabel = props.type ? props.type.charAt(0).toUpperCase() + props.type.slice(1) : 'Property';
+        var heightInfo = props.height ? ' &middot; ' + Math.round(props.height) + 'm' : '';
+        
+        var popupHtml = '<div class="parcel-popup">' +
+          '<div class="parcel-popup-title">' + typeLabel + heightInfo + '</div>' +
+          '<div class="parcel-popup-addr parcel-popup-loading">Loading address...</div>' +
+          '<div class="parcel-popup-coords">' + coords.lat.toFixed(6) + ', ' + coords.lng.toFixed(6) + '</div>' +
+          '</div>';
+        
+        currentParcelPopup = new mapboxgl.Popup({ closeOnClick: true, offset: [0, -5], maxWidth: '280px', className: 'parcel-popup-container' })
+          .setLngLat([coords.lng, coords.lat])
+          .setHTML(popupHtml)
+          .addTo(map);
+        
+        currentParcelPopup.on('close', function() {
+          var s = map.getSource('parcel-highlight');
+          if (s) s.setData({ type: 'FeatureCollection', features: [] });
+          currentParcelPopup = null;
+        });
+        
+        fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/' + coords.lng + ',' + coords.lat + '.json?access_token=' + mapboxgl.accessToken + '&types=address&limit=1')
+          .then(function(r) { return r.json(); })
+          .then(function(data) {
+            if (data.features && data.features[0] && currentParcelPopup) {
+              var addr = data.features[0].place_name;
+              var el = currentParcelPopup.getElement();
+              if (el) {
+                var addrEl = el.querySelector('.parcel-popup-addr');
+                if (addrEl) { addrEl.textContent = addr; addrEl.classList.remove('parcel-popup-loading'); }
+              }
+              window.safePostMessage({ type: 'PARCEL_CLICKED', lat: coords.lat, lng: coords.lng, address: addr });
+            }
+          })
+          .catch(function() {
+            if (currentParcelPopup) {
+              var el = currentParcelPopup.getElement();
+              if (el) {
+                var addrEl = el.querySelector('.parcel-popup-addr');
+                if (addrEl) { addrEl.textContent = coords.lat.toFixed(6) + ', ' + coords.lng.toFixed(6); addrEl.classList.remove('parcel-popup-loading'); }
+              }
+            }
+          });
+      });
+      
+      // Toggle parcel visibility (callable from React Native via injectJS)
+      window.toggleParcelBoundaries = function(visible) {
+        var v = visible ? 'visible' : 'none';
+        ['parcel-fill', 'parcel-outline', 'parcel-highlight-fill', 'parcel-highlight-outline'].forEach(function(id) {
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+        });
+      };
       
       // Fit bounds
       if (stopsGeoJSON.features.length > 0) {

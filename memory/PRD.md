@@ -33,6 +33,14 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - **ALNS Frontend Picker Cache Fix** (2026-04-01):
   - Cleared stale Metro cache that prevented the new option from rendering
   - Verified via screenshot: ALNS option now visible in algorithm picker modal
+- **Property Parcel Boundary Layers** (2026-04-01):
+  - Planning map: Indigo fill + purple outline on all building footprints (Mapbox composite/building)
+  - Highlight layer (GeoJSON) for hover/click interaction
+  - Click popup with reverse-geocoded address via Mapbox Geocoding API
+  - Hover cursor change + highlight on desktop
+  - `toggleParcelBoundaries()` injectable function for React Native control
+  - Navigation map: Same layers added in `style.load` handler
+  - Files: `usePlanningMapHtml.ts`, `useNavigationMapHtml.ts`
 
 ## Key API Endpoints
 - `GET /`: Root health probe
