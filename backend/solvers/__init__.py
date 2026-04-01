@@ -347,10 +347,11 @@ def alns_hybrid_optimize(
     """
     n = len(stops)
     if n <= 3:
-        # Trivial: try all permutations
+        # Trivial: try all permutations starting from start_index
         if n <= 1:
             return stops[:]
-        best = list(range(n))
+        # Initialize best with a valid route starting from start_index
+        best = [start_index] + [i for i in range(n) if i != start_index]
         best_c = route_cost(best, distance_matrix)
         from itertools import permutations
         for perm in permutations(range(n)):

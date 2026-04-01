@@ -22,6 +22,11 @@ ORTOOLS_IMPORT_ERROR: Optional[str] = None
 try:
     from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 except Exception as _ortools_exc:
+    pass
+
+try:
+    from solvers import alns_hybrid_optimize
+except Exception as _alns_exc:
     ORTOOLS_AVAILABLE = False
     ORTOOLS_IMPORT_ERROR = str(_ortools_exc)
 
@@ -2227,7 +2232,7 @@ class RefinementSection(BaseModel):
     stop_ids: List[str]  # IDs of stops in this section
 
 class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, ortools, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
+    algorithm: str = "auto"  # auto, alns, ortools, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
     current_latitude: Optional[float] = None
     current_longitude: Optional[float] = None
     use_current_location: bool = True
@@ -2362,7 +2367,21 @@ def optimize_segment(stops: List[dict], algorithm: str, start_point: dict = None
     distance_matrix = calculate_distance_matrix(working_stops)
     
     # Apply optimization algorithm
-    if algorithm == 'ortools':
+    if algorithm == 'alns':
+        try:
+            optimized = alns_hybrid_optimize(
+                working_stops,
+                distance_matrix,
+                start_index=start_idx,
+                time_limit_seconds=6,
+            )
+        except Exception as exc:
+            logger.warning("ALNS segment optimization failed, using 2-Opt fallback: %s", exc)
+            nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
+            route_indices = [working_stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized = [working_stops[i] for i in improved_indices]
+    elif algorithm == 'ortools':
         try:
             optimized = ortools_optimize(
                 working_stops,
@@ -2401,7 +2420,8 @@ async def optimize_route(
     """Optimize route order using various algorithms
     
     Algorithms:
-    - auto: Smart selection based on stop count (uses LLM for small routes, heuristics for large)
+    - auto: Smart selection based on stop count (ALNS for 10+ stops, 2-opt for small)
+    - alns: ALNS Hybrid Metaheuristic (NN construction + ALNS/SA + Local Search polish)
     - ortools: Google OR-Tools guided local search (single-vehicle, time-first)
     - nearest_neighbor: Greedy approach, fast O(n²)
     - two_opt: Improvement heuristic, good quality
@@ -2696,12 +2716,10 @@ async def optimize_route(
     if algorithm_used == "auto":
         if len(stops) <= 10:
             algorithm_used = "two_opt"
-        elif len(stops) <= 25:
-            algorithm_used = "simulated_annealing"
-        elif len(stops) <= 50:
-            algorithm_used = "genetic"
+        elif len(stops) <= 60:
+            algorithm_used = "alns"  # ALNS excels at 10-60 stops
         else:
-            algorithm_used = "nearest_neighbor"  # Fast for large routes
+            algorithm_used = "alns"  # ALNS handles large routes well with anytime budget
     
     # Apply selected algorithm
     if algorithm_used == "generoute":
@@ -2741,6 +2759,24 @@ async def optimize_route(
                 optimized_stops = [s for s in optimized_stops if s.get("id") != "current_location"]
             reasoning = "Mapbox failed, used 2-Opt fallback"
             
+    elif algorithm_used == "alns":
+        try:
+            alns_time_limit = max(4, min(15, 8 + len(stops) // 10))
+            optimized_stops = alns_hybrid_optimize(
+                stops,
+                distance_matrix,
+                start_index=start_index,
+                time_limit_seconds=alns_time_limit,
+            )
+            reasoning = "Optimized using ALNS Hybrid Metaheuristic (NN + ALNS/SA + Local Search)"
+        except Exception as e:
+            logger.warning("ALNS optimization failed, using 2-Opt fallback: %s", e)
+            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            route_indices = [stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized_stops = [stops[i] for i in improved_indices]
+            reasoning = f"ALNS failed ({str(e)[:80]}), used 2-Opt fallback"
+
     elif algorithm_used == "ortools":
         try:
             ortools_time_limit = max(4, min(20, 8 + len(stops) // 8))
@@ -2836,6 +2872,13 @@ async def list_optimization_algorithms(response: Response):
                 "name": "Auto Select",
                 "description": "Automatically selects the best algorithm based on route size",
                 "best_for": "All route sizes"
+            },
+            {
+                "id": "alns",
+                "name": "ALNS Hybrid",
+                "description": "Adaptive Large Neighbourhood Search with Simulated Annealing and Local Search polish",
+                "best_for": "Medium to large routes (10-100+ stops)",
+                "complexity": "O(iterations × n)"
             },
             {
                 "id": "ortools",
