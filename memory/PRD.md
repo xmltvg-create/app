@@ -30,6 +30,9 @@ A route delivery management app built with React Native/Expo frontend and FastAP
   - Backend: Auto-selection uses ALNS for 10+ stops
   - Frontend: Added to algorithm picker UI as "Hybrid Metaheuristic"
   - 34/34 backend tests passing
+- **ALNS Frontend Picker Cache Fix** (2026-04-01):
+  - Cleared stale Metro cache that prevented the new option from rendering
+  - Verified via screenshot: ALNS option now visible in algorithm picker modal
 
 ## Key API Endpoints
 - `GET /`: Root health probe
