@@ -65,6 +65,22 @@ export interface StopUpdate {
   order?: number;
 }
 
+interface ShadowResult {
+  algorithm: string;
+  total_distance_km: number;
+  time_ms: number;
+  savings_km: number;
+  quality?: {
+    backtrack_count: number;
+    backtrack_ratio: number;
+    longest_leg_km: number;
+    shortest_leg_km: number;
+    leg_variance: number;
+    cluster_score: number;
+  };
+  error?: string | null;
+}
+
 interface OptimizeResult {
   message: string;
   algorithm: string;
@@ -73,6 +89,29 @@ interface OptimizeResult {
   stop_count: number;
   started_from_current_location: boolean;
   stops: Stop[];
+  shadow?: ShadowResult | null;
+}
+
+export interface BenchmarkResult {
+  algorithm: string;
+  total_distance_km: number;
+  time_ms: number;
+  quality?: {
+    backtrack_count: number;
+    backtrack_ratio: number;
+    longest_leg_km: number;
+    shortest_leg_km: number;
+    leg_variance: number;
+    cluster_score: number;
+  };
+  error?: string | null;
+}
+
+interface BenchmarkResponse {
+  stop_count: number;
+  results: BenchmarkResult[];
+  winner: string | null;
+  started_from_current_location: boolean;
 }
 
 interface OptimizationHub {
@@ -100,12 +139,15 @@ interface StopsStore {
   stops: Stop[];
   loading: boolean;
   optimizing: boolean;
+  benchmarking: boolean;
+  lastBenchmark: BenchmarkResponse | null;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
   deleteStop: (id: string) => Promise<void>;
   reorderStops: (stopIds: string[]) => Promise<void>;
   optimizeRoute: (options?: OptimizeOptions) => Promise<OptimizeResult | null>;
+  benchmarkRoute: (currentLatitude?: number, currentLongitude?: number) => Promise<BenchmarkResponse | null>;
   completeStop: (id: string) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
@@ -133,6 +175,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   stops: [],
   loading: false,
   optimizing: false,
+  benchmarking: false,
+  lastBenchmark: null,
 
   fetchStops: async () => {
     set({ loading: true });
@@ -285,6 +329,31 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
   clearStops: () => {
     set({ stops: [] });
+  },
+
+  benchmarkRoute: async (currentLatitude?: number, currentLongitude?: number) => {
+    set({ benchmarking: true, lastBenchmark: null });
+    try {
+      const body: Record<string, unknown> = {};
+      if (currentLatitude && currentLongitude) {
+        body.current_latitude = currentLatitude;
+        body.current_longitude = currentLongitude;
+        body.use_current_location = true;
+      }
+      const response = await authFetch(`${BACKEND_URL}/api/benchmark`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error('Benchmark failed');
+      const data: BenchmarkResponse = await response.json();
+      set({ lastBenchmark: data, benchmarking: false });
+      return data;
+    } catch (error) {
+      console.error('Benchmark error:', error);
+      set({ benchmarking: false });
+      return null;
+    }
   },
 
   deleteAllStops: async () => {

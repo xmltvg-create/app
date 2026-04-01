@@ -48,6 +48,7 @@ interface SidebarProps {
   onImport: () => void;
   onOptimize: () => void;
   onShowAlgorithmPicker: () => void;
+  onBenchmark: () => void;
   onStartNavigation: () => void;
   onStopNavigation: () => void;
   onNewRoute: () => void;
@@ -83,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onImport,
   onOptimize,
   onShowAlgorithmPicker,
+  onBenchmark,
   onStartNavigation,
   onStopNavigation,
   onNewRoute,
@@ -231,6 +233,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Ionicons name="chevron-down" size={16} color="#fff" />
                 </TouchableOpacity>
               </View>
+
+              <TouchableOpacity
+                style={[styles.actionBtn, stops.length < 2 && styles.actionBtnDisabled]}
+                onPress={onBenchmark}
+                disabled={stops.length < 2}
+                data-testid="benchmark-btn"
+              >
+                <Ionicons name="speedometer" size={20} color="#818cf8" />
+                <Text style={styles.actionBtnText}>Benchmark</Text>
+              </TouchableOpacity>
 
               <TouchableOpacity
                 style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}

@@ -2853,6 +2853,16 @@ async def optimize_route(
         coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
         total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
     
+    # Shadow-test: run the best alternative algorithm for comparison
+    shadow = None
+    SHADOW_CANDIDATES = ["alns", "ortools", "two_opt"]
+    shadow_algo = next((a for a in SHADOW_CANDIDATES if a != algorithm_used), None)
+    if shadow_algo and len(stops) >= 2:
+        shadow = _run_algorithm_benchmark(shadow_algo, stops, distance_matrix, start_index)
+        # Remove current_location from shadow if present
+        if shadow.get("error") is None:
+            shadow["savings_km"] = round(shadow["total_distance_km"] - total_distance, 3)
+
     return {
         "message": "Route optimized",
         "algorithm": algorithm_used,
@@ -2860,7 +2870,8 @@ async def optimize_route(
         "total_distance_km": round(total_distance, 2),
         "stop_count": len(optimized_stops),
         "started_from_current_location": current_loc_stop is not None,
-        "stops": optimized_stops + completed_stops
+        "stops": optimized_stops + completed_stops,
+        "shadow": shadow,
     }
 
 @api_router.get("/optimize/algorithms")
@@ -2940,6 +2951,172 @@ async def list_optimization_algorithms(response: Response):
             },
         ]
     }
+
+# ===================== Benchmark & Shadow-Testing =====================
+
+def compute_route_quality_metrics(stops: List[dict], distance_matrix: List[List[float]], route_indices: List[int]) -> Dict[str, Any]:
+    """Compute route quality metrics beyond raw distance."""
+    n = len(route_indices)
+    if n < 2:
+        return {"backtrack_count": 0, "backtrack_ratio": 0.0, "longest_leg_km": 0.0, "shortest_leg_km": 0.0, "leg_variance": 0.0, "cluster_score": 1.0}
+
+    legs = []
+    for i in range(n - 1):
+        legs.append(distance_matrix[route_indices[i]][route_indices[i + 1]])
+
+    # Backtracking: a leg that increases bearing by >120° relative to previous
+    backtrack_count = 0
+    for i in range(1, len(legs)):
+        if i + 1 < n:
+            a = route_indices[i - 1]
+            b = route_indices[i]
+            c = route_indices[i + 1]
+            # Simple heuristic: if going to c is further from a than b is, we're backtracking
+            dist_a_c = distance_matrix[a][c]
+            dist_a_b = distance_matrix[a][b]
+            dist_b_c = distance_matrix[b][c]
+            if dist_a_c < dist_a_b and dist_b_c > 0:
+                backtrack_count += 1
+
+    longest_leg = max(legs) if legs else 0.0
+    shortest_leg = min(legs) if legs else 0.0
+    mean_leg = sum(legs) / len(legs) if legs else 0.0
+    variance = sum((l - mean_leg) ** 2 for l in legs) / len(legs) if legs else 0.0
+
+    # Cluster coherence: ratio of sequential neighbor distances vs random shuffle average
+    total_dist = sum(legs)
+    all_distances = [distance_matrix[i][j] for i in range(len(distance_matrix)) for j in range(len(distance_matrix)) if i != j]
+    avg_random_dist = sum(all_distances) / len(all_distances) if all_distances else 1.0
+    expected_random_total = avg_random_dist * (n - 1)
+    cluster_score = round(1.0 - (total_dist / expected_random_total) if expected_random_total > 0 else 0.0, 4)
+
+    return {
+        "backtrack_count": backtrack_count,
+        "backtrack_ratio": round(backtrack_count / max(n - 2, 1), 4),
+        "longest_leg_km": round(longest_leg, 3),
+        "shortest_leg_km": round(shortest_leg, 3),
+        "leg_variance": round(variance, 4),
+        "cluster_score": max(0.0, cluster_score),
+    }
+
+
+def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: List[List[float]], start_index: int) -> Dict[str, Any]:
+    """Run a single algorithm and collect metrics. Returns dict with results or error."""
+    import time as _bench_time
+    t0 = _bench_time.perf_counter()
+    error = None
+    optimized = []
+
+    try:
+        if algo_id == "alns":
+            time_limit = max(3, min(10, 5 + len(stops) // 15))
+            optimized = alns_hybrid_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
+        elif algo_id == "ortools":
+            time_limit = max(3, min(12, 5 + len(stops) // 10))
+            optimized = ortools_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
+        elif algo_id == "nearest_neighbor":
+            optimized = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        elif algo_id == "two_opt":
+            nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            ri = [stops.index(s) for s in nn]
+            improved = two_opt_improve(ri, distance_matrix)
+            optimized = [stops[i] for i in improved]
+        elif algo_id == "simulated_annealing":
+            iters = min(8000, 3000 + len(stops) * 60)
+            optimized = simulated_annealing_optimize(stops, distance_matrix, start_index, iterations=iters)
+        elif algo_id == "genetic":
+            gens = min(150, 60 + len(stops))
+            pop = max(25, min(40, len(stops)))
+            optimized = genetic_algorithm_optimize(stops, distance_matrix, start_index, generations=gens, population_size=pop)
+        elif algo_id == "clarke_wright":
+            optimized = clarke_wright_savings(stops, distance_matrix, start_index)
+        else:
+            error = f"Unknown algorithm: {algo_id}"
+    except Exception as exc:
+        error = str(exc)[:120]
+
+    elapsed_ms = round((_bench_time.perf_counter() - t0) * 1000, 1)
+
+    if error or not optimized:
+        return {"algorithm": algo_id, "error": error or "No result", "time_ms": elapsed_ms}
+
+    # Build route indices for metrics
+    id_to_idx = {id(s): i for i, s in enumerate(stops)}
+    route_indices = [id_to_idx.get(id(s), 0) for s in optimized]
+
+    total_dist = 0.0
+    for i in range(len(route_indices) - 1):
+        total_dist += distance_matrix[route_indices[i]][route_indices[i + 1]]
+
+    quality = compute_route_quality_metrics(stops, distance_matrix, route_indices)
+
+    return {
+        "algorithm": algo_id,
+        "total_distance_km": round(total_dist, 3),
+        "time_ms": elapsed_ms,
+        "quality": quality,
+        "error": None,
+    }
+
+
+class BenchmarkRequest(BaseModel):
+    current_latitude: Optional[float] = None
+    current_longitude: Optional[float] = None
+    use_current_location: bool = False
+    algorithms: Optional[List[str]] = None  # None = all local algorithms
+
+
+@api_router.post("/benchmark")
+async def benchmark_algorithms(
+    request: BenchmarkRequest = BenchmarkRequest(),
+    current_user: User = Depends(get_current_user),
+):
+    """Run all (or selected) algorithms on the current route and return comparison metrics."""
+    all_user_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    stops = [s for s in all_user_stops if not s.get("completed")]
+
+    if len(stops) < 2:
+        raise HTTPException(status_code=400, detail="Need at least 2 incomplete stops to benchmark")
+
+    start_index = 0
+    if request.use_current_location and request.current_latitude and request.current_longitude:
+        current_loc = {
+            "id": "current_location",
+            "address": "Current Location",
+            "latitude": request.current_latitude,
+            "longitude": request.current_longitude,
+            "completed": False,
+        }
+        stops = [current_loc] + stops
+        start_index = 0
+
+    distance_matrix = calculate_distance_matrix(stops)
+
+    LOCAL_ALGORITHMS = ["alns", "ortools", "nearest_neighbor", "two_opt", "simulated_annealing", "genetic", "clarke_wright"]
+    algos_to_run = request.algorithms if request.algorithms else LOCAL_ALGORITHMS
+
+    # Run each algorithm (sequentially to avoid CPU contention skewing times)
+    results = []
+    for algo_id in algos_to_run:
+        if algo_id not in LOCAL_ALGORITHMS:
+            continue
+        r = _run_algorithm_benchmark(algo_id, stops, distance_matrix, start_index)
+        results.append(r)
+
+    # Sort by distance (best first), errors last
+    successful = [r for r in results if r.get("error") is None]
+    failed = [r for r in results if r.get("error") is not None]
+    successful.sort(key=lambda r: r["total_distance_km"])
+
+    winner = successful[0]["algorithm"] if successful else None
+
+    return {
+        "stop_count": len(stops),
+        "results": successful + failed,
+        "winner": winner,
+        "started_from_current_location": start_index == 0 and request.use_current_location,
+    }
+
 
 # ===================== Generoute API Endpoints =====================
 

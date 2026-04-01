@@ -28,6 +28,7 @@ import * as Haptics from 'expo-haptics';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
+import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { MapViewComponent, MapViewRef } from '../../src/components/MapView';
 import { DrawingOverlay } from '../../src/components/DrawingOverlay';
 import { MapContainer } from '../../src/components/route/MapContainer';
@@ -100,6 +101,7 @@ export default function RouteScreen() {
   
   // Algorithm selection
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
+  const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
     'auto' | 'alns' | 'ortools' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
@@ -481,16 +483,31 @@ export default function RouteScreen() {
       // No need to fetchStops() - it was causing a race condition where
       // the DB wasn't fully updated yet
       
+      // Build shadow comparison text
+      const shadow = (result as any).shadow;
+      let shadowText = '';
+      if (shadow && !shadow.error) {
+        const algoNames: Record<string, string> = { alns: 'ALNS', ortools: 'OR-Tools', two_opt: '2-Opt' };
+        const name = algoNames[shadow.algorithm] || shadow.algorithm;
+        if (shadow.savings_km < 0) {
+          shadowText = `\nShadow: ${name} saved ${Math.abs(shadow.savings_km).toFixed(1)}km (${shadow.total_distance_km.toFixed(1)}km)`;
+        } else if (shadow.savings_km > 0) {
+          shadowText = `\nShadow: ${name} was ${shadow.savings_km.toFixed(1)}km longer`;
+        } else {
+          shadowText = `\nShadow: ${name} matched distance`;
+        }
+      }
+
       // Show optimization result
       Alert.alert(
-        '🚀 Route Optimized',
+        'Route Optimized',
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
-        `${result.reasoning}`,
+        `${result.reasoning}${shadowText}`,
         [
           { text: 'Done', style: 'cancel' },
           { 
-            text: '✏️ Refine', 
+            text: 'Refine', 
             style: 'default',
             onPress: () => {
               enterRefineMode();
@@ -1856,6 +1873,7 @@ export default function RouteScreen() {
           onImport={() => router.push('/import')}
           onOptimize={handleOptimize}
           onShowAlgorithmPicker={() => setShowAlgorithmPicker(true)}
+          onBenchmark={() => setShowBenchmarkModal(true)}
           onStartNavigation={startNavigation}
           onStopNavigation={stopNavigation}
           onNewRoute={handleNewRoute}
@@ -2040,6 +2058,12 @@ export default function RouteScreen() {
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {/* Benchmark Modal */}
+      <BenchmarkModal
+        visible={showBenchmarkModal}
+        onClose={() => setShowBenchmarkModal(false)}
+      />
 
       {/* Stop Details Modal */}
       <Modal
