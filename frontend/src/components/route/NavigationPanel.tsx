@@ -192,27 +192,6 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
           ) : null}
 
-          {geocodeMetaEntries.length > 0 ? (
-            <View style={styles.immersiveMetaBox} testID="navigation-geocode-metadata-box">
-              <View style={styles.immersiveMetaHeader}>
-                <Ionicons name="information-circle-outline" size={14} color="#60a5fa" />
-                <Text style={styles.immersiveMetaTitle}>Geocoding Metadata</Text>
-              </View>
-              <ScrollView style={styles.immersiveMetaList} nestedScrollEnabled>
-                {geocodeMetaEntries.map((entry) => (
-                  <View
-                    key={entry.key}
-                    style={styles.immersiveMetaRow}
-                    testID={`navigation-geocode-meta-${entry.key}`}
-                  >
-                    <Text style={styles.immersiveMetaLabel}>{entry.label}</Text>
-                    <Text style={styles.immersiveMetaValue}>{entry.value}</Text>
-                  </View>
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
-
           {/* Quick Actions */}
           <View style={styles.immersiveQuickRow}>
             <TouchableOpacity
