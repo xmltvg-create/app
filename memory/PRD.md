@@ -1,13 +1,13 @@
 # Route Delivery App - PRD
 
 ## Original Problem Statement
-A route delivery management app built with React Native/Expo frontend and FastAPI backend. Features include route planning, Mapbox-powered navigation, XLS import, stop management, route optimization (including Google OR-Tools), and a full driving mode HUD.
+A route delivery management app built with React Native/Expo frontend and FastAPI backend. Features include route planning, Mapbox-powered navigation, XLS import, stop management, route optimization (including Google OR-Tools and ALNS Hybrid Metaheuristic), and a full driving mode HUD.
 
 ## Architecture
 - **Frontend**: React Native Expo with Mapbox GL JS via WebView
 - **Backend**: FastAPI + Motor (async MongoDB)
 - **Database**: MongoDB
-- **Optimization**: Google OR-Tools (v9.10.4067)
+- **Optimization**: ALNS Hybrid Metaheuristic (default for 10+ stops), Google OR-Tools (v9.10.4067), and legacy heuristics
 - **Deployment**: Kubernetes with health probes
 - **Tunnel**: Cloudflare (replaced ngrok due to session limits)
 
@@ -22,18 +22,18 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Expo tunnel configuration (Cloudflare tunnel)
 - Max Driving Mode waypoint visibility fix
 - Completed stops persistence fix (4 bugs across backend & frontend)
-- Map overview zoom/center persistence fix (persistent `isOverviewMode` flag)
-- **60 FPS+ Map Performance Overhaul** (2026-03-27):
-  - Critically-damped spring physics for driver marker & camera interpolation (replaces linear lerp)
-  - Separate spring constants for driver (faster: stiffness 16) vs camera (smoother: stiffness 12)
-  - Spring velocity state with proper jitter elimination at rest
-  - Velocity bleed-off when paused for smooth resume
-  - rAF-aligned 16ms throttle with coalescing (replaced 100ms setTimeout)
-  - GPU CSS hints (will-change, translateZ, backface-visibility)
-  - Removed console.log spam from hot loop
-  - Spring velocity reset on leg transitions and recenter
-  - Init useEffect guarded with ref (fires once, not every 800ms)
-  - useMemo deps stabilized (removed stops/currentLeg/currentLegIndex)
+- Map overview zoom/center persistence fix
+- **60 FPS+ Map Performance Overhaul** (2026-03-27): Spring physics, rAF debouncing, GPU hints
+- **ALNS Hybrid Metaheuristic Solver** (2026-04-01):
+  - Phase 1: Nearest Neighbour constructive heuristic
+  - Phase 2: ALNS (Adaptive Large Neighbourhood Search) with Simulated Annealing acceptance
+    - 3 Destroy operators: Random, Worst, Shaw (cluster) removal
+    - 3 Repair operators: Greedy, Regret-2, Regret-3 insertion
+    - Adaptive operator weights via roulette-wheel selection
+  - Phase 3: Local Search polish (2-opt + Or-opt)
+  - Default algorithm for auto-selection (10+ stops)
+  - Integrated into both standard and hub-based segmented optimization
+  - 34/34 backend tests passing
 
 ## Key API Endpoints
 - `GET /`: Root health probe
@@ -42,10 +42,11 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - `POST /api/stops/{id}/uncomplete`: Revert to pending
 - `POST /api/stops/{id}/regeocode`: Re-geocode address
 - `DELETE /api/stops/{id}`: Delete stop
-- `POST /api/optimize`: Route optimization (returns completed stops appended)
+- `POST /api/optimize`: Route optimization (supports: auto, alns, ortools, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute)
 - `GET /api/navigation`: Navigation data (includes completed stops)
 
 ## Backlog
+- P1: Benchmarking & Shadow-testing framework (ALNS vs OR-Tools comparison)
 - P2: Delivery Proof Photos
 - P2: Customer ETA Link
 - P2: Route History & Stats
@@ -53,11 +54,12 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - P3: Route Line Mode Toggle
 
 ## Refactoring Needed
-- `backend/server.py` (~3600 lines) — split into modular route files
-- `frontend/app/(tabs)/index.tsx` (~3600 lines) — extract modal & picker components
+- `backend/server.py` (~3700 lines) - split into modular route files
+- `frontend/app/(tabs)/index.tsx` (~3600 lines) - extract modal & picker components
 
 ## Critical Notes
 - OR-Tools pinned to 9.10.4067 (protobuf conflicts)
 - Expo runs via Cloudflare tunnel (ngrok at session capacity)
 - Backend `GET /` must remain decoupled from MongoDB
-- Cloudflare tunnel URL changes on restart — update .env accordingly
+- Cloudflare tunnel URL changes on restart - update .env accordingly
+- Map HTML in useNavigationMapHtml.ts generates ONCE; data updates via injectJS only
