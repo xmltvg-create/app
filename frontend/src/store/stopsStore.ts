@@ -135,12 +135,31 @@ interface OptimizeOptions {
   sections?: RefinementSection[];  // For route refinement - lasso-drawn sections
 }
 
+export interface AlgorithmRecommendation {
+  algorithm: string;
+  confidence: number;
+  reasoning: string;
+  alternatives?: string[];
+}
+
+export interface RouteCharacteristics {
+  stop_count: number;
+  spread_km: number;
+  avg_distance_km: number;
+  avg_nn_distance_km: number;
+  cluster_ratio: number;
+  cluster_count: number;
+  complexity: string;
+}
+
 interface StopsStore {
   stops: Stop[];
   loading: boolean;
   optimizing: boolean;
   benchmarking: boolean;
   lastBenchmark: BenchmarkResponse | null;
+  recommendation: AlgorithmRecommendation | null;
+  routeCharacteristics: RouteCharacteristics | null;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -148,6 +167,7 @@ interface StopsStore {
   reorderStops: (stopIds: string[]) => Promise<void>;
   optimizeRoute: (options?: OptimizeOptions) => Promise<OptimizeResult | null>;
   benchmarkRoute: (currentLatitude?: number, currentLongitude?: number) => Promise<BenchmarkResponse | null>;
+  fetchRecommendation: () => Promise<void>;
   completeStop: (id: string) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
@@ -177,6 +197,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   optimizing: false,
   benchmarking: false,
   lastBenchmark: null,
+  recommendation: null,
+  routeCharacteristics: null,
 
   fetchStops: async () => {
     set({ loading: true });
@@ -329,6 +351,20 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
   clearStops: () => {
     set({ stops: [] });
+  },
+
+  fetchRecommendation: async () => {
+    try {
+      const response = await authFetch(`${BACKEND_URL}/api/optimize/recommend`);
+      if (!response.ok) return;
+      const data = await response.json();
+      set({
+        recommendation: data.recommendation,
+        routeCharacteristics: data.characteristics,
+      });
+    } catch (error) {
+      console.error('Recommendation fetch error:', error);
+    }
   },
 
   benchmarkRoute: async (currentLatitude?: number, currentLongitude?: number) => {

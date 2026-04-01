@@ -56,7 +56,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop, deleteStop, reorderStops } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -1997,6 +1997,7 @@ export default function RouteScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setShowAlgorithmPicker(false)}
+        onShow={() => fetchRecommendation()}
       >
         <TouchableOpacity 
           style={styles.modalOverlay}
@@ -2011,6 +2012,16 @@ export default function RouteScreen() {
               </TouchableOpacity>
             </View>
             
+            {recommendation && (
+              <View style={styles.recommendationBanner} data-testid="algorithm-recommendation-banner">
+                <Ionicons name="bulb" size={16} color="#f59e0b" />
+                <Text style={styles.recommendationText}>
+                  Recommended: <Text style={styles.recommendationHighlight}>{algorithms.find(a => a.id === recommendation.algorithm)?.name || recommendation.algorithm}</Text>
+                  {' '}({Math.round(recommendation.confidence * 100)}% confidence)
+                </Text>
+              </View>
+            )}
+            
             <Text style={styles.algorithmModalSubtitle}>
               Choose optimization strategy for your route
             </Text>
@@ -2021,7 +2032,8 @@ export default function RouteScreen() {
                   key={algo.id}
                   style={[
                     styles.algorithmOption,
-                    selectedAlgorithm === algo.id && styles.algorithmOptionSelected
+                    selectedAlgorithm === algo.id && styles.algorithmOptionSelected,
+                    recommendation?.algorithm === algo.id && selectedAlgorithm !== algo.id && styles.algorithmOptionRecommended
                   ]}
                   onPress={() => {
                     setSelectedAlgorithm(algo.id as any);
@@ -2030,13 +2042,23 @@ export default function RouteScreen() {
                   }}
                 >
                   <View style={styles.algorithmOptionContent}>
-                    <Text style={[
-                      styles.algorithmOptionName,
-                      selectedAlgorithm === algo.id && styles.algorithmOptionNameSelected
-                    ]}>
-                      {algo.name}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={[
+                        styles.algorithmOptionName,
+                        selectedAlgorithm === algo.id && styles.algorithmOptionNameSelected
+                      ]}>
+                        {algo.name}
+                      </Text>
+                      {recommendation?.algorithm === algo.id && (
+                        <View style={styles.recommendedBadge}>
+                          <Text style={styles.recommendedBadgeText}>BEST FIT</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.algorithmOptionDesc}>{algo.desc}</Text>
+                    {recommendation?.algorithm === algo.id && recommendation.reasoning && (
+                      <Text style={styles.recommendationReason}>{recommendation.reasoning}</Text>
+                    )}
                   </View>
                   {selectedAlgorithm === algo.id && (
                     <Ionicons name="checkmark-circle" size={24} color="#3b82f6" />
@@ -3126,6 +3148,45 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#475569',
     fontWeight: '600',
+  },
+  algorithmOptionRecommended: {
+    borderColor: '#f59e0b',
+    backgroundColor: 'rgba(245, 158, 11, 0.06)',
+  },
+  recommendationBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 8,
+  },
+  recommendationText: {
+    fontSize: 13,
+    color: '#92400e',
+    flex: 1,
+  },
+  recommendationHighlight: {
+    fontWeight: '700',
+    color: '#b45309',
+  },
+  recommendedBadge: {
+    backgroundColor: '#f59e0b',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  recommendedBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  recommendationReason: {
+    fontSize: 11,
+    color: '#92400e',
+    fontStyle: 'italic',
+    marginTop: 4,
   },
   algorithmApplyBtn: {
     flexDirection: 'row',
