@@ -148,7 +148,7 @@ class GeocodeCacheEntry(BaseModel):
     hit_count: int = 1  # Track how often this cache entry is used
 
 class Stop(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    id: str  # Immutable — set once at creation, never regenerated
     user_id: str
     address: str
     name: Optional[str] = None
@@ -574,7 +574,7 @@ async def debug_stops_coords(current_user: User = Depends(get_current_user)):
 @api_router.get("/stops", response_model=List[Stop])
 async def get_stops(current_user: User = Depends(get_current_user)):
     stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
-    return [Stop(**stop) for stop in stops]
+    return stops
 
 @api_router.post("/stops", response_model=Stop)
 async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_current_user)):
@@ -603,6 +603,7 @@ async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_cu
         suburb = await reverse_geocode_suburb(stop_data.latitude, stop_data.longitude)
     
     stop = Stop(
+        id=str(uuid.uuid4()),
         user_id=current_user.user_id,
         address=stop_data.address,
         name=stop_data.name,
@@ -1535,6 +1536,7 @@ async def process_import(
         geocode_metadata["geocoded_formatted_address"] = geo_result.get("place_name", "")
         
         stop = Stop(
+            id=str(uuid.uuid4()),
             user_id=current_user.user_id,
             address=raw_address,
             name=name,
