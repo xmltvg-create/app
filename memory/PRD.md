@@ -23,16 +23,12 @@ A route delivery management app built with React Native/Expo frontend and FastAP
 - Max Driving Mode waypoint visibility fix
 - Completed stops persistence fix (4 bugs across backend & frontend)
 - Map overview zoom/center persistence fix
-- **60 FPS+ Map Performance Overhaul** (2026-03-27): Spring physics, rAF debouncing, GPU hints
+- 60 FPS+ Map Performance Overhaul (Spring physics, rAF debouncing, GPU hints)
 - **ALNS Hybrid Metaheuristic Solver** (2026-04-01):
-  - Phase 1: Nearest Neighbour constructive heuristic
-  - Phase 2: ALNS (Adaptive Large Neighbourhood Search) with Simulated Annealing acceptance
-    - 3 Destroy operators: Random, Worst, Shaw (cluster) removal
-    - 3 Repair operators: Greedy, Regret-2, Regret-3 insertion
-    - Adaptive operator weights via roulette-wheel selection
-  - Phase 3: Local Search polish (2-opt + Or-opt)
-  - Default algorithm for auto-selection (10+ stops)
-  - Integrated into both standard and hub-based segmented optimization
+  - Backend: Full 3-phase solver (NN → ALNS/SA → Local Search) in `/app/backend/solvers/__init__.py`
+  - Backend: Integrated into `/api/optimize` (standard + hub-based + segment-based)
+  - Backend: Auto-selection uses ALNS for 10+ stops
+  - Frontend: Added to algorithm picker UI as "Hybrid Metaheuristic"
   - 34/34 backend tests passing
 
 ## Key API Endpoints
