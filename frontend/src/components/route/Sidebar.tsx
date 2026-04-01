@@ -434,6 +434,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Ionicons name="sparkles" size={22} color="#f59e0b" />
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.collapsedBtn, stops.length < 2 && styles.collapsedBtnDisabled]}
+            onPress={onBenchmark}
+            disabled={stops.length < 2}
+          >
+            <Ionicons name="speedometer" size={22} color="#818cf8" />
+          </TouchableOpacity>
           {viewMode === 'planning' ? (
             <TouchableOpacity
               style={[styles.collapsedBtnStart, stops.length < 2 && styles.collapsedBtnDisabled]}
