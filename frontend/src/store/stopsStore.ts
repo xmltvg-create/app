@@ -324,28 +324,54 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   completeStop: async (id: string) => {
-    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
-      method: 'POST',
-    });
+    // Optimistic update — instant UI response
+    const prev = get().stops;
+    set((state) => ({
+      stops: state.stops.map((s) =>
+        s.id === id ? { ...s, completed: true, delivery_status: 'delivered' } : s
+      ),
+    }));
 
-    if (response.ok) {
-      const updatedStop = await response.json();
-      set((state) => ({
-        stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
-      }));
+    try {
+      const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        const updatedStop = await response.json();
+        set((state) => ({
+          stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
+        }));
+      } else {
+        set({ stops: prev });
+      }
+    } catch {
+      set({ stops: prev });
     }
   },
 
   uncompleteStop: async (id: string) => {
-    const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/uncomplete`, {
-      method: 'POST',
-    });
+    // Optimistic update — instant UI response
+    const prev = get().stops;
+    set((state) => ({
+      stops: state.stops.map((s) =>
+        s.id === id ? { ...s, completed: false, delivery_status: 'pending' } : s
+      ),
+    }));
 
-    if (response.ok) {
-      const updatedStop = await response.json();
-      set((state) => ({
-        stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
-      }));
+    try {
+      const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/uncomplete`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        const updatedStop = await response.json();
+        set((state) => ({
+          stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
+        }));
+      } else {
+        set({ stops: prev });
+      }
+    } catch {
+      set({ stops: prev });
     }
   },
 
