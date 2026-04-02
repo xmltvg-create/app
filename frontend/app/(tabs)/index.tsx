@@ -1523,7 +1523,7 @@ export default function RouteScreen() {
   };
 
   const handleSaveStopAddressOnly = async () => {
-    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    const selectedStopId = selectedStopModal?.id;
     const nextAddress = editingStopAddress.trim();
 
     if (!selectedStopId) {
@@ -1570,7 +1570,7 @@ export default function RouteScreen() {
   };
 
   const handleRegeocodeSelectedStop = async () => {
-    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    const selectedStopId = selectedStopModal?.id;
     if (!selectedStopId) {
       Alert.alert('No stop selected', 'Please reopen stop details and try again.');
       return;
@@ -1612,7 +1612,7 @@ export default function RouteScreen() {
   };
 
   const handleDeleteSelectedStop = async () => {
-    const selectedStopId = selectedStopModal?._id || selectedStopModal?.id;
+    const selectedStopId = selectedStopModal?.id;
     if (!selectedStopId) {
       Alert.alert('No stop selected', 'Please reopen stop details and try again.');
       return;
@@ -2113,7 +2113,7 @@ export default function RouteScreen() {
                     { backgroundColor: getSuburbColor(selectedStopModal.suburb) }
                   ]}>
                     <Text style={styles.stopModalBadgeText}>
-                      #{stops.findIndex(s => s._id === selectedStopModal._id) + 1}
+                      #{stops.findIndex(s => s.id === selectedStopModal.id) + 1}
                     </Text>
                   </View>
                   <TouchableOpacity 

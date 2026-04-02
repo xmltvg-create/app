@@ -48,7 +48,7 @@ export function usePlanningMapHtml({
           suburb: stop.suburb || '',
           suburbColor: getSuburbColor(stop.suburb),
           completed: stop.completed ? 1 : 0,
-          stopId: stop._id || stop.id,
+          stopId: stop.id,
           stopIndex: index,
         }
       }))
