@@ -56,7 +56,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -1277,26 +1277,30 @@ export default function RouteScreen() {
     // Remove from undo history
     setUndoHistory(prev => prev.slice(0, -1));
     
-    // Revert to previous stop
-    setCurrentLegIndex(lastAction.legIndex);
-    progressObserverRef.current.setLegIndex(lastAction.legIndex);
-    
-    // If it was a delivered action, uncomplete the stop
+    // If it was a delivered action, uncomplete the stop using the store
     if (lastAction.type === 'delivered' && lastAction.stopId) {
-      try {
-        const headers = await getAuthHeaders();
-        await fetch(`${BACKEND_URL}/api/stops/${lastAction.stopId}/uncomplete`, {
-          method: 'POST',
-          headers,
-        });
-        await fetchStops();
-      } catch (error) {
-        console.error('Undo error:', error);
+      await uncompleteStop(lastAction.stopId);
+    }
+
+    // Navigate back to the correct leg by finding the leg that matches the stop ID
+    if (navigationData?.legs && lastAction.stopId) {
+      const targetLegIdx = navigationData.legs.findIndex(
+        (leg: any) => leg.to_stop?.id === lastAction.stopId
+      );
+      if (targetLegIdx >= 0) {
+        setCurrentLegIndex(targetLegIdx);
+        progressObserverRef.current.setLegIndex(targetLegIdx);
+      } else {
+        // Fallback to saved index if leg not found (shouldn't happen)
+        setCurrentLegIndex(lastAction.legIndex);
+        progressObserverRef.current.setLegIndex(lastAction.legIndex);
       }
+    } else {
+      setCurrentLegIndex(lastAction.legIndex);
+      progressObserverRef.current.setLegIndex(lastAction.legIndex);
     }
     
     speakInstruction('Undone. Returning to previous stop.');
-    await fetchNavigationData(currentLocationRef.current || currentLocation || null);
   };
 
   // Reroute current segment only
@@ -2240,13 +2244,28 @@ export default function RouteScreen() {
                     <TouchableOpacity
                       style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
                       onPress={async () => {
-                        await completeStop(selectedStopModal._id || selectedStopModal.id);
+                        await completeStop(selectedStopModal.id);
                         setSelectedStopModal(null);
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       }}
                     >
                       <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
                       <Text style={styles.stopModalBtnText}>Mark Complete</Text>
+                    </TouchableOpacity>
+                  )}
+                  
+                  {selectedStopModal.completed && (
+                    <TouchableOpacity
+                      style={[styles.stopModalBtn, { backgroundColor: '#f59e0b' }]}
+                      onPress={async () => {
+                        await uncompleteStop(selectedStopModal.id);
+                        setSelectedStopModal(null);
+                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                      }}
+                      data-testid="stop-uncomplete-button"
+                    >
+                      <Ionicons name="arrow-undo" size={20} color="#fff" />
+                      <Text style={styles.stopModalBtnText}>Undo Complete</Text>
                     </TouchableOpacity>
                   )}
                   
