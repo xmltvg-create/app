@@ -139,7 +139,7 @@ export default function ImportScreen() {
       if (mobileCol) newMapping.mobile_number = mobileCol;
       
       // Notes patterns
-      const notesCol = findColumn(['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
+      const notesCol = findColumn(['notes', 'note', 'pod', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
       if (notesCol) newMapping.notes = notesCol;
       
       // Weight patterns
