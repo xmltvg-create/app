@@ -2641,7 +2641,7 @@ async def optimize_route(
     
     # Calculate distance matrix using Mapbox road distances where possible
     distance_matrix = await calculate_road_distance_matrix(stops)
-    
+
     algorithm_used = request.algorithm
     reasoning = ""
     

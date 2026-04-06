@@ -40,6 +40,15 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - All 8 optimization algorithms verified working with road distances (ortools, alns, two_opt, nearest_neighbor, simulated_annealing, genetic, clarke_wright, auto)
 - Fixes cul-de-sac / spatial inefficiency bugs where haversine underestimated actual road travel
 
+### Matrix vs Directions Distance Analysis (2026-04-07)
+- Diagnostic run: Matrix API underestimates total route distance by ~1.7% (20km/1188km)
+- 28 cul-de-sac pattern legs identified (detour >3x haversine AND error >100m)
+- Worst offender: Stop 41→42 (High Park Crescent) — Matrix=13m, Actual=466m (36x ratio)
+- Attempted additive and multiplicative correction approaches — both distorted the NxN matrix too aggressively, producing worse routes
+- **Conclusion**: Matrix API is good enough for the solver. The 1.7% systematic underestimate doesn't change optimal stop sequences. Per-stop correction can't accurately decompose pair-specific discrepancies.
+- Discrepancy report saved at `/app/test_reports/route_discrepancy_report.json`
+- **Data finding**: Stop "186/96 VillageWay Little Mountain" is mis-geocoded to Mittagong NSW (850km away) — needs re-geocode via the app's stop editing feature
+
 ### Infrastructure
 - Kubernetes health probes (/, /health, /ready, /live)
 - Expo tunnel mode for mobile device connectivity
