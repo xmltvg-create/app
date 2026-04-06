@@ -2482,6 +2482,9 @@ async def optimize_route(
     start_index = 0
     current_loc_stop = None
     
+    logger.info("Optimize request: use_current=%s, lat=%s, lng=%s",
+                request.use_current_location, request.current_latitude, request.current_longitude)
+    
     if request.use_current_location and request.current_latitude and request.current_longitude:
         # Create a virtual "current location" stop
         current_loc_stop = {

@@ -440,31 +440,7 @@ export default function RouteScreen() {
   }, [stops]);
 
   // Helper to calculate distance between two points in meters
-  const handleOptimize = async () => {
-    if (stops.length < 2) {
-      Alert.alert('Not enough stops', 'Add at least 2 stops to optimize your route.');
-      return;
-    }
-    
-    // Get current location before optimizing
-    let userLocation = currentLocation;
-    if (!userLocation) {
-      try {
-        const location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
-        userLocation = {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        };
-        setCurrentLocation(userLocation);
-        currentLocationRef.current = userLocation;
-      } catch (error) {
-        console.log('Could not get current location');
-      }
-    }
-    
-    // Pass current location and hubs to optimization
+  const runOptimization = async (userLocation: { latitude: number; longitude: number } | null) => {
     const result = await optimizeRoute({
       algorithm: selectedAlgorithm,
       currentLatitude: userLocation?.latitude,
@@ -477,6 +453,72 @@ export default function RouteScreen() {
         order: h.order,
       })) : undefined,
     });
+    return result;
+  };
+
+  const handleOptimize = async () => {
+    if (stops.length < 2) {
+      Alert.alert('Not enough stops', 'Add at least 2 stops to optimize your route.');
+      return;
+    }
+    
+    // Get current location before optimizing
+    let userLocation = currentLocation;
+    if (!userLocation) {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          return new Promise<void>((resolve) => {
+            Alert.alert(
+              'Location Permission Required',
+              'GPS access is needed to optimize from your current location. Optimize without GPS?',
+              [
+                { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
+                {
+                  text: 'Optimize Without GPS',
+                  onPress: async () => {
+                    await runOptimization(null);
+                    resolve();
+                  },
+                },
+              ]
+            );
+          });
+        }
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 5000,
+        });
+        userLocation = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+        };
+        setCurrentLocation(userLocation);
+        currentLocationRef.current = userLocation;
+      } catch (error) {
+        console.log('Could not get current location:', error);
+        return new Promise<void>((resolve) => {
+          Alert.alert(
+            'GPS Unavailable',
+            'Could not get your current location. The route will be optimized without a starting point.',
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
+              {
+                text: 'Optimize Anyway',
+                onPress: async () => {
+                  await runOptimization(null);
+                  resolve();
+                },
+              },
+            ]
+          );
+        });
+        return;
+      }
+    }
+    
+    // Pass current location and hubs to optimization
+    const result = await runOptimization(userLocation);
     
     if (result && result.stops) {
       // The store already has the optimized stops from optimizeRoute()
