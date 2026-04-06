@@ -23,9 +23,15 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - Address re-geocoding for failed stops
 
 ### VRP Solver Audit Fixes (2026-04-06)
-1. **OR-Tools int truncation fix**: Distance callback now uses meters (×1000) before int cast. Fixed 62.6% of stop-pair distances truncating to 0. OR-Tools improved from 44.08→42.93 km.
-2. **Road distance reporting**: `total_distance_km` now uses Mapbox Directions API for actual road distance instead of haversine straight-line. Includes `distance_source` field. Falls back to haversine if Mapbox unavailable.
-3. **Stop count consistency**: `stop_count` now matches the `stops` array length (includes completed stops).
+1. **OR-Tools int truncation fix**: Distance callback now uses meters (x1000) before int cast.
+2. **Road distance reporting**: `total_distance_km` now uses Mapbox Directions API for actual road distance.
+3. **Stop count consistency**: `stop_count` now matches the `stops` array length.
+
+### XLS Auto-Mapping Migration (2026-04-07)
+- Moved column auto-detection logic from frontend (`import.tsx`) to backend (`server.py` `preview_import` endpoint)
+- Backend returns `suggested_mapping` dict; frontend consumes it directly
+- Fixes "POD selected instead of Note" bug by server-side pattern priority: notes > note > ... > pod
+- Bypasses Expo Metro Bundler JS cache issues on mobile devices
 
 ### Infrastructure
 - Kubernetes health probes (/, /health, /ready, /live)
@@ -39,6 +45,8 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - `POST /api/stops/{id}/complete` / `uncomplete` — Optimistic delivery tracking
 - `DELETE /api/stops/{id}` — Delete with auto-reindex
 - `POST /api/stops/{id}/regeocode` — Re-geocode edited address
+- `POST /api/import/preview` — Returns columns, sample rows, and `suggested_mapping`
+- `POST /api/import/process` — Process XLS import with field mapping
 
 ## Backlog
 - P2: Delivery Proof Photos
@@ -56,3 +64,4 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - Expo supervisor uses `--tunnel` for mobile connectivity
 - Strict UUID `.id` usage — no MongoDB `_id` in frontend
 - Optimistic updates for stop completion — do not revert to sequential await
+- XLS column detection lives in backend `_find_col()` — do not add frontend findColumn logic

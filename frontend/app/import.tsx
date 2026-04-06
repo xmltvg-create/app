@@ -22,6 +22,7 @@ interface PreviewData {
   columns: string[];
   sample_rows: Record<string, any>[];
   total_rows: number;
+  suggested_mapping?: Record<string, string>;
 }
 
 interface FieldMapping {
@@ -118,41 +119,15 @@ export default function ImportScreen() {
       const data = await response.json();
       setPreviewData(data);
       
-      // Auto-detect and match all columns
-      const columns = data.columns as string[];
+      // Use backend-provided suggested_mapping (bypasses mobile JS cache issues)
       const newMapping: FieldMapping = { address: '' };
-      
-      // Helper: find XLS column matching the highest-priority pattern first
-      const findColumn = (patterns: string[]): string | undefined => {
-        for (const pattern of patterns) {
-          const match = columns.find((col: string) =>
-            col.toLowerCase().replace(/[_\s-]/g, '').includes(pattern)
-          );
-          if (match) return match;
-        }
-        return undefined;
-      };
-      
-      // Address patterns
-      const addressCol = findColumn(['address', 'location', 'destination', 'deliveryaddress', 'streetaddress', 'fulladdress', 'addr']);
-      if (addressCol) newMapping.address = addressCol;
-      
-      // Mobile/Phone patterns - including "customer number"
-      const mobileCol = findColumn(['mobile', 'phone', 'cell', 'telephone', 'tel', 'phonenumber', 'mobilenumber', 'cellphone', 'contact', 'customernumber', 'customerphone', 'customertel', 'customermobile']);
-      if (mobileCol) newMapping.mobile_number = mobileCol;
-      
-      // Notes patterns
-      const notesCol = findColumn(['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
-      if (notesCol) newMapping.notes = notesCol;
-      
-      // Weight patterns
-      const weightCol = findColumn(['weight', 'wt', 'kg', 'mass', 'parcelweight', 'packageweight']);
-      if (weightCol) newMapping.weight = weightCol;
-      
-      // Quantity patterns
-      const quantityCol = findColumn(['quantity', 'qty', 'count', 'amount', 'items', 'parcels', 'packages', 'units', 'pcs', 'pieces']);
-      if (quantityCol) newMapping.quantity = quantityCol;
-      
+      if (data.suggested_mapping) {
+        if (data.suggested_mapping.address) newMapping.address = data.suggested_mapping.address;
+        if (data.suggested_mapping.mobile_number) newMapping.mobile_number = data.suggested_mapping.mobile_number;
+        if (data.suggested_mapping.notes) newMapping.notes = data.suggested_mapping.notes;
+        if (data.suggested_mapping.weight) newMapping.weight = data.suggested_mapping.weight;
+        if (data.suggested_mapping.quantity) newMapping.quantity = data.suggested_mapping.quantity;
+      }
       setMapping(newMapping);
       
       setStep('mapping');
