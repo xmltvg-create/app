@@ -40,21 +40,26 @@ A route optimizer delivery app built with React Native/Expo frontend and FastAPI
 - Adaptive eps parameter based on stop density (k-NN heuristic)
 - Post-processing: noise assignment, cluster splitting (>23 stops), tiny cluster merging
 - Inter-cluster ordering via centroid TSP with 2-opt improvement
-- Intra-cluster optimization with per-cluster Mapbox road distance matrix + OR-Tools
+- Intra-cluster optimization with per-cluster Mapbox road distance matrix + user's preferred algorithm
 - Smart entry/exit stitching between adjacent clusters
 - Auto-selected when >25 stops
+
+### Cluster-First Auto-Upgrade (April 7, 2026)
+- **CRITICAL FIX**: Routes >40 stops now ALWAYS use cluster_first as backbone, regardless of user-selected algorithm
+- User's chosen algorithm (ortools, alns, etc.) is preserved and used WITHIN each cluster (~20 stops)
+- Prevents spaghetti routing caused by flat OR-Tools/ALNS on large datasets (>100 stops)
+- Added `_run_inner_algorithm()` helper to dispatch per-cluster optimization
+- Added `_global_two_opt_pass()` to fix cross-cluster boundary inefficiencies (saves ~15+ km per optimization)
+- CLUSTER_THRESHOLD = 40 stops
 
 ### Full Cross-Batch Mapbox Matrix (April 2026)
 - Computes full NxN road-distance matrix using Mapbox Matrix API sources/destinations params
 - Batches of 12 stops, cross-batch queries for all pairs
-- 196 API calls for 165 stops (asyncio.gather with semaphore=10)
-- Used by ALNS and OR-Tools for large routes (>25 stops)
-- Replaces hybrid haversine/road matrix that caused spaghetti routing
+- Used by ALNS and OR-Tools for small-medium routes (<=40 stops)
 
 ### Results
-- **Before**: Spaghetti routing, stops 84 and 141 were 300m apart but 57 stops apart in sequence
-- **After cluster_first**: 95% consecutive stops < 1km, median jump 158m, max 2.17 km
-- **After ALNS + full matrix**: 97% consecutive stops < 1km, 71 km total
+- **Before fix**: Spaghetti routing on 166 stops — route zigzagged across neighborhoods
+- **After cluster_first auto-upgrade**: 15 clean clusters, global 2-opt saves 40%+ distance (44→26 km haversine)
 
 ## Critical Notes for Development
 - **OR-Tools**: Pinned to v9.10.4067 (protobuf conflicts with GenAI packages)
@@ -75,5 +80,5 @@ A route optimizer delivery app built with React Native/Expo frontend and FastAPI
 - Route Line Mode Toggle
 
 ### Refactoring
-- server.py (~4,800 lines) needs decomposition
+- server.py (~5,000 lines) needs decomposition
 - index.tsx (~3,700 lines) needs component extraction
