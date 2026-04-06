@@ -1752,6 +1752,495 @@ async def calculate_road_distance_matrix(stops: List[dict]) -> List[List[float]]
         return haversine_matrix
 
 
+# ==================== FULL ROAD DISTANCE MATRIX (CROSS-BATCH) ====================
+
+async def _mapbox_cross_batch_query(
+    client: httpx.AsyncClient,
+    stops: List[dict],
+    src_global: List[int],
+    dst_global: List[int],
+    sem: asyncio.Semaphore,
+) -> Optional[tuple]:
+    """Single Mapbox Matrix API call for a (source_batch, dest_batch) pair.
+    
+    Combines source and destination coordinates into one request (≤25 coords),
+    using the sources/destinations parameters to get the sub-matrix.
+    Returns (sub_matrix_km, src_global_indices, dst_global_indices) or None.
+    """
+    async with sem:
+        # Build deduplicated combined coordinate list preserving order
+        combined_global = list(src_global)
+        dst_only = [i for i in dst_global if i not in set(src_global)]
+        combined_global.extend(dst_only)
+
+        if len(combined_global) > 25:
+            return None
+
+        # Map global indices to local positions in the combined list
+        global_to_local = {gi: li for li, gi in enumerate(combined_global)}
+        local_src = [global_to_local[gi] for gi in src_global]
+        local_dst = [global_to_local[gi] for gi in dst_global]
+
+        coords = ";".join(
+            f"{stops[gi]['longitude']},{stops[gi]['latitude']}"
+            for gi in combined_global
+        )
+        url = f"https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{coords}"
+        params = {
+            "access_token": MAPBOX_TOKEN,
+            "annotations": "distance",
+            "sources": ";".join(str(i) for i in local_src),
+            "destinations": ";".join(str(i) for i in local_dst),
+        }
+
+        try:
+            resp = await client.get(url, params=params, timeout=30)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            if data.get("code") != "Ok":
+                return None
+            distances = data.get("distances")
+            if not distances:
+                return None
+
+            # distances shape: len(src) x len(dst), values in meters
+            sub = []
+            for row in distances:
+                sub.append([
+                    round(d / 1000.0, 4) if d is not None else None
+                    for d in row
+                ])
+            return (sub, src_global, dst_global)
+        except Exception as exc:
+            logger.debug("Mapbox cross-batch failed: %s", exc)
+            return None
+
+
+async def calculate_full_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
+    """Build FULL NxN road distance matrix using Mapbox Matrix API cross-batch queries.
+
+    For N > 25 stops, splits into batches of BATCH_SIZE and queries every
+    (source_batch, destination_batch) pair via the sources/destinations API params.
+    Falls back to haversine for any cell where Mapbox data is unavailable.
+    """
+    n = len(stops)
+    haversine_matrix = calculate_distance_matrix(stops)
+
+    if n <= 1 or not MAPBOX_TOKEN:
+        return haversine_matrix
+
+    if n <= 25:
+        road = await _mapbox_matrix_batch(stops)
+        if road:
+            return road
+        return haversine_matrix
+
+    try:
+        BATCH_SIZE = 12  # 12 src + 12 dst = 24 coords ≤ 25
+
+        # Create batches of global stop indices
+        batches = []
+        for i in range(0, n, BATCH_SIZE):
+            batches.append(list(range(i, min(i + BATCH_SIZE, n))))
+
+        # Deep copy haversine as baseline
+        matrix = [row[:] for row in haversine_matrix]
+
+        sem = asyncio.Semaphore(10)
+        async with httpx.AsyncClient() as client:
+            tasks = [
+                _mapbox_cross_batch_query(client, stops, src_batch, dst_batch, sem)
+                for src_batch in batches
+                for dst_batch in batches
+            ]
+            results = await asyncio.gather(*tasks)
+
+        upgraded = 0
+        for result in results:
+            if result is None:
+                continue
+            sub, src_global, dst_global = result
+            for i, gi in enumerate(src_global):
+                for j, gj in enumerate(dst_global):
+                    if gi != gj and sub[i][j] is not None:
+                        matrix[gi][gj] = sub[i][j]
+                        upgraded += 1
+
+        total_cells = n * (n - 1)
+        logger.info(
+            "Full road matrix: %d/%d cells upgraded to Mapbox road distances (%d API calls)",
+            upgraded, total_cells, len(tasks),
+        )
+        return matrix
+
+    except Exception as exc:
+        logger.warning("Full road matrix build failed, using haversine: %s", exc)
+        return haversine_matrix
+
+
+# ==================== CLUSTER-FIRST ROUTE-SECOND OPTIMIZATION ====================
+
+def _geographic_dbscan(stops: List[dict], eps_km: float = 0.8, min_samples: int = 2) -> List[int]:
+    """DBSCAN clustering on geographic coordinates using haversine distance.
+    Returns list of cluster labels per stop. -1 = noise (unassigned)."""
+    n = len(stops)
+    if n == 0:
+        return []
+
+    labels = [-1] * n
+    cluster_id = 0
+    visited = [False] * n
+
+    for i in range(n):
+        if visited[i]:
+            continue
+        visited[i] = True
+
+        # Find all neighbors within eps
+        neighbors = []
+        for j in range(n):
+            if i != j:
+                d = haversine(
+                    (stops[i]["latitude"], stops[i]["longitude"]),
+                    (stops[j]["latitude"], stops[j]["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                if d <= eps_km:
+                    neighbors.append(j)
+
+        if len(neighbors) < min_samples - 1:
+            continue  # noise, will be assigned in post-processing
+
+        # Start new cluster
+        labels[i] = cluster_id
+        seed_set = list(neighbors)
+        idx = 0
+
+        while idx < len(seed_set):
+            j = seed_set[idx]
+            idx += 1
+
+            if not visited[j]:
+                visited[j] = True
+                j_neighbors = []
+                for k in range(n):
+                    if k != j:
+                        d = haversine(
+                            (stops[j]["latitude"], stops[j]["longitude"]),
+                            (stops[k]["latitude"], stops[k]["longitude"]),
+                            unit=Unit.KILOMETERS,
+                        )
+                        if d <= eps_km:
+                            j_neighbors.append(k)
+
+                if len(j_neighbors) >= min_samples - 1:
+                    for k in j_neighbors:
+                        if labels[k] == -1:
+                            seed_set.append(k)
+
+            if labels[j] == -1:
+                labels[j] = cluster_id
+
+        cluster_id += 1
+
+    return labels
+
+
+def _adaptive_eps(stops: List[dict]) -> float:
+    """Compute adaptive DBSCAN eps based on stop density.
+    Uses k-nearest-neighbor heuristic (k=4) to find natural cluster radius."""
+    n = len(stops)
+    if n <= 2:
+        return 1.0
+
+    # For each stop, find distance to 4th nearest neighbor
+    k = min(4, n - 1)
+    k_distances = []
+
+    for i in range(n):
+        dists = []
+        for j in range(n):
+            if i != j:
+                d = haversine(
+                    (stops[i]["latitude"], stops[i]["longitude"]),
+                    (stops[j]["latitude"], stops[j]["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                dists.append(d)
+        dists.sort()
+        k_distances.append(dists[k - 1] if len(dists) >= k else dists[-1])
+
+    # Sort k-distances and find the "elbow" — we use the median as a robust estimate
+    k_distances.sort()
+    # Use the 60th percentile as eps (captures most natural clusters)
+    eps = k_distances[int(n * 0.6)]
+    # Clamp to reasonable delivery neighborhood sizes
+    return max(0.3, min(2.5, eps))
+
+
+def _postprocess_clusters(
+    labels: List[int],
+    stops: List[dict],
+    max_cluster_size: int = 23,
+    min_cluster_size: int = 2,
+) -> List[List[int]]:
+    """Post-process DBSCAN clusters:
+    - Assign noise points to nearest cluster
+    - Split oversized clusters (>max_cluster_size) for Mapbox API compliance
+    - Merge tiny clusters into nearest neighbor
+    Returns list of lists of global stop indices."""
+    from collections import defaultdict
+
+    clusters_map = defaultdict(list)
+    noise = []
+
+    for i, label in enumerate(labels):
+        if label == -1:
+            noise.append(i)
+        else:
+            clusters_map[label].append(i)
+
+    cluster_list = list(clusters_map.values())
+
+    # If no clusters found, treat everything as one cluster
+    if not cluster_list:
+        cluster_list = [list(range(len(stops)))]
+        noise = []
+
+    # Assign noise points to nearest cluster
+    for ni in noise:
+        best_ci = 0
+        best_dist = float("inf")
+        for ci, cluster in enumerate(cluster_list):
+            for si in cluster:
+                d = haversine(
+                    (stops[ni]["latitude"], stops[ni]["longitude"]),
+                    (stops[si]["latitude"], stops[si]["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                if d < best_dist:
+                    best_dist = d
+                    best_ci = ci
+        cluster_list[best_ci].append(ni)
+
+    # Split oversized clusters using geographic sub-sorting
+    split_clusters = []
+    for cluster in cluster_list:
+        if len(cluster) <= max_cluster_size:
+            split_clusters.append(cluster)
+        else:
+            sorted_c = sorted(cluster, key=lambda i: (
+                round(stops[i]["latitude"] * 200),
+                stops[i]["longitude"],
+            ))
+            for s in range(0, len(sorted_c), max_cluster_size):
+                sub = sorted_c[s : s + max_cluster_size]
+                if sub:
+                    split_clusters.append(sub)
+
+    # Merge tiny clusters into nearest larger cluster (if it won't exceed max)
+    final = []
+    tiny = []
+    for c in split_clusters:
+        if len(c) < min_cluster_size:
+            tiny.append(c)
+        else:
+            final.append(c)
+
+    for tc in tiny:
+        if not final:
+            final.append(tc)
+            continue
+        tc_lat = sum(stops[i]["latitude"] for i in tc) / len(tc)
+        tc_lng = sum(stops[i]["longitude"] for i in tc) / len(tc)
+
+        best_ci = 0
+        best_dist = float("inf")
+        for ci, c in enumerate(final):
+            if len(c) + len(tc) > max_cluster_size:
+                continue
+            c_lat = sum(stops[i]["latitude"] for i in c) / len(c)
+            c_lng = sum(stops[i]["longitude"] for i in c) / len(c)
+            d = haversine((tc_lat, tc_lng), (c_lat, c_lng), unit=Unit.KILOMETERS)
+            if d < best_dist:
+                best_dist = d
+                best_ci = ci
+        final[best_ci].extend(tc)
+
+    return final if final else [list(range(len(stops)))]
+
+
+def _order_clusters_tsp(
+    clusters: List[List[int]],
+    stops: List[dict],
+    start_stop_index: int = 0,
+) -> List[int]:
+    """Order clusters using centroid nearest-neighbor + 2-opt.
+    Returns list of cluster indices in visit order."""
+    nc = len(clusters)
+    if nc <= 1:
+        return list(range(nc))
+
+    # Compute centroids
+    centroids = []
+    for cluster in clusters:
+        avg_lat = sum(stops[i]["latitude"] for i in cluster) / len(cluster)
+        avg_lng = sum(stops[i]["longitude"] for i in cluster) / len(cluster)
+        centroids.append((avg_lat, avg_lng))
+
+    # Find the cluster that contains (or is nearest to) the start stop
+    start_ci = 0
+    for ci, cluster in enumerate(clusters):
+        if start_stop_index in cluster:
+            start_ci = ci
+            break
+
+    # Nearest-neighbor TSP on centroids
+    visited = [False] * nc
+    order = [start_ci]
+    visited[start_ci] = True
+
+    for _ in range(nc - 1):
+        current = order[-1]
+        best = -1
+        best_dist = float("inf")
+        for j in range(nc):
+            if not visited[j]:
+                d = haversine(centroids[current], centroids[j], unit=Unit.KILOMETERS)
+                if d < best_dist:
+                    best_dist = d
+                    best = j
+        if best != -1:
+            order.append(best)
+            visited[best] = True
+
+    # 2-opt improvement on the cluster order
+    improved = True
+    while improved:
+        improved = False
+        for i in range(1, len(order) - 1):
+            for j in range(i + 1, len(order)):
+                # Calculate distance change if we reverse order[i:j+1]
+                pi, pj = order[i - 1], order[i]
+                qi, qj = order[j], order[(j + 1) % len(order)] if j + 1 < len(order) else order[0]
+
+                old_d = (
+                    haversine(centroids[pi], centroids[pj], unit=Unit.KILOMETERS)
+                    + (haversine(centroids[qi], centroids[qj], unit=Unit.KILOMETERS) if j + 1 < len(order) else 0)
+                )
+                new_d = (
+                    haversine(centroids[pi], centroids[qi], unit=Unit.KILOMETERS)
+                    + (haversine(centroids[pj], centroids[qj], unit=Unit.KILOMETERS) if j + 1 < len(order) else 0)
+                )
+                if new_d < old_d - 0.001:
+                    order[i : j + 1] = reversed(order[i : j + 1])
+                    improved = True
+
+    return order
+
+
+async def cluster_first_optimize(
+    stops: List[dict],
+    distance_matrix: List[List[float]],
+    start_index: int = 0,
+    time_limit_seconds: int = 30,
+) -> List[dict]:
+    """Cluster-first route-second optimization.
+
+    Guarantees spatially coherent routing by:
+    1. DBSCAN geographic clustering into natural neighborhoods
+    2. Inter-cluster ordering via centroid TSP with 2-opt
+    3. Intra-cluster optimization with Mapbox road distances + OR-Tools
+    4. Smart entry/exit stitching between adjacent clusters
+    """
+    n = len(stops)
+    if n <= 25:
+        # Small enough for a single OR-Tools pass
+        if ORTOOLS_AVAILABLE and pywrapcp:
+            return ortools_optimize(stops, distance_matrix, start_index, time_limit_seconds)
+        nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        ri = [stops.index(s) for s in nn]
+        return [stops[i] for i in two_opt_improve(ri, distance_matrix)]
+
+    # Step 1: Geographic clustering
+    eps = _adaptive_eps(stops)
+    labels = _geographic_dbscan(stops, eps_km=eps, min_samples=2)
+    clusters = _postprocess_clusters(labels, stops, max_cluster_size=23, min_cluster_size=2)
+    logger.info(
+        "Cluster-first: %d clusters from %d stops (eps=%.2f km, sizes=%s)",
+        len(clusters), n, eps,
+        [len(c) for c in clusters],
+    )
+
+    # Step 2: Order clusters using centroid TSP
+    cluster_order = _order_clusters_tsp(clusters, stops, start_stop_index=start_index)
+    ordered_clusters = [clusters[i] for i in cluster_order]
+
+    # Step 3 & 4: Optimize within each cluster and stitch
+    all_optimized: List[dict] = []
+    previous_exit_global = start_index
+    per_cluster_time = max(2, time_limit_seconds // max(1, len(ordered_clusters)))
+
+    for ci, cluster_indices in enumerate(ordered_clusters):
+        cluster_stops = [stops[gi] for gi in cluster_indices]
+
+        if len(cluster_stops) == 1:
+            all_optimized.extend(cluster_stops)
+            previous_exit_global = cluster_indices[0]
+            continue
+
+        # Get accurate road distance matrix for this cluster (≤23 stops → 1 API call)
+        cluster_matrix = await calculate_road_distance_matrix(cluster_stops)
+
+        # Determine entry point: closest stop to previous cluster's exit
+        entry_local = 0
+        if ci == 0:
+            # First cluster: find the start stop
+            for li, gi in enumerate(cluster_indices):
+                if gi == start_index:
+                    entry_local = li
+                    break
+        else:
+            prev_stop = stops[previous_exit_global]
+            min_d = float("inf")
+            for li, gi in enumerate(cluster_indices):
+                d = haversine(
+                    (prev_stop["latitude"], prev_stop["longitude"]),
+                    (stops[gi]["latitude"], stops[gi]["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                if d < min_d:
+                    min_d = d
+                    entry_local = li
+
+        # Optimize within this cluster
+        try:
+            if ORTOOLS_AVAILABLE and pywrapcp:
+                optimized = ortools_optimize(
+                    cluster_stops, cluster_matrix,
+                    start_index=entry_local,
+                    time_limit_seconds=per_cluster_time,
+                )
+            else:
+                raise RuntimeError("OR-Tools unavailable")
+        except Exception:
+            nn = nearest_neighbor_optimize(cluster_stops, cluster_matrix, entry_local)
+            ri = [cluster_stops.index(s) for s in nn]
+            optimized = [cluster_stops[i] for i in two_opt_improve(ri, cluster_matrix)]
+
+        all_optimized.extend(optimized)
+
+        # Track exit point (last stop in this cluster) for stitching to next cluster
+        last_stop = optimized[-1]
+        for gi in range(n):
+            if stops[gi] is last_stop:
+                previous_exit_global = gi
+                break
+
+    return all_optimized
+
+
 def build_time_matrix_from_distance(distance_matrix: List[List[float]], avg_speed_kmh: float = 38.0) -> List[List[int]]:
     """Approximate travel-time matrix (seconds) from distance matrix (km)."""
     if avg_speed_kmh <= 0:
@@ -2639,10 +3128,28 @@ async def optimize_route(
         stops = [current_loc_stop] + stops
         start_index = 0
     
-    # Calculate distance matrix using Mapbox road distances where possible
-    distance_matrix = await calculate_road_distance_matrix(stops)
-
+    # Determine algorithm before distance matrix calculation
     algorithm_used = request.algorithm
+    
+    # Auto-select algorithm based on stop count (need to resolve before matrix calculation)
+    if algorithm_used == "auto":
+        if len(stops) <= 10:
+            algorithm_used = "two_opt"
+        elif len(stops) <= 25:
+            algorithm_used = "ortools"
+        else:
+            algorithm_used = "cluster_first"
+
+    # Calculate distance matrix — use full cross-batch for flat algorithms, basic for cluster_first
+    if algorithm_used == "cluster_first":
+        # Cluster-first manages its own per-cluster Mapbox calls; just need haversine baseline
+        distance_matrix = calculate_distance_matrix(stops)
+    elif algorithm_used in ("alns", "ortools") and len(stops) > 25:
+        # Flat solvers on large routes need accurate inter-cluster distances
+        distance_matrix = await calculate_full_road_distance_matrix(stops)
+    else:
+        distance_matrix = await calculate_road_distance_matrix(stops)
+
     reasoning = ""
     
     # ========== HUB-BASED SEGMENTED OPTIMIZATION ==========
@@ -2894,14 +3401,7 @@ async def optimize_route(
             "stops": optimized_stops + completed_stops
         }
     
-    # Auto-select algorithm based on stop count
-    if algorithm_used == "auto":
-        if len(stops) <= 10:
-            algorithm_used = "two_opt"
-        elif len(stops) <= 60:
-            algorithm_used = "alns"  # ALNS excels at 10-60 stops
-        else:
-            algorithm_used = "alns"  # ALNS handles large routes well with anytime budget
+    # Auto-select was already resolved before distance matrix calculation — this is a no-op
     
     # Apply selected algorithm
     if algorithm_used == "generoute":
@@ -2958,6 +3458,29 @@ async def optimize_route(
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"ALNS failed ({str(e)[:80]}), used 2-Opt fallback"
+
+    elif algorithm_used == "cluster_first":
+        try:
+            cf_time_limit = max(15, min(60, 20 + len(stops) // 5))
+            optimized_stops = await cluster_first_optimize(
+                stops,
+                distance_matrix,
+                start_index=start_index,
+                time_limit_seconds=cf_time_limit,
+            )
+            reasoning = "Optimized using Cluster-First Route-Second (DBSCAN neighborhoods + per-cluster OR-Tools with Mapbox road distances)"
+        except Exception as e:
+            logger.warning("Cluster-first optimization failed, falling back to ALNS: %s", e, exc_info=True)
+            try:
+                alns_time_limit = max(4, min(15, 8 + len(stops) // 10))
+                optimized_stops = alns_hybrid_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=alns_time_limit)
+                reasoning = f"Cluster-first failed ({str(e)[:50]}), used ALNS fallback"
+            except Exception:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = [stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = f"Cluster-first failed ({str(e)[:50]}), used 2-Opt fallback"
 
     elif algorithm_used == "ortools":
         try:
@@ -3120,6 +3643,13 @@ async def list_optimization_algorithms(response: Response):
                 "description": "Classic VRP algorithm that builds routes by merging based on distance savings from depot",
                 "best_for": "Delivery routes starting from a depot/warehouse",
                 "complexity": "O(n² log n)"
+            },
+            {
+                "id": "cluster_first",
+                "name": "Cluster-First",
+                "description": "DBSCAN geographic clustering into neighborhoods, then OR-Tools per-cluster with Mapbox road distances. Guarantees spatially coherent routing — clears each area before moving to the next.",
+                "best_for": "Large delivery routes (25-500+ stops) with multiple neighborhoods",
+                "complexity": "O(n² clustering + per-cluster OR-Tools)"
             },
             {
                 "id": "generoute",
