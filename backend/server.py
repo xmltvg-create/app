@@ -230,6 +230,7 @@ class ImportPreviewResponse(BaseModel):
     columns: List[str]
     sample_rows: List[Dict[str, Any]]
     total_rows: int
+    suggested_mapping: Optional[Dict[str, str]] = None
 
 class ImportResult(BaseModel):
     success_count: int
@@ -1395,10 +1396,37 @@ async def preview_import(
     for _, row in sample_df.iterrows():
         sample_rows.append({k: str(v) for k, v in row.items()})
     
+    # Server-side auto-mapping: prioritise patterns to avoid POD > Note conflicts
+    def _find_col(cols_lower_map, patterns):
+        for pat in patterns:
+            for orig, low in cols_lower_map.items():
+                if pat in low:
+                    return orig
+        return None
+
+    cols_lower = {c: c.lower().replace('_', '').replace(' ', '').replace('-', '') for c in df.columns}
+    suggested = {}
+    addr = _find_col(cols_lower, ['address', 'location', 'destination', 'deliveryaddress', 'streetaddress', 'fulladdress', 'addr'])
+    if addr:
+        suggested['address'] = addr
+    mob = _find_col(cols_lower, ['mobile', 'phone', 'cell', 'telephone', 'tel', 'phonenumber', 'mobilenumber', 'contact', 'customernumber'])
+    if mob:
+        suggested['mobile_number'] = mob
+    notes = _find_col(cols_lower, ['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'description', 'details', 'info', 'pod'])
+    if notes:
+        suggested['notes'] = notes
+    wt = _find_col(cols_lower, ['weight', 'wt', 'kg', 'mass', 'parcelweight', 'packageweight'])
+    if wt:
+        suggested['weight'] = wt
+    qty = _find_col(cols_lower, ['quantity', 'qty', 'count', 'amount', 'items', 'parcels', 'packages', 'units', 'pcs'])
+    if qty:
+        suggested['quantity'] = qty
+
     return ImportPreviewResponse(
         columns=list(df.columns),
         sample_rows=sample_rows,
-        total_rows=int(len(df))
+        total_rows=int(len(df)),
+        suggested_mapping=suggested if suggested else None,
     )
 
 @api_router.post("/import/process", response_model=ImportResult)
