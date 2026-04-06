@@ -2140,12 +2140,127 @@ def _order_clusters_tsp(
     return order
 
 
+def _convex_hull(points: List[tuple]) -> List[tuple]:
+    """Compute convex hull of 2D points using Andrew's monotone chain.
+    Points are (lng, lat) tuples. Returns hull vertices in CCW order."""
+    pts = sorted(set(points))
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower = []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _padded_polygon(hull: List[tuple], pad_deg: float = 0.0008) -> List[List[float]]:
+    """Expand a convex hull outward by pad_deg (~80m at equator).
+    Returns GeoJSON-compatible closed ring [[lng,lat], ...]."""
+    import math
+
+    if len(hull) < 2:
+        # Single point → small octagon
+        if hull:
+            cx, cy = hull[0]
+            return [
+                [cx + pad_deg * math.cos(a), cy + pad_deg * math.sin(a)]
+                for a in [i * math.pi / 4 for i in range(8)]
+            ] + [[cx + pad_deg, cy]]
+        return []
+
+    if len(hull) == 2:
+        # Line segment → diamond
+        ax, ay = hull[0]
+        bx, by = hull[1]
+        dx, dy = bx - ax, by - ay
+        length = math.sqrt(dx * dx + dy * dy) or 1e-8
+        nx, ny = -dy / length * pad_deg, dx / length * pad_deg
+        return [
+            [ax - dx * 0.1 + nx, ay - dy * 0.1 + ny],
+            [bx + dx * 0.1 + nx, by + dy * 0.1 + ny],
+            [bx + dx * 0.1 - nx, by + dy * 0.1 - ny],
+            [ax - dx * 0.1 - nx, ay - dy * 0.1 - ny],
+            [ax - dx * 0.1 + nx, ay - dy * 0.1 + ny],
+        ]
+
+    # Compute centroid
+    cx = sum(p[0] for p in hull) / len(hull)
+    cy = sum(p[1] for p in hull) / len(hull)
+
+    # Push each vertex outward from centroid
+    padded = []
+    for px, py in hull:
+        dx, dy = px - cx, py - cy
+        dist = math.sqrt(dx * dx + dy * dy) or 1e-8
+        padded.append([px + dx / dist * pad_deg, py + dy / dist * pad_deg])
+    padded.append(padded[0])  # close the ring
+    return padded
+
+
+# 15 distinct cluster colors — semi-transparent fills with solid borders
+CLUSTER_COLORS = [
+    {"fill": "rgba(59, 130, 246, 0.15)", "border": "rgba(59, 130, 246, 0.8)"},   # blue
+    {"fill": "rgba(239, 68, 68, 0.15)", "border": "rgba(239, 68, 68, 0.8)"},     # red
+    {"fill": "rgba(16, 185, 129, 0.15)", "border": "rgba(16, 185, 129, 0.8)"},   # emerald
+    {"fill": "rgba(245, 158, 11, 0.15)", "border": "rgba(245, 158, 11, 0.8)"},   # amber
+    {"fill": "rgba(168, 85, 247, 0.15)", "border": "rgba(168, 85, 247, 0.8)"},   # purple
+    {"fill": "rgba(236, 72, 153, 0.15)", "border": "rgba(236, 72, 153, 0.8)"},   # pink
+    {"fill": "rgba(20, 184, 166, 0.15)", "border": "rgba(20, 184, 166, 0.8)"},   # teal
+    {"fill": "rgba(251, 146, 60, 0.15)", "border": "rgba(251, 146, 60, 0.8)"},   # orange
+    {"fill": "rgba(99, 102, 241, 0.15)", "border": "rgba(99, 102, 241, 0.8)"},   # indigo
+    {"fill": "rgba(34, 197, 94, 0.15)", "border": "rgba(34, 197, 94, 0.8)"},     # green
+    {"fill": "rgba(244, 63, 94, 0.15)", "border": "rgba(244, 63, 94, 0.8)"},     # rose
+    {"fill": "rgba(6, 182, 212, 0.15)", "border": "rgba(6, 182, 212, 0.8)"},     # cyan
+    {"fill": "rgba(234, 179, 8, 0.15)", "border": "rgba(234, 179, 8, 0.8)"},     # yellow
+    {"fill": "rgba(139, 92, 246, 0.15)", "border": "rgba(139, 92, 246, 0.8)"},   # violet
+    {"fill": "rgba(14, 165, 233, 0.15)", "border": "rgba(14, 165, 233, 0.8)"},   # sky
+]
+
+
+def _build_cluster_info(
+    ordered_clusters: List[List[int]],
+    stops: List[dict],
+) -> List[dict]:
+    """Build GeoJSON-ready cluster visualization data with convex hull polygons."""
+    cluster_info = []
+    for visit_order, cluster_indices in enumerate(ordered_clusters):
+        points = [(stops[i]["longitude"], stops[i]["latitude"]) for i in cluster_indices]
+        hull = _convex_hull(points)
+        polygon = _padded_polygon(hull)
+
+        centroid_lat = sum(stops[i]["latitude"] for i in cluster_indices) / len(cluster_indices)
+        centroid_lng = sum(stops[i]["longitude"] for i in cluster_indices) / len(cluster_indices)
+        color = CLUSTER_COLORS[visit_order % len(CLUSTER_COLORS)]
+
+        cluster_info.append({
+            "id": visit_order,
+            "visit_order": visit_order,
+            "stop_count": len(cluster_indices),
+            "centroid": {"latitude": round(centroid_lat, 6), "longitude": round(centroid_lng, 6)},
+            "polygon": polygon,
+            "fill_color": color["fill"],
+            "border_color": color["border"],
+            "label": f"Zone {visit_order + 1}",
+        })
+    return cluster_info
+
+
 async def cluster_first_optimize(
     stops: List[dict],
     distance_matrix: List[List[float]],
     start_index: int = 0,
     time_limit_seconds: int = 30,
-) -> List[dict]:
+) -> tuple:
     """Cluster-first route-second optimization.
 
     Guarantees spatially coherent routing by:
@@ -2153,15 +2268,17 @@ async def cluster_first_optimize(
     2. Inter-cluster ordering via centroid TSP with 2-opt
     3. Intra-cluster optimization with Mapbox road distances + OR-Tools
     4. Smart entry/exit stitching between adjacent clusters
+
+    Returns (optimized_stops, cluster_info) tuple.
     """
     n = len(stops)
     if n <= 25:
-        # Small enough for a single OR-Tools pass
+        # Small enough for a single OR-Tools pass — no cluster visualization
         if ORTOOLS_AVAILABLE and pywrapcp:
-            return ortools_optimize(stops, distance_matrix, start_index, time_limit_seconds)
+            return ortools_optimize(stops, distance_matrix, start_index, time_limit_seconds), []
         nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
         ri = [stops.index(s) for s in nn]
-        return [stops[i] for i in two_opt_improve(ri, distance_matrix)]
+        return [stops[i] for i in two_opt_improve(ri, distance_matrix)], []
 
     # Step 1: Geographic clustering
     eps = _adaptive_eps(stops)
@@ -2176,6 +2293,9 @@ async def cluster_first_optimize(
     # Step 2: Order clusters using centroid TSP
     cluster_order = _order_clusters_tsp(clusters, stops, start_stop_index=start_index)
     ordered_clusters = [clusters[i] for i in cluster_order]
+
+    # Build cluster visualization data
+    cluster_info = _build_cluster_info(ordered_clusters, stops)
 
     # Step 3 & 4: Optimize within each cluster and stitch
     all_optimized: List[dict] = []
@@ -2238,7 +2358,7 @@ async def cluster_first_optimize(
                 previous_exit_global = gi
                 break
 
-    return all_optimized
+    return all_optimized, cluster_info
 
 
 def build_time_matrix_from_distance(distance_matrix: List[List[float]], avg_speed_kmh: float = 38.0) -> List[List[int]]:
@@ -3404,6 +3524,7 @@ async def optimize_route(
     # Auto-select was already resolved before distance matrix calculation — this is a no-op
     
     # Apply selected algorithm
+    cluster_info = []  # Populated only by cluster_first
     if algorithm_used == "generoute":
         try:
             optimized_stops = await generoute_optimize(
@@ -3460,9 +3581,10 @@ async def optimize_route(
             reasoning = f"ALNS failed ({str(e)[:80]}), used 2-Opt fallback"
 
     elif algorithm_used == "cluster_first":
+        cluster_info = []
         try:
             cf_time_limit = max(15, min(60, 20 + len(stops) // 5))
-            optimized_stops = await cluster_first_optimize(
+            optimized_stops, cluster_info = await cluster_first_optimize(
                 stops,
                 distance_matrix,
                 start_index=start_index,
@@ -3571,7 +3693,7 @@ async def optimize_route(
             shadow["savings_km"] = round(shadow["total_distance_km"] - haversine_distance, 3)
 
     all_output_stops = optimized_stops + completed_stops
-    return {
+    response_body = {
         "message": "Route optimized",
         "algorithm": algorithm_used,
         "reasoning": reasoning,
@@ -3582,6 +3704,10 @@ async def optimize_route(
         "stops": all_output_stops,
         "shadow": shadow,
     }
+    # Include cluster overlay data when cluster_first is used
+    if algorithm_used == "cluster_first" and cluster_info:
+        response_body["clusters"] = cluster_info
+    return response_body
 
 @api_router.get("/optimize/algorithms")
 async def list_optimization_algorithms(response: Response):

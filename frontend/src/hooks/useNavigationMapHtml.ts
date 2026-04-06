@@ -1,5 +1,5 @@
 import { useMemo, MutableRefObject } from "react";
-import { Stop } from "../store/stopsStore";
+import { Stop, ClusterInfo } from "../store/stopsStore";
 import { NavigationData, NavigationLeg } from "../types/route";
 import { getSuburbColor } from "../utils/route";
 
@@ -16,11 +16,13 @@ interface NavigationMapParams {
   nightMode: boolean;
   liveRoute: any;
   traveledPath: any[];
+  clusters?: ClusterInfo[];
 }
 
 export function useNavigationMapHtml({
   mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
-  stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath
+  stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
+  clusters
 }: NavigationMapParams): string {
   return useMemo(() => {
     if (!mapboxToken) return '';
@@ -79,6 +81,37 @@ export function useNavigationMapHtml({
     const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = initLoc.heading || 0;
     
+    // Build cluster GeoJSON FeatureCollection for zone overlays
+    const clusterGeoJSON = clusters && clusters.length > 0 ? JSON.stringify({
+      type: 'FeatureCollection',
+      features: clusters.map((c) => ({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [c.polygon] },
+        properties: {
+          id: c.id,
+          visit_order: c.visit_order,
+          stop_count: c.stop_count,
+          label: c.label,
+          fill_color: c.fill_color,
+          border_color: c.border_color,
+          centroid_lng: c.centroid.longitude,
+          centroid_lat: c.centroid.latitude,
+        }
+      }))
+    }) : 'null';
+    const clusterLabelsGeoJSON = clusters && clusters.length > 0 ? JSON.stringify({
+      type: 'FeatureCollection',
+      features: clusters.map((c) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [c.centroid.longitude, c.centroid.latitude] },
+        properties: {
+          label: c.label,
+          stop_count: c.stop_count,
+          border_color: c.border_color,
+        }
+      }))
+    }) : 'null';
+    
     return `
 <!DOCTYPE html>
 <html>
@@ -116,6 +149,8 @@ export function useNavigationMapHtml({
     var overviewRoute = ${overviewRouteJson};
     var liveRoute = ${liveRouteJson};
     var traveledPath = ${traveledPathJson};
+    var clusterGeoJSON = ${clusterGeoJSON};
+    var clusterLabelsGeoJSON = ${clusterLabelsGeoJSON};
     
     var mapStyles = {
       streets: 'mapbox://styles/mapbox/streets-v12',
@@ -489,6 +524,59 @@ export function useNavigationMapHtml({
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#60a5fa', 'line-width': 6 }
       });
+      
+      // --- Cluster zone overlays ---
+      if (clusterGeoJSON && clusterGeoJSON !== 'null') {
+        map.addSource('cluster-zones', {
+          type: 'geojson',
+          data: clusterGeoJSON
+        });
+        // Fill layer — semi-transparent colored polygons
+        map.addLayer({
+          id: 'cluster-zone-fill',
+          type: 'fill',
+          source: 'cluster-zones',
+          paint: {
+            'fill-color': ['get', 'fill_color'],
+            'fill-opacity': 1
+          }
+        });
+        // Border layer — solid colored outlines
+        map.addLayer({
+          id: 'cluster-zone-border',
+          type: 'line',
+          source: 'cluster-zones',
+          paint: {
+            'line-color': ['get', 'border_color'],
+            'line-width': 2,
+            'line-dasharray': [3, 2]
+          }
+        });
+        // Label layer — zone number at centroid
+        map.addSource('cluster-labels', {
+          type: 'geojson',
+          data: clusterLabelsGeoJSON
+        });
+        map.addLayer({
+          id: 'cluster-zone-labels',
+          type: 'symbol',
+          source: 'cluster-labels',
+          layout: {
+            'text-field': ['concat', ['get', 'label'], '\\n', ['to-string', ['get', 'stop_count']], ' stops'],
+            'text-size': 11,
+            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+            'text-anchor': 'center',
+            'text-allow-overlap': false,
+            'text-ignore-placement': false,
+            'text-padding': 4
+          },
+          paint: {
+            'text-color': ['get', 'border_color'],
+            'text-halo-color': 'rgba(255,255,255,0.9)',
+            'text-halo-width': 1.5
+          }
+        });
+      }
       
       // --- Stop markers (vector layers, GPU-rendered) ---
       map.addSource('nav-stops', {
@@ -896,5 +984,5 @@ export function useNavigationMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, navigationData, routeGeometry, mapStyle, nightMode]);
+  }, [mapboxToken, navigationData, routeGeometry, mapStyle, nightMode, clusters]);
 }

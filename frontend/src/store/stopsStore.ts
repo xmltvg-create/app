@@ -90,6 +90,18 @@ interface OptimizeResult {
   started_from_current_location: boolean;
   stops: Stop[];
   shadow?: ShadowResult | null;
+  clusters?: ClusterInfo[];
+}
+
+export interface ClusterInfo {
+  id: number;
+  visit_order: number;
+  stop_count: number;
+  centroid: { latitude: number; longitude: number };
+  polygon: number[][];
+  fill_color: string;
+  border_color: string;
+  label: string;
 }
 
 export interface BenchmarkResult {

@@ -59,6 +59,7 @@ export default function RouteScreen() {
   const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
   const [mapboxToken, setMapboxToken] = useState('');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
+  const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState<{ distance: number; duration: number } | null>(null);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
@@ -524,6 +525,13 @@ export default function RouteScreen() {
       // The store already has the optimized stops from optimizeRoute()
       // No need to fetchStops() - it was causing a race condition where
       // the DB wasn't fully updated yet
+      
+      // Store cluster overlay data if present (from cluster_first algorithm)
+      if (result.clusters && result.clusters.length > 0) {
+        setClusterOverlays(result.clusters);
+      } else {
+        setClusterOverlays([]);
+      }
       
       // Build shadow comparison text
       const shadow = (result as any).shadow;
@@ -1073,6 +1081,7 @@ export default function RouteScreen() {
       setIsNavigating(true);
       setTraveledPath([]); // Reset traveled path when starting
       setUndoHistory([]); // Reset undo history
+      setClusterOverlays([]); // Clear cluster overlays during driving
       
       locationSubscription.current = await Location.watchPositionAsync(
         {
@@ -1770,7 +1779,8 @@ export default function RouteScreen() {
 
   const navigationMapHtml = useNavigationMapHtml({
     mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
-    stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath
+    stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
+    clusters: clusterOverlays
   });
 
 
