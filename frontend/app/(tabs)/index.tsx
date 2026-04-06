@@ -1773,7 +1773,7 @@ export default function RouteScreen() {
   }, [stops]);
   
   const planningMapHtml = usePlanningMapHtml({
-    mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs
+    mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs, clusters: clusterOverlays
   });
 
 

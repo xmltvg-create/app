@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { Stop } from "../store/stopsStore";
+import { Stop, ClusterInfo } from "../store/stopsStore";
 import { OptimizationHub } from "../types/route";
 import { getSuburbColor } from "../utils/route";
 
@@ -9,10 +9,11 @@ interface PlanningMapParams {
   routeGeometry: any;
   currentLocation: { latitude: number; longitude: number; heading?: number } | null;
   optimizationHubs: OptimizationHub[];
+  clusters?: ClusterInfo[];
 }
 
 export function usePlanningMapHtml({
-  mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs
+  mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs, clusters
 }: PlanningMapParams): string {
   // Capture location ONCE in a ref — prevents map reload on every GPS update.
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
@@ -66,6 +67,37 @@ export function usePlanningMapHtml({
     
     const routeJson = routeGeometry ? JSON.stringify(routeGeometry) : 'null';
     const currentLocJson = initialLocationRef.current ? JSON.stringify(initialLocationRef.current) : 'null';
+    
+    // Build cluster GeoJSON FeatureCollection for zone overlays
+    const clusterGeoJSON = clusters && clusters.length > 0 ? JSON.stringify({
+      type: 'FeatureCollection',
+      features: clusters.map((c) => ({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [c.polygon] },
+        properties: {
+          id: c.id,
+          visit_order: c.visit_order,
+          stop_count: c.stop_count,
+          label: c.label,
+          fill_color: c.fill_color,
+          border_color: c.border_color,
+          centroid_lng: c.centroid.longitude,
+          centroid_lat: c.centroid.latitude,
+        }
+      }))
+    }) : 'null';
+    const clusterLabelsGeoJSON = clusters && clusters.length > 0 ? JSON.stringify({
+      type: 'FeatureCollection',
+      features: clusters.map((c) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [c.centroid.longitude, c.centroid.latitude] },
+        properties: {
+          label: c.label,
+          stop_count: c.stop_count,
+          border_color: c.border_color,
+        }
+      }))
+    }) : 'null';
     
     return `
 <!DOCTYPE html>
@@ -153,6 +185,8 @@ export function usePlanningMapHtml({
     const hubsGeoJSON = ${hubsGeoJSON};
     const routeGeometry = ${routeJson};
     const currentLoc = ${currentLocJson};
+    var clusterGeoJSON = ${clusterGeoJSON};
+    var clusterLabelsGeoJSON = ${clusterLabelsGeoJSON};
     
     // ========== VECTOR LAYERS (GPU-RENDERED) ==========
     map.on('load', function() {
@@ -223,6 +257,56 @@ export function usePlanningMapHtml({
             'circle-color': '#3b82f6',
             'circle-stroke-width': 2.5,
             'circle-stroke-color': '#fff'
+          }
+        });
+      }
+      
+      // --- Cluster zone overlays (before route/stops so they sit underneath) ---
+      if (clusterGeoJSON && clusterGeoJSON !== 'null') {
+        map.addSource('cluster-zones', {
+          type: 'geojson',
+          data: clusterGeoJSON
+        });
+        map.addLayer({
+          id: 'cluster-zone-fill',
+          type: 'fill',
+          source: 'cluster-zones',
+          paint: {
+            'fill-color': ['get', 'fill_color'],
+            'fill-opacity': 1
+          }
+        });
+        map.addLayer({
+          id: 'cluster-zone-border',
+          type: 'line',
+          source: 'cluster-zones',
+          paint: {
+            'line-color': ['get', 'border_color'],
+            'line-width': 2,
+            'line-dasharray': [3, 2]
+          }
+        });
+        map.addSource('cluster-labels', {
+          type: 'geojson',
+          data: clusterLabelsGeoJSON
+        });
+        map.addLayer({
+          id: 'cluster-zone-labels',
+          type: 'symbol',
+          source: 'cluster-labels',
+          layout: {
+            'text-field': ['concat', ['get', 'label'], '\\n', ['to-string', ['get', 'stop_count']], ' stops'],
+            'text-size': 12,
+            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+            'text-anchor': 'center',
+            'text-allow-overlap': false,
+            'text-ignore-placement': false,
+            'text-padding': 4
+          },
+          paint: {
+            'text-color': ['get', 'border_color'],
+            'text-halo-color': 'rgba(255,255,255,0.9)',
+            'text-halo-width': 1.5
           }
         });
       }
@@ -787,5 +871,5 @@ export function usePlanningMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, stops, routeGeometry, optimizationHubs]);
+  }, [mapboxToken, stops, routeGeometry, optimizationHubs, clusters]);
 }
