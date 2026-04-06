@@ -2255,38 +2255,117 @@ def _build_cluster_info(
     return cluster_info
 
 
+def _run_inner_algorithm(
+    stops: List[dict],
+    matrix: List[List[float]],
+    start_index: int,
+    time_limit: int,
+    algorithm: str,
+) -> List[dict]:
+    """Run a specific optimization algorithm on a subset of stops.
+    Used within cluster_first to apply the user's preferred algorithm per cluster."""
+    try:
+        if algorithm == "ortools" and ORTOOLS_AVAILABLE and pywrapcp:
+            return ortools_optimize(stops, matrix, start_index, time_limit)
+        elif algorithm == "alns" and 'alns_hybrid_optimize' in dir():
+            return alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
+        elif algorithm == "alns":
+            try:
+                return alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
+            except NameError:
+                logger.warning("ALNS not available, falling back to OR-Tools")
+                if ORTOOLS_AVAILABLE and pywrapcp:
+                    return ortools_optimize(stops, matrix, start_index, time_limit)
+        elif algorithm == "simulated_annealing":
+            return simulated_annealing_optimize(stops, matrix, start_index)
+        elif algorithm == "genetic":
+            return genetic_algorithm_optimize(stops, matrix, start_index)
+        elif algorithm == "clarke_wright":
+            return clarke_wright_savings(stops, matrix, start_index)
+    except Exception as exc:
+        logger.warning("Inner algorithm '%s' failed, falling back to NN+2-opt: %s", algorithm, exc)
+    # Default fallback: nearest-neighbor + 2-opt
+    nn = nearest_neighbor_optimize(stops, matrix, start_index)
+    ri = [stops.index(s) for s in nn]
+    return [stops[i] for i in two_opt_improve(ri, matrix)]
+
+
+def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List[dict]:
+    """Apply a limited 2-opt pass on the full stitched route using haversine distances.
+    Fixes cross-cluster boundary inefficiencies without disturbing intra-cluster order too much."""
+    n = len(optimized)
+    if n <= 3:
+        return optimized
+
+    # Build haversine matrix for the stitched route
+    matrix = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            d = haversine(
+                (optimized[i]["latitude"], optimized[i]["longitude"]),
+                (optimized[j]["latitude"], optimized[j]["longitude"]),
+                unit=Unit.KILOMETERS,
+            )
+            matrix[i][j] = d
+            matrix[j][i] = d
+
+    indices = list(range(n))
+    best_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
+
+    for _ in range(max_iterations):
+        improved = False
+        for i in range(1, n - 1):
+            for j in range(i + 1, min(i + 60, n)):  # Limit search window for speed
+                d_old = matrix[indices[i - 1]][indices[i]] + (matrix[indices[j]][indices[j + 1]] if j + 1 < n else 0)
+                d_new = matrix[indices[i - 1]][indices[j]] + (matrix[indices[i]][indices[j + 1]] if j + 1 < n else 0)
+                if d_new < d_old - 0.01:
+                    indices[i:j + 1] = reversed(indices[i:j + 1])
+                    improved = True
+        if not improved:
+            break
+
+    new_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
+    if new_dist < best_dist:
+        logger.info("Global 2-opt improved route: %.2f km → %.2f km (saved %.2f km)", best_dist, new_dist, best_dist - new_dist)
+        return [optimized[i] for i in indices]
+
+    return optimized
+
+
 async def cluster_first_optimize(
     stops: List[dict],
     distance_matrix: List[List[float]],
     start_index: int = 0,
     time_limit_seconds: int = 30,
+    inner_algorithm: str = "ortools",
 ) -> tuple:
     """Cluster-first route-second optimization.
 
     Guarantees spatially coherent routing by:
     1. DBSCAN geographic clustering into natural neighborhoods
     2. Inter-cluster ordering via centroid TSP with 2-opt
-    3. Intra-cluster optimization with Mapbox road distances + OR-Tools
+    3. Intra-cluster optimization with Mapbox road distances + user's preferred algorithm
     4. Smart entry/exit stitching between adjacent clusters
+    5. Global 2-opt pass to fix cross-boundary inefficiencies
+
+    Args:
+        inner_algorithm: Algorithm to use within each cluster (ortools, alns, etc.)
 
     Returns (optimized_stops, cluster_info) tuple.
     """
     n = len(stops)
     if n <= 25:
-        # Small enough for a single OR-Tools pass — no cluster visualization
-        if ORTOOLS_AVAILABLE and pywrapcp:
-            return ortools_optimize(stops, distance_matrix, start_index, time_limit_seconds), []
-        nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        ri = [stops.index(s) for s in nn]
-        return [stops[i] for i in two_opt_improve(ri, distance_matrix)], []
+        # Small enough for a single pass — no cluster visualization
+        result = _run_inner_algorithm(stops, distance_matrix, start_index, time_limit_seconds, inner_algorithm)
+        return result, []
 
     # Step 1: Geographic clustering
     eps = _adaptive_eps(stops)
     labels = _geographic_dbscan(stops, eps_km=eps, min_samples=2)
     clusters = _postprocess_clusters(labels, stops, max_cluster_size=23, min_cluster_size=2)
     logger.info(
-        "Cluster-first: %d clusters from %d stops (eps=%.2f km, sizes=%s)",
-        len(clusters), n, eps,
+        "Cluster-first (%s): %d clusters from %d stops (eps=%.2f km, sizes=%s)",
+        inner_algorithm, len(clusters), n, eps,
         [len(c) for c in clusters],
     )
 
@@ -2300,7 +2379,7 @@ async def cluster_first_optimize(
     # Step 3 & 4: Optimize within each cluster and stitch
     all_optimized: List[dict] = []
     previous_exit_global = start_index
-    per_cluster_time = max(2, time_limit_seconds // max(1, len(ordered_clusters)))
+    per_cluster_time = max(3, time_limit_seconds // max(1, len(ordered_clusters)))
 
     for ci, cluster_indices in enumerate(ordered_clusters):
         cluster_stops = [stops[gi] for gi in cluster_indices]
@@ -2334,20 +2413,13 @@ async def cluster_first_optimize(
                     min_d = d
                     entry_local = li
 
-        # Optimize within this cluster
-        try:
-            if ORTOOLS_AVAILABLE and pywrapcp:
-                optimized = ortools_optimize(
-                    cluster_stops, cluster_matrix,
-                    start_index=entry_local,
-                    time_limit_seconds=per_cluster_time,
-                )
-            else:
-                raise RuntimeError("OR-Tools unavailable")
-        except Exception:
-            nn = nearest_neighbor_optimize(cluster_stops, cluster_matrix, entry_local)
-            ri = [cluster_stops.index(s) for s in nn]
-            optimized = [cluster_stops[i] for i in two_opt_improve(ri, cluster_matrix)]
+        # Optimize within this cluster using the user's preferred algorithm
+        optimized = _run_inner_algorithm(
+            cluster_stops, cluster_matrix,
+            start_index=entry_local,
+            time_limit=per_cluster_time,
+            algorithm=inner_algorithm,
+        )
 
         all_optimized.extend(optimized)
 
@@ -2357,6 +2429,9 @@ async def cluster_first_optimize(
             if stops[gi] is last_stop:
                 previous_exit_global = gi
                 break
+
+    # Step 5: Global 2-opt pass to fix cross-cluster boundary inefficiencies
+    all_optimized = _global_two_opt_pass(all_optimized, max_iterations=3)
 
     return all_optimized, cluster_info
 
@@ -3250,6 +3325,7 @@ async def optimize_route(
     
     # Determine algorithm before distance matrix calculation
     algorithm_used = request.algorithm
+    inner_algorithm = "ortools"  # Default inner algorithm for cluster_first
     
     # Auto-select algorithm based on stop count (need to resolve before matrix calculation)
     if algorithm_used == "auto":
@@ -3259,6 +3335,21 @@ async def optimize_route(
             algorithm_used = "ortools"
         else:
             algorithm_used = "cluster_first"
+    
+    # CRITICAL: For large routes (>40 stops), force cluster_first as the backbone.
+    # Flat OR-Tools/ALNS on 100+ stops produces spaghetti routing because the search
+    # space is too large to converge. Cluster-first guarantees spatial coherence by
+    # clearing each neighborhood before moving to the next. The user's preferred
+    # algorithm is still used WITHIN each cluster (~20 stops) where it can actually
+    # find optimal solutions.
+    CLUSTER_THRESHOLD = 40
+    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute"):
+        inner_algorithm = algorithm_used  # Preserve user's preferred algorithm for per-cluster use
+        logger.info(
+            "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
+            algorithm_used, len(stops), CLUSTER_THRESHOLD, inner_algorithm,
+        )
+        algorithm_used = "cluster_first"
 
     # Calculate distance matrix — use full cross-batch for flat algorithms, basic for cluster_first
     if algorithm_used == "cluster_first":
@@ -3589,8 +3680,10 @@ async def optimize_route(
                 distance_matrix,
                 start_index=start_index,
                 time_limit_seconds=cf_time_limit,
+                inner_algorithm=inner_algorithm,
             )
-            reasoning = "Optimized using Cluster-First Route-Second (DBSCAN neighborhoods + per-cluster OR-Tools with Mapbox road distances)"
+            inner_label = inner_algorithm.upper().replace("_", " ")
+            reasoning = f"Optimized using Cluster-First Route-Second (DBSCAN neighborhoods + per-cluster {inner_label} with Mapbox road distances)"
         except Exception as e:
             logger.warning("Cluster-first optimization failed, falling back to ALNS: %s", e, exc_info=True)
             try:
