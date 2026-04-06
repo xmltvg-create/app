@@ -1565,6 +1565,41 @@ async def process_import(
 
 # ===================== Route Optimization =====================
 
+
+async def calculate_road_distance_km(stops: List[dict]) -> Optional[float]:
+    """Calculate total road distance via Mapbox Directions API.
+
+    Chunks stops into groups of 25 (Mapbox limit) with 1-stop overlap
+    for continuity.  Returns total distance in km, or None on failure.
+    """
+    if len(stops) < 2 or not MAPBOX_TOKEN:
+        return None
+    try:
+        coord_list = [f"{s['longitude']},{s['latitude']}" for s in stops]
+        MAX_WP = 25
+        total_meters = 0.0
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            for i in range(0, len(coord_list), MAX_WP - 1):
+                chunk = coord_list[i:i + MAX_WP]
+                if len(chunk) < 2:
+                    break
+                resp = await client.get(
+                    f"https://api.mapbox.com/directions/v5/mapbox/driving/{';'.join(chunk)}",
+                    params={"access_token": MAPBOX_TOKEN, "overview": "false"},
+                )
+                if resp.status_code != 200:
+                    return None
+                data = resp.json()
+                routes = data.get("routes", [])
+                if not routes:
+                    return None
+                total_meters += routes[0].get("distance", 0)
+        return round(total_meters / 1000, 2)
+    except Exception as e:
+        logger.warning("Road distance calculation failed: %s", e)
+        return None
+
+
 def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
     """Calculate distance matrix between all stops using haversine"""
     n = len(stops)
@@ -1621,14 +1656,19 @@ def ortools_optimize(
     manager = pywrapcp.RoutingIndexManager(n, 1, [safe_start_index], [safe_start_index])
     routing = pywrapcp.RoutingModel(manager)
 
-    # Primary objective: time. Secondary tie-breaker: distance.
-    # Weight time heavily so solver prioritizes it, then distance differences resolve ties.
+    # Convert distance matrix from km to meters for integer precision.
+    # Raw km values (e.g. 0.54) truncate to 0 when cast to int, destroying
+    # distance information for nearby stops.  Meters preserve 3 more digits.
+    METERS_SCALE = 1000
+    dist_m = [[int(distance_matrix[i][j] * METERS_SCALE) for j in range(n)] for i in range(n)]
+
+    # Primary objective: time. Secondary tie-breaker: distance (now in metres).
     TIME_WEIGHT = 1000
 
     def blended_cost_callback(from_index: int, to_index: int) -> int:
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
-        return int(time_matrix[from_node][to_node] * TIME_WEIGHT + distance_matrix[from_node][to_node])
+        return time_matrix[from_node][to_node] * TIME_WEIGHT + dist_m[from_node][to_node]
 
     blended_cost_idx = routing.RegisterTransitCallback(blended_cost_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(blended_cost_idx)
@@ -1636,7 +1676,7 @@ def ortools_optimize(
     def time_callback(from_index: int, to_index: int) -> int:
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
-        return int(time_matrix[from_node][to_node])
+        return time_matrix[from_node][to_node]
 
     time_idx = routing.RegisterTransitCallback(time_callback)
     routing.AddDimension(time_idx, 0, 10**9, True, "Time")
@@ -1644,7 +1684,7 @@ def ortools_optimize(
     def distance_callback(from_index: int, to_index: int) -> int:
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
-        return int(distance_matrix[from_node][to_node])
+        return dist_m[from_node][to_node]
 
     distance_idx = routing.RegisterTransitCallback(distance_callback)
     routing.AddDimension(distance_idx, 0, 10**9, True, "Distance")
@@ -2842,35 +2882,41 @@ async def optimize_route(
     if bulk_ops:
         await db.stops.bulk_write(bulk_ops, ordered=False)
     
-    # Calculate total distance
-    total_distance = 0
+    # Calculate total distance — prefer Mapbox road distance, fall back to haversine
     all_stops_for_distance = optimized_stops
     if current_loc_stop:
         all_stops_for_distance = [current_loc_stop] + optimized_stops
-    
+
+    road_distance = await calculate_road_distance_km(all_stops_for_distance)
+
+    haversine_distance = 0.0
     for i in range(len(all_stops_for_distance) - 1):
         coord1 = (all_stops_for_distance[i]["latitude"], all_stops_for_distance[i]["longitude"])
         coord2 = (all_stops_for_distance[i+1]["latitude"], all_stops_for_distance[i+1]["longitude"])
-        total_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
-    
+        haversine_distance += haversine(coord1, coord2, unit=Unit.KILOMETERS)
+
+    total_distance = road_distance if road_distance is not None else round(haversine_distance, 2)
+    distance_source = "road" if road_distance is not None else "haversine"
+
     # Shadow-test: run the best alternative algorithm for comparison
     shadow = None
     SHADOW_CANDIDATES = ["alns", "ortools", "two_opt"]
     shadow_algo = next((a for a in SHADOW_CANDIDATES if a != algorithm_used), None)
     if shadow_algo and len(stops) >= 2:
         shadow = _run_algorithm_benchmark(shadow_algo, stops, distance_matrix, start_index)
-        # Remove current_location from shadow if present
         if shadow.get("error") is None:
-            shadow["savings_km"] = round(shadow["total_distance_km"] - total_distance, 3)
+            shadow["savings_km"] = round(shadow["total_distance_km"] - haversine_distance, 3)
 
+    all_output_stops = optimized_stops + completed_stops
     return {
         "message": "Route optimized",
         "algorithm": algorithm_used,
         "reasoning": reasoning,
-        "total_distance_km": round(total_distance, 2),
-        "stop_count": len(optimized_stops),
+        "total_distance_km": total_distance,
+        "distance_source": distance_source,
+        "stop_count": len(all_output_stops),
         "started_from_current_location": current_loc_stop is not None,
-        "stops": optimized_stops + completed_stops,
+        "stops": all_output_stops,
         "shadow": shadow,
     }
 
