@@ -262,30 +262,48 @@ export function usePlanningMapHtml({
       }
       
       // --- Cluster zone overlays (before route/stops so they sit underneath) ---
-      if (clusterGeoJSON && clusterGeoJSON !== 'null') {
-        map.addSource('cluster-zones', {
-          type: 'geojson',
-          data: clusterGeoJSON
-        });
-        map.addLayer({
-          id: 'cluster-zone-fill',
-          type: 'fill',
-          source: 'cluster-zones',
-          paint: {
-            'fill-color': ['get', 'fill_color'],
-            'fill-opacity': 1
-          }
-        });
-        map.addLayer({
-          id: 'cluster-zone-border',
-          type: 'line',
-          source: 'cluster-zones',
-          paint: {
-            'line-color': ['get', 'border_color'],
-            'line-width': 2,
-            'line-dasharray': [3, 2]
-          }
-        });
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'CLUSTER_DEBUG', clusterPresent: !!clusterGeoJSON, featureCount: clusterGeoJSON ? (clusterGeoJSON.features || []).length : 0 }, '*');
+        }
+      } catch(e) {}
+      if (clusterGeoJSON) {
+        try {
+          map.addSource('cluster-zones', {
+            type: 'geojson',
+            data: clusterGeoJSON
+          });
+          map.addLayer({
+            id: 'cluster-zone-fill',
+            type: 'fill',
+            source: 'cluster-zones',
+            paint: {
+              'fill-color': ['get', 'fill_color'],
+              'fill-opacity': 0.35
+            }
+          });
+          map.addLayer({
+            id: 'cluster-zone-border',
+            type: 'line',
+            source: 'cluster-zones',
+            paint: {
+              'line-color': ['get', 'border_color'],
+              'line-width': 3,
+              'line-dasharray': [3, 2]
+            }
+          });
+          try {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: 'CLUSTER_DEBUG', status: 'layers_added' }, '*');
+            }
+          } catch(e) {}
+        } catch(err) {
+          try {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: 'CLUSTER_DEBUG', error: err.message || String(err) }, '*');
+            }
+          } catch(e) {}
+        }
         map.addSource('cluster-labels', {
           type: 'geojson',
           data: clusterLabelsGeoJSON

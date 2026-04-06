@@ -1777,6 +1777,7 @@ export default function RouteScreen() {
   });
 
 
+
   const navigationMapHtml = useNavigationMapHtml({
     mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
     stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,

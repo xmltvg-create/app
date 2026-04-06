@@ -2209,21 +2209,21 @@ def _padded_polygon(hull: List[tuple], pad_deg: float = 0.0008) -> List[List[flo
 
 # 15 distinct cluster colors — semi-transparent fills with solid borders
 CLUSTER_COLORS = [
-    {"fill": "rgba(59, 130, 246, 0.15)", "border": "rgba(59, 130, 246, 0.8)"},   # blue
-    {"fill": "rgba(239, 68, 68, 0.15)", "border": "rgba(239, 68, 68, 0.8)"},     # red
-    {"fill": "rgba(16, 185, 129, 0.15)", "border": "rgba(16, 185, 129, 0.8)"},   # emerald
-    {"fill": "rgba(245, 158, 11, 0.15)", "border": "rgba(245, 158, 11, 0.8)"},   # amber
-    {"fill": "rgba(168, 85, 247, 0.15)", "border": "rgba(168, 85, 247, 0.8)"},   # purple
-    {"fill": "rgba(236, 72, 153, 0.15)", "border": "rgba(236, 72, 153, 0.8)"},   # pink
-    {"fill": "rgba(20, 184, 166, 0.15)", "border": "rgba(20, 184, 166, 0.8)"},   # teal
-    {"fill": "rgba(251, 146, 60, 0.15)", "border": "rgba(251, 146, 60, 0.8)"},   # orange
-    {"fill": "rgba(99, 102, 241, 0.15)", "border": "rgba(99, 102, 241, 0.8)"},   # indigo
-    {"fill": "rgba(34, 197, 94, 0.15)", "border": "rgba(34, 197, 94, 0.8)"},     # green
-    {"fill": "rgba(244, 63, 94, 0.15)", "border": "rgba(244, 63, 94, 0.8)"},     # rose
-    {"fill": "rgba(6, 182, 212, 0.15)", "border": "rgba(6, 182, 212, 0.8)"},     # cyan
-    {"fill": "rgba(234, 179, 8, 0.15)", "border": "rgba(234, 179, 8, 0.8)"},     # yellow
-    {"fill": "rgba(139, 92, 246, 0.15)", "border": "rgba(139, 92, 246, 0.8)"},   # violet
-    {"fill": "rgba(14, 165, 233, 0.15)", "border": "rgba(14, 165, 233, 0.8)"},   # sky
+    {"fill": "rgba(59, 130, 246, 0.25)", "border": "rgba(59, 130, 246, 0.8)"},   # blue
+    {"fill": "rgba(239, 68, 68, 0.25)", "border": "rgba(239, 68, 68, 0.8)"},     # red
+    {"fill": "rgba(16, 185, 129, 0.25)", "border": "rgba(16, 185, 129, 0.8)"},   # emerald
+    {"fill": "rgba(245, 158, 11, 0.25)", "border": "rgba(245, 158, 11, 0.8)"},   # amber
+    {"fill": "rgba(168, 85, 247, 0.25)", "border": "rgba(168, 85, 247, 0.8)"},   # purple
+    {"fill": "rgba(236, 72, 153, 0.25)", "border": "rgba(236, 72, 153, 0.8)"},   # pink
+    {"fill": "rgba(20, 184, 166, 0.25)", "border": "rgba(20, 184, 166, 0.8)"},   # teal
+    {"fill": "rgba(251, 146, 60, 0.25)", "border": "rgba(251, 146, 60, 0.8)"},   # orange
+    {"fill": "rgba(99, 102, 241, 0.25)", "border": "rgba(99, 102, 241, 0.8)"},   # indigo
+    {"fill": "rgba(34, 197, 94, 0.25)", "border": "rgba(34, 197, 94, 0.8)"},     # green
+    {"fill": "rgba(244, 63, 94, 0.25)", "border": "rgba(244, 63, 94, 0.8)"},     # rose
+    {"fill": "rgba(6, 182, 212, 0.25)", "border": "rgba(6, 182, 212, 0.8)"},     # cyan
+    {"fill": "rgba(234, 179, 8, 0.25)", "border": "rgba(234, 179, 8, 0.8)"},     # yellow
+    {"fill": "rgba(139, 92, 246, 0.25)", "border": "rgba(139, 92, 246, 0.8)"},   # violet
+    {"fill": "rgba(14, 165, 233, 0.25)", "border": "rgba(14, 165, 233, 0.8)"},   # sky
 ]
 
 
@@ -4869,6 +4869,15 @@ async def shutdown_db_client():
         logger.error(f"Error during shutdown: {str(e)}")
 
 # Root-level probe endpoint for platforms that check GET / directly.
+from fastapi.responses import HTMLResponse
+@app.get("/api/test-clusters")
+async def test_clusters_page():
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "static", "test_clusters.html")
+    with open(html_path) as f:
+        return HTMLResponse(content=f.read())
+
+
 @app.get("/")
 async def root_probe():
     """Lightweight root probe that never depends on MongoDB."""
