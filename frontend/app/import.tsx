@@ -122,12 +122,15 @@ export default function ImportScreen() {
       const columns = data.columns as string[];
       const newMapping: FieldMapping = { address: '' };
       
-      // Helper function to find matching column
+      // Helper: find XLS column matching the highest-priority pattern first
       const findColumn = (patterns: string[]): string | undefined => {
-        return columns.find((col: string) => {
-          const colLower = col.toLowerCase().replace(/[_\s-]/g, '');
-          return patterns.some(pattern => colLower.includes(pattern));
-        });
+        for (const pattern of patterns) {
+          const match = columns.find((col: string) =>
+            col.toLowerCase().replace(/[_\s-]/g, '').includes(pattern)
+          );
+          if (match) return match;
+        }
+        return undefined;
       };
       
       // Address patterns
@@ -139,7 +142,7 @@ export default function ImportScreen() {
       if (mobileCol) newMapping.mobile_number = mobileCol;
       
       // Notes patterns
-      const notesCol = findColumn(['notes', 'note', 'pod', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info']);
+      const notesCol = findColumn(['notes', 'note', 'comments', 'comment', 'instructions', 'instruction', 'remarks', 'remark', 'description', 'details', 'info', 'pod']);
       if (notesCol) newMapping.notes = notesCol;
       
       // Weight patterns
