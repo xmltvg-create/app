@@ -1643,6 +1643,115 @@ def calculate_distance_matrix(stops: List[dict]) -> List[List[float]]:
     return matrix
 
 
+async def _mapbox_matrix_batch(stops: List[dict]) -> Optional[List[List[float]]]:
+    """Call Mapbox Matrix API for a batch of up to 25 stops.
+    Returns distance matrix in km, or None on failure."""
+    if not stops or len(stops) > 25 or not MAPBOX_TOKEN:
+        return None
+
+    coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
+    url = f"https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{coords}"
+    params = {
+        "access_token": MAPBOX_TOKEN,
+        "annotations": "distance,duration",
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(url, params=params, timeout=30)
+
+        if response.status_code != 200:
+            logger.warning("Mapbox Matrix API returned %s", response.status_code)
+            return None
+
+        data = response.json()
+        if data.get("code") != "Ok":
+            logger.warning("Mapbox Matrix API error: %s", data.get("code"))
+            return None
+
+        distances = data.get("distances")
+        if not distances:
+            return None
+
+        n = len(stops)
+        matrix = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(n):
+                if i != j and distances[i][j] is not None:
+                    matrix[i][j] = distances[i][j] / 1000.0  # meters to km
+                elif i != j:
+                    # Unreachable pair: fall back to haversine
+                    c1 = (stops[i]["latitude"], stops[i]["longitude"])
+                    c2 = (stops[j]["latitude"], stops[j]["longitude"])
+                    matrix[i][j] = haversine(c1, c2, unit=Unit.KILOMETERS)
+        return matrix
+    except Exception as exc:
+        logger.warning("Mapbox Matrix API call failed: %s", exc)
+        return None
+
+
+async def calculate_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
+    """Build distance matrix using Mapbox road distances where possible.
+
+    Strategy:
+    - N <= 25: single Mapbox Matrix API call (full road-distance matrix).
+    - N > 25:  geographic clustering into groups of 25, Mapbox within
+      each cluster, haversine for inter-cluster pairs.
+    - Falls back entirely to haversine if Mapbox token is missing or API fails.
+    """
+    n = len(stops)
+    haversine_matrix = calculate_distance_matrix(stops)
+
+    if n <= 1 or not MAPBOX_TOKEN:
+        return haversine_matrix
+
+    try:
+        if n <= 25:
+            road = await _mapbox_matrix_batch(stops)
+            if road:
+                logger.info("Road distance matrix: full %dx%d from Mapbox", n, n)
+                return road
+            return haversine_matrix
+
+        CLUSTER_SIZE = 25
+
+        # Geographic sort: group nearby stops into clusters.
+        sorted_indices = sorted(range(n), key=lambda i: (
+            round(stops[i]['latitude'] * 100),
+            stops[i]['longitude'],
+        ))
+
+        clusters = []
+        for i in range(0, n, CLUSTER_SIZE):
+            clusters.append(sorted_indices[i:i + CLUSTER_SIZE])
+
+        # Deep copy haversine baseline
+        matrix = [row[:] for row in haversine_matrix]
+
+        # Overwrite intra-cluster cells with Mapbox road distances
+        upgraded = 0
+        for cluster_indices in clusters:
+            if len(cluster_indices) < 2:
+                continue
+            cluster_stops = [stops[i] for i in cluster_indices]
+            road_sub = await _mapbox_matrix_batch(cluster_stops)
+            if road_sub:
+                for ci, gi in enumerate(cluster_indices):
+                    for cj, gj in enumerate(cluster_indices):
+                        matrix[gi][gj] = road_sub[ci][cj]
+                upgraded += len(cluster_indices)
+
+        logger.info(
+            "Road distance matrix: %d/%d stops upgraded to Mapbox road distances (%d clusters)",
+            upgraded, n, len(clusters),
+        )
+        return matrix
+
+    except Exception as exc:
+        logger.warning("Road distance matrix build failed, using haversine: %s", exc)
+        return haversine_matrix
+
+
 def build_time_matrix_from_distance(distance_matrix: List[List[float]], avg_speed_kmh: float = 38.0) -> List[List[int]]:
     """Approximate travel-time matrix (seconds) from distance matrix (km)."""
     if avg_speed_kmh <= 0:
@@ -1720,7 +1829,7 @@ def ortools_optimize(
     search_params = pywrapcp.DefaultRoutingSearchParameters()
     search_params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     search_params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    search_params.time_limit.seconds = max(2, min(int(time_limit_seconds), 30))
+    search_params.time_limit.seconds = max(2, min(int(time_limit_seconds), 60))
 
     solution = routing.SolveWithParameters(search_params)
     if not solution:
@@ -2530,8 +2639,8 @@ async def optimize_route(
         stops = [current_loc_stop] + stops
         start_index = 0
     
-    # Calculate distance matrix
-    distance_matrix = calculate_distance_matrix(stops)
+    # Calculate distance matrix using Mapbox road distances where possible
+    distance_matrix = await calculate_road_distance_matrix(stops)
     
     algorithm_used = request.algorithm
     reasoning = ""
@@ -2852,7 +2961,7 @@ async def optimize_route(
 
     elif algorithm_used == "ortools":
         try:
-            ortools_time_limit = max(4, min(20, 8 + len(stops) // 8))
+            ortools_time_limit = max(8, min(45, 15 + len(stops) // 5))
             optimized_stops = ortools_optimize(
                 stops,
                 distance_matrix,
