@@ -2024,20 +2024,51 @@ def _postprocess_clusters(
                     best_ci = ci
         cluster_list[best_ci].append(ni)
 
-    # Split oversized clusters using geographic sub-sorting
+    # Split oversized clusters using geographic k-means for spatially compact subclusters
     split_clusters = []
     for cluster in cluster_list:
         if len(cluster) <= max_cluster_size:
             split_clusters.append(cluster)
         else:
-            sorted_c = sorted(cluster, key=lambda i: (
-                round(stops[i]["latitude"] * 200),
-                stops[i]["longitude"],
-            ))
-            for s in range(0, len(sorted_c), max_cluster_size):
-                sub = sorted_c[s : s + max_cluster_size]
-                if sub:
-                    split_clusters.append(sub)
+            # k-means split: divide into ceil(n/max_cluster_size) spatially compact groups
+            import math as _math
+            k = _math.ceil(len(cluster) / max_cluster_size)
+            coords = [(stops[i]["latitude"], stops[i]["longitude"]) for i in cluster]
+
+            # Initialize centroids using evenly spaced indices from sorted points
+            sorted_by_lat = sorted(range(len(cluster)), key=lambda x: coords[x])
+            centroids = [coords[sorted_by_lat[int(j * len(cluster) / k)]] for j in range(k)]
+
+            for _ in range(15):  # k-means iterations
+                buckets = [[] for _ in range(k)]
+                for ci_local, idx in enumerate(cluster):
+                    lat, lng = coords[ci_local]
+                    best_k = 0
+                    best_d = float("inf")
+                    for ki in range(k):
+                        d = (lat - centroids[ki][0]) ** 2 + (lng - centroids[ki][1]) ** 2
+                        if d < best_d:
+                            best_d = d
+                            best_k = ki
+                    buckets[best_k].append(idx)
+
+                # Recompute centroids
+                new_centroids = []
+                for ki in range(k):
+                    if buckets[ki]:
+                        avg_lat = sum(stops[i]["latitude"] for i in buckets[ki]) / len(buckets[ki])
+                        avg_lng = sum(stops[i]["longitude"] for i in buckets[ki]) / len(buckets[ki])
+                        new_centroids.append((avg_lat, avg_lng))
+                    else:
+                        new_centroids.append(centroids[ki])
+
+                if new_centroids == centroids:
+                    break
+                centroids = new_centroids
+
+            for bucket in buckets:
+                if bucket:
+                    split_clusters.append(bucket)
 
     # Merge tiny clusters into nearest larger cluster (if it won't exceed max)
     final = []
@@ -2163,8 +2194,8 @@ def _convex_hull(points: List[tuple]) -> List[tuple]:
     return lower[:-1] + upper[:-1]
 
 
-def _padded_polygon(hull: List[tuple], pad_deg: float = 0.0008) -> List[List[float]]:
-    """Expand a convex hull outward by pad_deg (~80m at equator).
+def _padded_polygon(hull: List[tuple], pad_deg: float = 0.0002) -> List[List[float]]:
+    """Expand a convex hull outward by pad_deg (~20m at equator).
     Returns GeoJSON-compatible closed ring [[lng,lat], ...]."""
     import math
 
