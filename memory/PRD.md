@@ -7,7 +7,7 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - **Frontend**: React Native Expo (WebView with Mapbox GL JS)
 - **Backend**: FastAPI + Motor (Async MongoDB)
 - **Optimization**: Google OR-Tools, ALNS, 2-Opt, NN, Simulated Annealing, Genetic, Clarke-Wright
-- **Maps**: Mapbox Directions API for road routing + distance
+- **Maps**: Mapbox Directions API for road routing + Mapbox Matrix API for distance matrices
 
 ## What's Been Implemented
 
@@ -32,6 +32,13 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - Backend returns `suggested_mapping` dict; frontend consumes it directly
 - Fixes "POD selected instead of Note" bug by server-side pattern priority: notes > note > ... > pod
 - Bypasses Expo Metro Bundler JS cache issues on mobile devices
+
+### Mapbox Road Distance Matrix Integration (2026-04-07)
+- Replaced haversine straight-line distances with Mapbox Matrix API road-network distances in VRP solver
+- `calculate_road_distance_matrix()` chunks stops into geographic clusters of ≤25 for API limits
+- Falls back gracefully to haversine if Mapbox API fails or token is missing
+- All 8 optimization algorithms verified working with road distances (ortools, alns, two_opt, nearest_neighbor, simulated_annealing, genetic, clarke_wright, auto)
+- Fixes cul-de-sac / spatial inefficiency bugs where haversine underestimated actual road travel
 
 ### Infrastructure
 - Kubernetes health probes (/, /health, /ready, /live)
@@ -65,3 +72,6 @@ Route optimizer delivery app with React Native/Expo frontend, FastAPI backend, a
 - Strict UUID `.id` usage — no MongoDB `_id` in frontend
 - Optimistic updates for stop completion — do not revert to sequential await
 - XLS column detection lives in backend `_find_col()` — do not add frontend findColumn logic
+- Mapbox Matrix API limit: 25 coordinates per request; `calculate_road_distance_matrix` handles batching via geographic clustering
+- OR-Tools distances are in km from Mapbox (meters / 1000); scaled ×1000 and cast to int for solver
+- `optimize_segment` (hub-based) still uses haversine locally — only the main optimization path uses road distances
