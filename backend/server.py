@@ -24,6 +24,14 @@ try:
 except Exception as _ortools_exc:
     pass
 
+VROOM_AVAILABLE = True
+VROOM_IMPORT_ERROR: Optional[str] = None
+try:
+    import vroom
+except Exception as _vroom_exc:
+    VROOM_AVAILABLE = False
+    VROOM_IMPORT_ERROR = str(_vroom_exc)
+
 try:
     from solvers import alns_hybrid_optimize
 except Exception as _alns_exc:
@@ -108,6 +116,9 @@ _directions_cache = TTLCache(maxsize=200, ttl=30)
 # Mapbox token
 MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
 EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+
+# OSRM routing server URL (for VROOM duration matrix)
+OSRM_URL = os.environ.get('OSRM_URL', 'https://router.project-osrm.org')
 
 # Generoute API for route optimization
 GENEROUTE_API_KEY = os.environ.get('GENEROUTE_API_KEY', '')
@@ -1755,74 +1766,164 @@ def _haversine_duration_matrix(stops: List[dict]) -> List[List[int]]:
     return matrix
 
 
-async def _mapbox_cross_batch_duration_query(
-    client: httpx.AsyncClient,
-    stops: List[dict],
-    src_global: List[int],
-    dst_global: List[int],
-    sem: asyncio.Semaphore,
-) -> Optional[tuple]:
-    """Single Mapbox Matrix API call for a (source_batch, dest_batch) pair — DURATION variant.
+async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
+    """Fetch full NxN duration matrix from OSRM Table service.
 
-    Returns (sub_matrix_seconds, src_global_indices, dst_global_indices) or None.
+    OSRM demo server limit: ~100 coordinates per call.
+    For >100 stops, batches into sub-matrices and stitches them together.
+    Returns matrix of integer seconds, or None on failure.
     """
-    async with sem:
-        combined_global = list(src_global)
-        dst_only = [i for i in dst_global if i not in set(src_global)]
-        combined_global.extend(dst_only)
+    n = len(stops)
+    if n < 2 or not OSRM_URL:
+        return None
 
-        if len(combined_global) > 25:
-            return None
+    OSRM_BATCH = 100
 
-        global_to_local = {gi: li for li, gi in enumerate(combined_global)}
-        local_src = [global_to_local[gi] for gi in src_global]
-        local_dst = [global_to_local[gi] for gi in dst_global]
+    try:
+        async with httpx.AsyncClient() as client:
+            if n <= OSRM_BATCH:
+                coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
+                resp = await client.get(
+                    f"{OSRM_URL}/table/v1/driving/{coords}",
+                    timeout=30,
+                )
+                if resp.status_code != 200:
+                    return None
+                data = resp.json()
+                if data.get("code") != "Ok" or not data.get("durations"):
+                    return None
+                return [
+                    [max(1, int(round(d))) if d is not None else 9999 for d in row]
+                    for row in data["durations"]
+                ]
 
-        coords = ";".join(
-            f"{stops[gi]['longitude']},{stops[gi]['latitude']}"
-            for gi in combined_global
-        )
-        url = f"https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{coords}"
-        params = {
-            "access_token": MAPBOX_TOKEN,
-            "annotations": "duration",
-            "sources": ";".join(str(i) for i in local_src),
-            "destinations": ";".join(str(i) for i in local_dst),
-        }
+            # Batched: split into groups of ≤40 for cross-batch queries
+            # Cross-batch: 40 src + 40 dst = 80 unique coords ≤ 100 OSRM limit
+            HALF = 40
+            batches = [list(range(i, min(i + HALF, n))) for i in range(0, n, HALF)]
 
-        try:
-            resp = await client.get(url, params=params, timeout=30)
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-            if data.get("code") != "Ok":
-                return None
-            durations = data.get("durations")
-            if not durations:
-                return None
+            # Start with haversine baseline
+            matrix = _haversine_duration_matrix(stops)
 
-            sub = []
-            for row in durations:
-                sub.append([
-                    max(1, int(round(d))) if d is not None else None
-                    for d in row
-                ])
-            return (sub, src_global, dst_global)
-        except Exception as exc:
-            logger.debug("Mapbox cross-batch duration failed: %s", exc)
-            return None
+            sem = asyncio.Semaphore(1)  # Serialize for public OSRM demo server rate limits
+
+            async def _fetch_cross(src_ids, dst_ids):
+                async with sem:
+                    all_ids = list(src_ids) + [i for i in dst_ids if i not in set(src_ids)]
+                    if len(all_ids) > OSRM_BATCH:
+                        return None
+                    idx_map = {gid: loc for loc, gid in enumerate(all_ids)}
+                    coords = ";".join(f"{stops[i]['longitude']},{stops[i]['latitude']}" for i in all_ids)
+                    src_local = ";".join(str(idx_map[i]) for i in src_ids)
+                    dst_local = ";".join(str(idx_map[i]) for i in dst_ids)
+
+                    for attempt in range(3):
+                        resp = await client.get(
+                            f"{OSRM_URL}/table/v1/driving/{coords}",
+                            params={"sources": src_local, "destinations": dst_local},
+                            timeout=30,
+                        )
+                        if resp.status_code == 429:
+                            await asyncio.sleep(1.0 * (attempt + 1))
+                            continue
+                        if resp.status_code != 200:
+                            return None
+                        data = resp.json()
+                        if data.get("code") != "Ok" or not data.get("durations"):
+                            return None
+                        return (data["durations"], src_ids, dst_ids)
+                    return None  # All retries exhausted
+
+            tasks = [_fetch_cross(sb, db) for sb in batches for db in batches]
+            results = await asyncio.gather(*tasks)
+
+            upgraded = 0
+            for result in results:
+                if result is None:
+                    continue
+                sub, src_ids, dst_ids = result
+                for i, gi in enumerate(src_ids):
+                    for j, gj in enumerate(dst_ids):
+                        val = sub[i][j]
+                        if val is not None and gi != gj:
+                            matrix[gi][gj] = max(1, int(round(val)))
+                            upgraded += 1
+
+            logger.info("OSRM duration matrix: %d/%d cells upgraded (%d batches)", upgraded, n * (n - 1), len(tasks))
+            return matrix
+
+    except Exception as exc:
+        logger.warning("OSRM duration matrix failed: %s", exc)
+        return None
+
+
+def vroom_tsp_solve(
+    duration_matrix: List[List[int]],
+    depot: int = 0,
+    exploration_level: int = 5,
+) -> List[int]:
+    """Solve open-path TSP using VROOM (pyvroom).
+
+    Args:
+        duration_matrix: NxN integer seconds matrix.
+        depot: Starting node index.
+        exploration_level: VROOM search depth (1-5, higher = better but slower).
+
+    Returns:
+        Ordered list of stop indices (excluding depot if it appears at start).
+    """
+    if not VROOM_AVAILABLE:
+        raise RuntimeError(f"pyvroom not available: {VROOM_IMPORT_ERROR}")
+
+    n = len(duration_matrix)
+    if n <= 1:
+        return list(range(n))
+
+    problem = vroom.Input()
+
+    # Set the pre-computed duration matrix (accepts list-of-lists directly)
+    problem.set_durations_matrix(profile="car", matrix_input=duration_matrix)
+
+    # Single vehicle starting at depot (open-path: no explicit end)
+    problem.add_vehicle(vroom.Vehicle(id=0, start=depot, profile="car"))
+
+    # All non-depot stops as jobs
+    jobs = []
+    for i in range(n):
+        if i != depot:
+            jobs.append(vroom.Job(id=i, location=i))
+    problem.add_job(jobs)
+
+    # Solve
+    solution = problem.solve(exploration_level=exploration_level, nb_threads=4)
+
+    # Extract route order from solution.
+    # pyvroom returns solution.routes as a pandas DataFrame with columns:
+    # vehicle_id, type, arrival, duration, setup, service, waiting_time, location_index, id, description
+    route_indices = [depot]
+    routes_df = solution.routes
+    if routes_df is not None and len(routes_df) > 0:
+        job_rows = routes_df[routes_df["type"] == "job"]
+        for _, row in job_rows.iterrows():
+            job_id = int(row["id"])
+            if job_id != depot:
+                route_indices.append(job_id)
+
+    # Add any stops missed by VROOM (shouldn't happen, but defensive)
+    visited = set(route_indices)
+    for i in range(n):
+        if i not in visited:
+            route_indices.append(i)
+
+    return route_indices
 
 
 async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
-    """Build FULL NxN driving-duration matrix (integer seconds) using Mapbox.
+    """Build NxN driving-duration matrix (integer seconds) using Mapbox.
 
-    This is the PRIMARY input for OR-Tools optimization (minimize driving time).
-
-    Strategy:
+    Used as FALLBACK when OSRM is unavailable.
     - N <= 25: single Mapbox Matrix API call.
-    - N > 25:  cross-batch queries (BATCH_SIZE=12, so 12 src + 12 dst = 24 ≤ 25)
-               covering every (src_batch, dst_batch) pair for full NxN coverage.
-    - Falls back to haversine estimate for any cell where Mapbox data is unavailable.
+    - N > 25: haversine estimate (use OSRM for larger routes).
     """
     n = len(stops)
     fallback = _haversine_duration_matrix(stops)
@@ -1836,42 +1937,10 @@ async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
             if dur:
                 logger.info("Duration matrix: full %dx%d from Mapbox", n, n)
                 return dur
-            return fallback
-
-        BATCH_SIZE = 12  # 12 src + 12 dst = 24 coords ≤ 25
-
-        batches = []
-        for i in range(0, n, BATCH_SIZE):
-            batches.append(list(range(i, min(i + BATCH_SIZE, n))))
-
-        matrix = [row[:] for row in fallback]
-
-        sem = asyncio.Semaphore(10)
-        async with httpx.AsyncClient() as client:
-            tasks = [
-                _mapbox_cross_batch_duration_query(client, stops, src_batch, dst_batch, sem)
-                for src_batch in batches
-                for dst_batch in batches
-            ]
-            results = await asyncio.gather(*tasks)
-
-        upgraded = 0
-        for result in results:
-            if result is None:
-                continue
-            sub, src_global, dst_global = result
-            for i, gi in enumerate(src_global):
-                for j, gj in enumerate(dst_global):
-                    if gi != gj and sub[i][j] is not None:
-                        matrix[gi][gj] = sub[i][j]
-                        upgraded += 1
-
-        total_cells = n * (n - 1)
-        logger.info(
-            "Full duration matrix: %d/%d cells upgraded to Mapbox driving durations (%d API calls)",
-            upgraded, total_cells, len(tasks),
-        )
-        return matrix
+        # For >25 stops without OSRM, haversine is the best we can do via Mapbox
+        # (cross-batch queries would require too many API calls)
+        logger.info("Duration matrix: %dx%d haversine estimate (Mapbox limit exceeded)", n, n)
+        return fallback
 
     except Exception as exc:
         logger.warning("Duration matrix build failed, using haversine estimate: %s", exc)
@@ -3742,17 +3811,18 @@ async def optimize_route(
     algorithm_used = request.algorithm
     inner_algorithm = "ortools"  # Default inner algorithm for cluster_first
     
-    # Auto-select: OR-Tools is the primary solver for ALL route sizes.
-    # OR-Tools with GUIDED_LOCAL_SEARCH handles 100-200 stops well with
-    # a full Mapbox duration matrix and adequate time limits.
+    # Auto-select: VROOM is the primary solver (fastest + best quality).
+    # Falls back to OR-Tools if VROOM is unavailable.
     if algorithm_used == "auto":
-        algorithm_used = "ortools"
+        if VROOM_AVAILABLE:
+            algorithm_used = "vroom"
+        else:
+            algorithm_used = "ortools"
     
-    # For large routes (>40 stops), force cluster_first ONLY for non-OR-Tools algorithms.
-    # OR-Tools with GUIDED_LOCAL_SEARCH can handle the full route globally — cluster_first
-    # creates artificial cluster boundaries that cause cross-over paths and backtracking.
+    # For large routes (>40 stops), force cluster_first ONLY for non-VROOM/non-OR-Tools algorithms.
+    # VROOM and OR-Tools can handle the full route globally.
     CLUSTER_THRESHOLD = 40
-    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute", "ortools"):
+    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute", "ortools", "vroom"):
         inner_algorithm = algorithm_used
         logger.info(
             "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
@@ -3761,15 +3831,19 @@ async def optimize_route(
         algorithm_used = "cluster_first"
 
     # Build cost matrices.
-    # OR-Tools uses DURATION (seconds) from Mapbox for time-optimal routing.
-    # Other algorithms use DISTANCE (km) from Mapbox or haversine.
+    # VROOM/OR-Tools use DURATION (seconds) — OSRM first, Mapbox fallback.
+    # Other algorithms use DISTANCE (km).
     duration_matrix = None
     if algorithm_used == "cluster_first":
-        # Cluster-first manages its own per-cluster Mapbox calls; just need haversine baseline
         distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used == "ortools":
-        # OR-Tools: fetch Mapbox duration matrix (primary), distance as fallback for reporting
-        duration_matrix = await calculate_duration_matrix(stops)
+    elif algorithm_used in ("vroom", "ortools"):
+        # Try OSRM first (free, handles 100+ stops natively), then Mapbox fallback
+        duration_matrix = await _osrm_duration_matrix(stops)
+        if duration_matrix:
+            logger.info("Using OSRM duration matrix for %d stops", len(stops))
+        else:
+            logger.info("OSRM unavailable, falling back to Mapbox duration matrix for %d stops", len(stops))
+            duration_matrix = await calculate_duration_matrix(stops)
         distance_matrix = calculate_distance_matrix(stops)
     elif algorithm_used in ("alns",) and len(stops) > 25:
         distance_matrix = await calculate_full_road_distance_matrix(stops)
@@ -4112,6 +4186,29 @@ async def optimize_route(
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = f"Cluster-first failed ({str(e)[:50]}), used 2-Opt fallback"
+
+    elif algorithm_used == "vroom":
+        try:
+            solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+            optimized_stops = [stops[i] for i in indices]
+            matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
+            reasoning = f"VROOM TSP ({matrix_source} duration matrix, exploration_level=5, {len(stops)} stops)"
+        except Exception as e:
+            logger.warning("VROOM optimization failed, falling back to OR-Tools: %s", e)
+            try:
+                solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+                ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
+                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
+                optimized_stops = [stops[i] for i in indices]
+                reasoning = f"VROOM failed, OR-Tools fallback (duration matrix, {ortools_time_ms}ms)"
+            except Exception as e2:
+                logger.warning("OR-Tools fallback also failed: %s", e2)
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = [stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = f"VROOM+OR-Tools failed, used 2-Opt fallback"
 
     elif algorithm_used == "ortools":
         try:
