@@ -2258,6 +2258,67 @@ CLUSTER_COLORS = [
 ]
 
 
+def _or_opt_1_improve(indices: List[int], matrix: List[List[float]]) -> List[int]:
+    """Or-opt-1: Relocate single stops to better positions using the road distance matrix.
+    Catches cases where stops on the same street get split by stops on adjacent streets."""
+    n = len(indices)
+    if n <= 3:
+        return indices
+
+    best = indices[:]
+
+    def route_cost(r):
+        return sum(matrix[r[i]][r[i + 1]] for i in range(len(r) - 1))
+
+    current_cost = route_cost(best)
+    improved = True
+    iterations = 0
+
+    while improved and iterations < 5:
+        improved = False
+        iterations += 1
+        for i in range(1, len(best)):  # Skip index 0 (start point)
+            stop = best[i]
+            # Remove stop from current position
+            remaining = best[:i] + best[i + 1:]
+            # Cost without this stop
+            remove_save = (
+                matrix[best[i - 1]][best[i]]
+                + (matrix[best[i]][best[i + 1]] if i + 1 < len(best) else 0)
+                - (matrix[best[i - 1]][best[i + 1]] if i + 1 < len(best) else 0)
+            )
+
+            best_j = -1
+            best_insert_cost = float("inf")
+
+            for j in range(len(remaining)):
+                # Try inserting after position j in remaining
+                if j + 1 < len(remaining):
+                    insert_cost = (
+                        matrix[remaining[j]][stop]
+                        + matrix[stop][remaining[j + 1]]
+                        - matrix[remaining[j]][remaining[j + 1]]
+                    )
+                else:
+                    insert_cost = matrix[remaining[j]][stop]
+
+                if insert_cost < best_insert_cost:
+                    best_insert_cost = insert_cost
+                    best_j = j
+
+            # Check if relocating improves total cost
+            if best_j >= 0 and best_insert_cost < remove_save - 0.001:
+                new_route = remaining[:best_j + 1] + [stop] + remaining[best_j + 1:]
+                new_cost = route_cost(new_route)
+                if new_cost < current_cost - 0.001:
+                    best = new_route
+                    current_cost = new_cost
+                    improved = True
+                    break  # Restart from beginning after improvement
+
+    return best
+
+
 def _build_cluster_info(
     ordered_clusters: List[List[int]],
     stops: List[dict],
@@ -2294,31 +2355,43 @@ def _run_inner_algorithm(
     algorithm: str,
 ) -> List[dict]:
     """Run a specific optimization algorithm on a subset of stops.
-    Used within cluster_first to apply the user's preferred algorithm per cluster."""
+    Used within cluster_first to apply the user's preferred algorithm per cluster.
+    Applies post-optimization 2-opt + or-opt using the road distance matrix
+    to catch local swaps the main solver may have missed (e.g., grouping same-street stops)."""
+    result = None
     try:
         if algorithm == "ortools" and ORTOOLS_AVAILABLE and pywrapcp:
-            return ortools_optimize(stops, matrix, start_index, time_limit)
-        elif algorithm == "alns" and 'alns_hybrid_optimize' in dir():
-            return alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
+            result = ortools_optimize(stops, matrix, start_index, time_limit)
         elif algorithm == "alns":
             try:
-                return alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
+                result = alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
             except NameError:
                 logger.warning("ALNS not available, falling back to OR-Tools")
                 if ORTOOLS_AVAILABLE and pywrapcp:
-                    return ortools_optimize(stops, matrix, start_index, time_limit)
+                    result = ortools_optimize(stops, matrix, start_index, time_limit)
         elif algorithm == "simulated_annealing":
-            return simulated_annealing_optimize(stops, matrix, start_index)
+            result = simulated_annealing_optimize(stops, matrix, start_index)
         elif algorithm == "genetic":
-            return genetic_algorithm_optimize(stops, matrix, start_index)
+            result = genetic_algorithm_optimize(stops, matrix, start_index)
         elif algorithm == "clarke_wright":
-            return clarke_wright_savings(stops, matrix, start_index)
+            result = clarke_wright_savings(stops, matrix, start_index)
     except Exception as exc:
         logger.warning("Inner algorithm '%s' failed, falling back to NN+2-opt: %s", algorithm, exc)
-    # Default fallback: nearest-neighbor + 2-opt
-    nn = nearest_neighbor_optimize(stops, matrix, start_index)
-    ri = [stops.index(s) for s in nn]
-    return [stops[i] for i in two_opt_improve(ri, matrix)]
+
+    if result is None:
+        nn = nearest_neighbor_optimize(stops, matrix, start_index)
+        ri = [stops.index(s) for s in nn]
+        result = [stops[i] for i in two_opt_improve(ri, matrix)]
+
+    # Post-optimization: apply road-distance or-opt-1 then 2-opt to catch missed local swaps
+    # This fixes cases where stops on the same street get split by stops on adjacent streets
+    if len(result) > 3:
+        indices = [stops.index(s) for s in result]
+        indices = _or_opt_1_improve(indices, matrix)
+        indices = two_opt_improve(indices, matrix)
+        result = [stops[i] for i in indices]
+
+    return result
 
 
 def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List[dict]:
@@ -2410,7 +2483,7 @@ async def cluster_first_optimize(
     # Step 3 & 4: Optimize within each cluster and stitch
     all_optimized: List[dict] = []
     previous_exit_global = start_index
-    per_cluster_time = max(3, time_limit_seconds // max(1, len(ordered_clusters)))
+    per_cluster_time = max(5, time_limit_seconds // max(1, len(ordered_clusters)))
 
     for ci, cluster_indices in enumerate(ordered_clusters):
         cluster_stops = [stops[gi] for gi in cluster_indices]
@@ -2419,6 +2492,18 @@ async def cluster_first_optimize(
             all_optimized.extend(cluster_stops)
             previous_exit_global = cluster_indices[0]
             continue
+
+        # Scale per-cluster OR-Tools time based on cluster size
+        # Small clusters are trivially solved — 1 second is plenty
+        # OR-Tools GUIDED_LOCAL_SEARCH uses the FULL time limit regardless of problem size
+        if len(cluster_stops) <= 5:
+            cluster_time = 1
+        elif len(cluster_stops) <= 12:
+            cluster_time = 2
+        elif len(cluster_stops) <= 18:
+            cluster_time = 3
+        else:
+            cluster_time = 5
 
         # Get accurate road distance matrix for this cluster (≤23 stops → 1 API call)
         cluster_matrix = await calculate_road_distance_matrix(cluster_stops)
@@ -2448,7 +2533,7 @@ async def cluster_first_optimize(
         optimized = _run_inner_algorithm(
             cluster_stops, cluster_matrix,
             start_index=entry_local,
-            time_limit=per_cluster_time,
+            time_limit=cluster_time,
             algorithm=inner_algorithm,
         )
 
