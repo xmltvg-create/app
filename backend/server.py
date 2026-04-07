@@ -2395,8 +2395,11 @@ def _run_inner_algorithm(
 
 
 def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List[dict]:
-    """Apply a limited 2-opt pass on the full stitched route using haversine distances.
-    Fixes cross-cluster boundary inefficiencies without disturbing intra-cluster order too much."""
+    """Apply or-opt-1 + 2-opt on the full stitched route using haversine distances.
+    Fixes cross-cluster boundary inefficiencies:
+    - or-opt-1 relocates single stops to better positions (e.g., moving stop 46 from
+      between 45→47 to after 48, avoiding an unnecessary south→north detour)
+    - 2-opt reverses segments to uncross route lines"""
     n = len(optimized)
     if n <= 3:
         return optimized
@@ -2416,10 +2419,55 @@ def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List
     indices = list(range(n))
     best_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
 
+    # Phase 1: Global or-opt-1 — relocate individual stops across cluster boundaries
+    for _iter in range(max_iterations):
+        improved = False
+        for i in range(1, len(indices)):
+            stop_idx = indices[i]
+            # Cost of edges touching this stop
+            prev_idx = indices[i - 1]
+            next_idx = indices[i + 1] if i + 1 < len(indices) else None
+
+            edge_before = matrix[prev_idx][stop_idx]
+            edge_after = matrix[stop_idx][next_idx] if next_idx is not None else 0
+            edge_skip = matrix[prev_idx][next_idx] if next_idx is not None else 0
+            remove_save = edge_before + edge_after - edge_skip
+
+            if remove_save < 0.02:  # Not worth relocating if removal doesn't save much
+                continue
+
+            best_j = -1
+            best_delta = 0
+
+            # Try inserting this stop at every other position (limited window for speed)
+            remaining = indices[:i] + indices[i + 1:]
+            for j in range(max(0, i - 40), min(len(remaining), i + 40)):
+                a = remaining[j]
+                b = remaining[j + 1] if j + 1 < len(remaining) else None
+                old_edge = matrix[a][b] if b is not None else 0
+                new_edge = matrix[a][stop_idx] + (matrix[stop_idx][b] if b is not None else 0)
+                insert_cost = new_edge - old_edge
+                delta = remove_save - insert_cost
+                if delta > best_delta + 0.01:
+                    best_delta = delta
+                    best_j = j
+
+            if best_j >= 0:
+                # Perform the relocation
+                indices.pop(i)
+                actual_j = best_j if best_j < i else best_j
+                indices.insert(actual_j + 1, stop_idx)
+                improved = True
+                break  # Restart scan after improvement
+
+        if not improved:
+            break
+
+    # Phase 2: Global 2-opt — reverse segments to uncross route lines
     for _ in range(max_iterations):
         improved = False
         for i in range(1, n - 1):
-            for j in range(i + 1, min(i + 60, n)):  # Limit search window for speed
+            for j in range(i + 1, min(i + 60, n)):
                 d_old = matrix[indices[i - 1]][indices[i]] + (matrix[indices[j]][indices[j + 1]] if j + 1 < n else 0)
                 d_new = matrix[indices[i - 1]][indices[j]] + (matrix[indices[i]][indices[j + 1]] if j + 1 < n else 0)
                 if d_new < d_old - 0.01:
@@ -2430,7 +2478,7 @@ def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List
 
     new_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
     if new_dist < best_dist:
-        logger.info("Global 2-opt improved route: %.2f km → %.2f km (saved %.2f km)", best_dist, new_dist, best_dist - new_dist)
+        logger.info("Global or-opt+2-opt improved route: %.2f km → %.2f km (saved %.2f km)", best_dist, new_dist, best_dist - new_dist)
         return [optimized[i] for i in indices]
 
     return optimized
