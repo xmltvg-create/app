@@ -1755,16 +1755,74 @@ def _haversine_duration_matrix(stops: List[dict]) -> List[List[int]]:
     return matrix
 
 
+async def _mapbox_cross_batch_duration_query(
+    client: httpx.AsyncClient,
+    stops: List[dict],
+    src_global: List[int],
+    dst_global: List[int],
+    sem: asyncio.Semaphore,
+) -> Optional[tuple]:
+    """Single Mapbox Matrix API call for a (source_batch, dest_batch) pair — DURATION variant.
+
+    Returns (sub_matrix_seconds, src_global_indices, dst_global_indices) or None.
+    """
+    async with sem:
+        combined_global = list(src_global)
+        dst_only = [i for i in dst_global if i not in set(src_global)]
+        combined_global.extend(dst_only)
+
+        if len(combined_global) > 25:
+            return None
+
+        global_to_local = {gi: li for li, gi in enumerate(combined_global)}
+        local_src = [global_to_local[gi] for gi in src_global]
+        local_dst = [global_to_local[gi] for gi in dst_global]
+
+        coords = ";".join(
+            f"{stops[gi]['longitude']},{stops[gi]['latitude']}"
+            for gi in combined_global
+        )
+        url = f"https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{coords}"
+        params = {
+            "access_token": MAPBOX_TOKEN,
+            "annotations": "duration",
+            "sources": ";".join(str(i) for i in local_src),
+            "destinations": ";".join(str(i) for i in local_dst),
+        }
+
+        try:
+            resp = await client.get(url, params=params, timeout=30)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            if data.get("code") != "Ok":
+                return None
+            durations = data.get("durations")
+            if not durations:
+                return None
+
+            sub = []
+            for row in durations:
+                sub.append([
+                    max(1, int(round(d))) if d is not None else None
+                    for d in row
+                ])
+            return (sub, src_global, dst_global)
+        except Exception as exc:
+            logger.debug("Mapbox cross-batch duration failed: %s", exc)
+            return None
+
+
 async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
-    """Build NxN driving-duration matrix (integer seconds) using Mapbox.
+    """Build FULL NxN driving-duration matrix (integer seconds) using Mapbox.
 
     This is the PRIMARY input for OR-Tools optimization (minimize driving time).
 
     Strategy:
     - N <= 25: single Mapbox Matrix API call.
-    - N > 25:  geographic clustering into groups of ≤25, Mapbox within each
-               cluster, haversine-estimated seconds for inter-cluster pairs.
-    - Falls back entirely to haversine estimate if Mapbox token is missing.
+    - N > 25:  cross-batch queries (BATCH_SIZE=12, so 12 src + 12 dst = 24 ≤ 25)
+               covering every (src_batch, dst_batch) pair for full NxN coverage.
+    - Falls back to haversine estimate for any cell where Mapbox data is unavailable.
     """
     n = len(stops)
     fallback = _haversine_duration_matrix(stops)
@@ -1780,37 +1838,38 @@ async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
                 return dur
             return fallback
 
-        CLUSTER_SIZE = 25
+        BATCH_SIZE = 12  # 12 src + 12 dst = 24 coords ≤ 25
 
-        # Geographic sort: group nearby stops into clusters
-        sorted_indices = sorted(range(n), key=lambda i: (
-            round(stops[i]['latitude'] * 100),
-            stops[i]['longitude'],
-        ))
+        batches = []
+        for i in range(0, n, BATCH_SIZE):
+            batches.append(list(range(i, min(i + BATCH_SIZE, n))))
 
-        clusters = []
-        for i in range(0, n, CLUSTER_SIZE):
-            clusters.append(sorted_indices[i:i + CLUSTER_SIZE])
-
-        # Deep copy haversine baseline
         matrix = [row[:] for row in fallback]
 
-        # Overwrite intra-cluster cells with Mapbox durations
-        upgraded = 0
-        for cluster_indices in clusters:
-            if len(cluster_indices) < 2:
-                continue
-            cluster_stops = [stops[i] for i in cluster_indices]
-            dur_sub = await _mapbox_duration_matrix_batch(cluster_stops)
-            if dur_sub:
-                for ci, gi in enumerate(cluster_indices):
-                    for cj, gj in enumerate(cluster_indices):
-                        matrix[gi][gj] = dur_sub[ci][cj]
-                upgraded += len(cluster_indices)
+        sem = asyncio.Semaphore(10)
+        async with httpx.AsyncClient() as client:
+            tasks = [
+                _mapbox_cross_batch_duration_query(client, stops, src_batch, dst_batch, sem)
+                for src_batch in batches
+                for dst_batch in batches
+            ]
+            results = await asyncio.gather(*tasks)
 
+        upgraded = 0
+        for result in results:
+            if result is None:
+                continue
+            sub, src_global, dst_global = result
+            for i, gi in enumerate(src_global):
+                for j, gj in enumerate(dst_global):
+                    if gi != gj and sub[i][j] is not None:
+                        matrix[gi][gj] = sub[i][j]
+                        upgraded += 1
+
+        total_cells = n * (n - 1)
         logger.info(
-            "Duration matrix: %d/%d stops upgraded to Mapbox durations (%d clusters)",
-            upgraded, n, len(clusters),
+            "Full duration matrix: %d/%d cells upgraded to Mapbox driving durations (%d API calls)",
+            upgraded, total_cells, len(tasks),
         )
         return matrix
 
@@ -3684,19 +3743,16 @@ async def optimize_route(
     inner_algorithm = "ortools"  # Default inner algorithm for cluster_first
     
     # Auto-select: OR-Tools is the primary solver for ALL route sizes.
-    # Small routes: direct OR-Tools on full Mapbox duration matrix.
-    # Large routes: cluster_first backbone with OR-Tools per-cluster.
+    # OR-Tools with GUIDED_LOCAL_SEARCH handles 100-200 stops well with
+    # a full Mapbox duration matrix and adequate time limits.
     if algorithm_used == "auto":
-        if len(stops) <= 25:
-            algorithm_used = "ortools"
-        else:
-            algorithm_used = "cluster_first"
+        algorithm_used = "ortools"
     
-    # For large routes (>40 stops), force cluster_first as the backbone.
-    # Flat solvers on 100+ stops can't converge — cluster-first ensures
-    # spatial coherence by solving each neighborhood independently.
+    # For large routes (>40 stops), force cluster_first ONLY for non-OR-Tools algorithms.
+    # OR-Tools with GUIDED_LOCAL_SEARCH can handle the full route globally — cluster_first
+    # creates artificial cluster boundaries that cause cross-over paths and backtracking.
     CLUSTER_THRESHOLD = 40
-    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute"):
+    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute", "ortools"):
         inner_algorithm = algorithm_used
         logger.info(
             "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
@@ -4060,13 +4116,14 @@ async def optimize_route(
     elif algorithm_used == "ortools":
         try:
             # Use DURATION matrix (seconds) for time-optimal routing.
-            # Scale time limit based on stop count: 2s for small, up to 5s for large.
-            ortools_time_ms = max(2000, min(5000, 2000 + len(stops) * 20))
+            # Scale time limit: 2s base + 80ms per stop. 123 stops ≈ 12s.
+            # OR-Tools GUIDED_LOCAL_SEARCH needs adequate time for large routes.
+            ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
             solver_matrix = duration_matrix if duration_matrix else distance_matrix
             indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
             optimized_stops = [stops[i] for i in indices]
             matrix_type = "duration" if duration_matrix else "distance"
-            reasoning = f"OR-Tools TSP (PATH_CHEAPEST_ARC + GUIDED_LOCAL_SEARCH, {matrix_type} matrix, {ortools_time_ms}ms)"
+            reasoning = f"OR-Tools TSP (PATH_CHEAPEST_ARC + GUIDED_LOCAL_SEARCH, {matrix_type} matrix, {ortools_time_ms}ms, {len(stops)} stops)"
         except Exception as e:
             logger.warning("OR-Tools optimization failed, using 2-Opt fallback: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
