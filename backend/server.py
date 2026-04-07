@@ -1690,6 +1690,55 @@ async def _mapbox_matrix_batch(stops: List[dict]) -> Optional[List[List[float]]]
         return None
 
 
+async def _mapbox_duration_matrix_batch(stops: List[dict]) -> Optional[List[List[int]]]:
+    """Call Mapbox Matrix API for up to 25 stops.
+    Returns DURATION matrix in integer seconds, or None on failure.
+    This is the primary input for OR-Tools optimization (optimize for driving time)."""
+    if not stops or len(stops) > 25 or not MAPBOX_TOKEN:
+        return None
+
+    coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
+    url = f"https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{coords}"
+    params = {
+        "access_token": MAPBOX_TOKEN,
+        "annotations": "duration",
+    }
+
+    try:
+        async with httpx.AsyncClient() as client_http:
+            response = await client_http.get(url, params=params, timeout=30)
+
+        if response.status_code != 200:
+            logger.warning("Mapbox Duration Matrix API returned %s", response.status_code)
+            return None
+
+        data = response.json()
+        if data.get("code") != "Ok":
+            logger.warning("Mapbox Duration Matrix API error: %s", data.get("code"))
+            return None
+
+        durations = data.get("durations")
+        if not durations:
+            return None
+
+        n = len(stops)
+        matrix = [[0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(n):
+                if i != j and durations[i][j] is not None:
+                    matrix[i][j] = max(1, int(durations[i][j]))  # seconds, min 1
+                elif i != j:
+                    # Unreachable: estimate from haversine at 30 km/h
+                    c1 = (stops[i]["latitude"], stops[i]["longitude"])
+                    c2 = (stops[j]["latitude"], stops[j]["longitude"])
+                    km = haversine(c1, c2, unit=Unit.KILOMETERS)
+                    matrix[i][j] = max(1, int(km / 30.0 * 3600))
+        return matrix
+    except Exception as exc:
+        logger.warning("Mapbox Duration Matrix API call failed: %s", exc)
+        return None
+
+
 async def calculate_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
     """Build distance matrix using Mapbox road distances where possible.
 
@@ -2622,90 +2671,144 @@ def ortools_optimize(
     start_index: int = 0,
     time_limit_seconds: int = 10,
 ) -> List[dict]:
-    """Optimize single-vehicle stop sequence with OR-Tools.
-
-    Objective priority:
-    1) Minimize travel time (approximated from distance)
-    2) Minimize distance as a secondary tie-breaker
-    """
+    """Legacy wrapper — calls ortools_tsp_solve and maps indices back to stops."""
     if len(stops) <= 1:
         return stops
+    indices = ortools_tsp_solve(distance_matrix, depot=start_index, time_limit_ms=time_limit_seconds * 1000)
+    return [stops[i] for i in indices]
 
+
+def ortools_tsp_solve(
+    matrix: List[List[float]],
+    depot: int = 0,
+    time_limit_ms: int = 2000,
+) -> List[int]:
+    """
+    Solve the Travelling Salesman Problem using Google OR-Tools.
+
+    This is the single, industry-standard solver for route optimization.
+    It accepts a Distance/Duration Matrix and returns the optimal visit order.
+
+    ── How it works ──
+    1. An (N+1)-node model is created: N real stops + 1 dummy "end" node.
+       The dummy end node has zero cost from every real node, giving OR-Tools
+       freedom to terminate the route at whichever real stop is cheapest.
+       This produces an OPEN-PATH route (start at depot, end anywhere).
+
+    2. First solution: PATH_CHEAPEST_ARC greedily extends the cheapest arc.
+    3. Metaheuristic: GUIDED_LOCAL_SEARCH escapes local minima by penalising
+       frequently-used arcs, untangling crossed paths and producing routes
+       similar to commercial apps like Circuit/Routific.
+    4. The solver runs for `time_limit_ms` milliseconds, returning the best
+       solution found within that budget.
+
+    ── Mapping matrix indices to front-end stops ──
+    1. Build your stops array:
+         stops = [current_location] + delivery_stops
+       Index 0 = current location (depot), 1..N = delivery stops.
+    2. Query Mapbox Matrix API with the coordinates of all stops.
+       The returned matrix[i][j] = driving time/distance from stop i to stop j.
+       Use duration (seconds) for time-optimal routing.
+    3. Call: ordered = ortools_tsp_solve(matrix, depot=0)
+    4. Map back: route = [stops[i] for i in ordered]
+
+    Args:
+        matrix:        NxN matrix of costs (driving seconds or meters).
+                       matrix[i][j] = cost to travel from node i to node j.
+                       Populated by the Mapbox Matrix API.
+        depot:         Index of the starting node (typically 0 = current location).
+        time_limit_ms: Solver time budget in milliseconds (default 2000).
+                       2000ms is enough for ≤50 stops. Scale up for larger routes.
+
+    Returns:
+        Ordered list of node indices (0..N-1) representing the visit sequence.
+        The depot is always first. The route ends at whichever stop minimises
+        total cost (open-path TSP).
+
+    Raises:
+        RuntimeError: If OR-Tools is not installed.
+        ValueError:   If no solution is found.
+    """
     if not ORTOOLS_AVAILABLE or pywrapcp is None or routing_enums_pb2 is None:
         raise RuntimeError(f"OR-Tools not available: {ORTOOLS_IMPORT_ERROR or 'import failed'}")
 
-    n = len(stops)
-    safe_start_index = start_index if 0 <= start_index < n else 0
-    time_matrix = build_time_matrix_from_distance(distance_matrix)
+    n = len(matrix)
+    if n <= 1:
+        return list(range(n))
+    if n == 2:
+        return [depot, 1 - depot]
 
-    manager = pywrapcp.RoutingIndexManager(n, 1, [safe_start_index], [safe_start_index])
+    safe_depot = depot if 0 <= depot < n else 0
+
+    # ── Build (N+1)-node model with dummy end node for open-path TSP ──
+    #
+    # Node indices 0..n-1 are real stops.
+    # Node n is a dummy "end" node: cost FROM any real node TO dummy = 0,
+    # cost FROM dummy TO any real node = very large (never used as source).
+    # The vehicle starts at `safe_depot` and ends at node `n` (the dummy).
+    # Since travelling to the dummy is free, OR-Tools ends at whichever
+    # real stop produces the shortest total route.
+    N = n + 1  # total nodes including dummy
+    DUMMY = n
+    LARGE = 10**9  # prohibitive cost — dummy is never a real origin
+
+    # Scale matrix values to integers (OR-Tools requires int callbacks).
+    # If the matrix contains floats (km), multiply by 1000 to preserve
+    # three decimal places. If already in seconds (int), use as-is.
+    scale = 1000 if any(isinstance(matrix[i][j], float) for i in range(min(2, n)) for j in range(min(2, n))) else 1
+    int_matrix = [[0] * N for _ in range(N)]
+    for i in range(n):
+        for j in range(n):
+            int_matrix[i][j] = max(0, int(matrix[i][j] * scale))
+        int_matrix[i][DUMMY] = 0      # free to end the route here
+    for j in range(N):
+        int_matrix[DUMMY][j] = LARGE   # dummy is never a real origin
+    int_matrix[DUMMY][DUMMY] = 0
+
+    # ── OR-Tools model ──
+    manager = pywrapcp.RoutingIndexManager(N, 1, [safe_depot], [DUMMY])
     routing = pywrapcp.RoutingModel(manager)
 
-    # Convert distance matrix from km to meters for integer precision.
-    # Raw km values (e.g. 0.54) truncate to 0 when cast to int, destroying
-    # distance information for nearby stops.  Meters preserve 3 more digits.
-    METERS_SCALE = 1000
-    dist_m = [[int(distance_matrix[i][j] * METERS_SCALE) for j in range(n)] for i in range(n)]
+    def cost_callback(from_index: int, to_index: int) -> int:
+        return int_matrix[manager.IndexToNode(from_index)][manager.IndexToNode(to_index)]
 
-    # Primary objective: time. Secondary tie-breaker: distance (now in metres).
-    TIME_WEIGHT = 1000
+    transit_idx = routing.RegisterTransitCallback(cost_callback)
+    routing.SetArcCostEvaluatorOfAllVehicles(transit_idx)
 
-    def blended_cost_callback(from_index: int, to_index: int) -> int:
-        from_node = manager.IndexToNode(from_index)
-        to_node = manager.IndexToNode(to_index)
-        return time_matrix[from_node][to_node] * TIME_WEIGHT + dist_m[from_node][to_node]
+    # Add cumulative dimension to track total cost (for diagnostics / constraints)
+    routing.AddDimension(transit_idx, 0, LARGE, True, "Cost")
 
-    blended_cost_idx = routing.RegisterTransitCallback(blended_cost_callback)
-    routing.SetArcCostEvaluatorOfAllVehicles(blended_cost_idx)
-
-    def time_callback(from_index: int, to_index: int) -> int:
-        from_node = manager.IndexToNode(from_index)
-        to_node = manager.IndexToNode(to_index)
-        return time_matrix[from_node][to_node]
-
-    time_idx = routing.RegisterTransitCallback(time_callback)
-    routing.AddDimension(time_idx, 0, 10**9, True, "Time")
-
-    def distance_callback(from_index: int, to_index: int) -> int:
-        from_node = manager.IndexToNode(from_index)
-        to_node = manager.IndexToNode(to_index)
-        return dist_m[from_node][to_node]
-
-    distance_idx = routing.RegisterTransitCallback(distance_callback)
-    routing.AddDimension(distance_idx, 0, 10**9, True, "Distance")
-
+    # ── Search strategy ──
     search_params = pywrapcp.DefaultRoutingSearchParameters()
-    search_params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
-    search_params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    search_params.time_limit.seconds = max(2, min(int(time_limit_seconds), 60))
+    search_params.first_solution_strategy = (
+        routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
+    )
+    search_params.local_search_metaheuristic = (
+        routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+    )
+    search_params.time_limit.FromMilliseconds(max(500, int(time_limit_ms)))
 
+    # ── Solve ──
     solution = routing.SolveWithParameters(search_params)
     if not solution:
         raise ValueError("OR-Tools could not find a route solution")
 
-    ordered_indices: List[int] = []
+    # ── Extract ordered real-node indices (exclude dummy end) ──
+    ordered: List[int] = []
     index = routing.Start(0)
     while not routing.IsEnd(index):
-        ordered_indices.append(manager.IndexToNode(index))
+        node = manager.IndexToNode(index)
+        if node != DUMMY:
+            ordered.append(node)
         index = solution.Value(routing.NextVar(index))
-    ordered_indices.append(manager.IndexToNode(index))
 
-    # Remove repeated terminal return-to-start node for open sequencing output.
-    if len(ordered_indices) > 1 and ordered_indices[0] == ordered_indices[-1]:
-        ordered_indices = ordered_indices[:-1]
+    # Safety: ensure every real node appears exactly once
+    seen = set(ordered)
+    for i in range(n):
+        if i not in seen:
+            ordered.append(i)
 
-    # Ensure stable uniqueness and full coverage.
-    seen = set()
-    deduped: List[int] = []
-    for idx in ordered_indices:
-        if idx not in seen:
-            deduped.append(idx)
-            seen.add(idx)
-    for idx in range(n):
-        if idx not in seen:
-            deduped.append(idx)
-
-    return [stops[i] for i in deduped]
+    return ordered
 
 def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[float]], start_index: int = 0) -> List[dict]:
     """Basic nearest neighbor optimization - greedy approach"""
