@@ -3116,6 +3116,74 @@ def calculate_route_distance(route: List[int], distance_matrix: List[List[float]
         total += distance_matrix[route[i]][route[i + 1]]
     return total
 
+
+def three_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], max_iterations: int = 5) -> List[int]:
+    """3-Opt improvement — remove 3 edges, reconnect in the best of 8 ways.
+
+    More powerful than 2-opt: can untangle complex crossings that 2-opt misses.
+    Runs in O(n^3) per pass, so capped at `max_iterations` full passes.
+    Keeps the first node (depot) fixed.
+    """
+    best = route_indices[:]
+    n = len(best)
+    if n < 5:
+        return best
+
+    def _cost(route):
+        return sum(cost_matrix[route[k]][route[k + 1]] for k in range(len(route) - 1))
+
+    for _ in range(max_iterations):
+        improved = False
+        for i in range(1, n - 3):
+            for j in range(i + 1, n - 2):
+                for k in range(j + 1, n - 1):
+                    # Segments: A = best[:i], B = best[i:j], C = best[j:k], D = best[k:]
+                    A = best[:i]
+                    B = best[i:j]
+                    C = best[j:k]
+                    D = best[k:]
+
+                    # Current cost of the 3 edges being removed
+                    d0 = (cost_matrix[best[i - 1]][best[i]]
+                          + cost_matrix[best[j - 1]][best[j]]
+                          + cost_matrix[best[k - 1]][best[k]])
+
+                    # Try all 3-opt reconnections (excluding the identity)
+                    candidates = [
+                        # 2-opt moves (subset of 3-opt)
+                        (A + B[::-1] + C + D,
+                         cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[0]] + cost_matrix[C[-1]][D[0]] if D else cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[0]]),
+                        (A + B + C[::-1] + D,
+                         cost_matrix[A[-1]][B[0]] + cost_matrix[B[-1]][C[-1]] + cost_matrix[C[0]][D[0]] if D else cost_matrix[A[-1]][B[0]] + cost_matrix[B[-1]][C[-1]]),
+                        # True 3-opt moves
+                        (A + C + B + D,
+                         cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[0]] + cost_matrix[B[-1]][D[0]] if D else cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[0]]),
+                        (A + C[::-1] + B[::-1] + D,
+                         cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[-1]] + cost_matrix[B[0]][D[0]] if D else cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[-1]]),
+                        (A + B[::-1] + C[::-1] + D,
+                         cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[-1]] + cost_matrix[C[0]][D[0]] if D else cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[-1]]),
+                        (A + C + B[::-1] + D,
+                         cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[-1]] + cost_matrix[B[0]][D[0]] if D else cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[-1]]),
+                        (A + C[::-1] + B + D,
+                         cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[0]] + cost_matrix[B[-1]][D[0]] if D else cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[0]]),
+                    ]
+
+                    best_new_cost = d0
+                    best_new_route = None
+                    for route_candidate, new_edge_cost in candidates:
+                        if new_edge_cost < best_new_cost:
+                            best_new_cost = new_edge_cost
+                            best_new_route = route_candidate
+
+                    if best_new_route is not None:
+                        best = best_new_route
+                        improved = True
+
+        if not improved:
+            break
+
+    return best
+
 def simulated_annealing_optimize(stops: List[dict], distance_matrix: List[List[float]], 
                                   start_index: int = 0, iterations: int = 10000) -> List[dict]:
     """Simulated Annealing optimization - probabilistic meta-heuristic"""
@@ -4194,9 +4262,17 @@ async def optimize_route(
         try:
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
             indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+
+            # 3-opt post-processing: untangle remaining crossings VROOM may miss
+            pre_cost = calculate_route_distance(indices, solver_matrix)
+            indices = three_opt_improve(indices, solver_matrix, max_iterations=3)
+            post_cost = calculate_route_distance(indices, solver_matrix)
+            saved_pct = ((pre_cost - post_cost) / pre_cost * 100) if pre_cost > 0 else 0
+            logger.info("3-opt post-processing: %.1f → %.1f (saved %.1f%%)", pre_cost, post_cost, saved_pct)
+
             optimized_stops = [stops[i] for i in indices]
             matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
-            reasoning = f"VROOM TSP ({matrix_source} duration matrix, exploration_level=5, {len(stops)} stops)"
+            reasoning = f"VROOM + 3-opt ({matrix_source} duration matrix, {len(stops)} stops, 3-opt saved {saved_pct:.1f}%)"
         except Exception as e:
             logger.warning("VROOM optimization failed, falling back to OR-Tools: %s", e)
             try:
