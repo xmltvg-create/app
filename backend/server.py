@@ -1781,21 +1781,24 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
 
     try:
         async with httpx.AsyncClient() as client:
-            if n <= OSRM_BATCH:
-                coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
-                resp = await client.get(
-                    f"{OSRM_URL}/table/v1/driving/{coords}",
-                    timeout=30,
-                )
-                if resp.status_code != 200:
-                    return None
+            # Try single call first (local OSRM with --max-table-size=500 supports this)
+            coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
+            resp = await client.get(
+                f"{OSRM_URL}/table/v1/driving/{coords}",
+                timeout=30,
+            )
+            if resp.status_code == 200:
                 data = resp.json()
-                if data.get("code") != "Ok" or not data.get("durations"):
-                    return None
-                return [
-                    [max(1, int(round(d))) if d is not None else 9999 for d in row]
-                    for row in data["durations"]
-                ]
+                if data.get("code") == "Ok" and data.get("durations"):
+                    logger.info("OSRM duration matrix: full %dx%d in single call", n, n)
+                    return [
+                        [max(1, int(round(d))) if d is not None else 9999 for d in row]
+                        for row in data["durations"]
+                    ]
+
+            # If single call fails (e.g., public OSRM TooBig limit), fall back to batching
+            if n <= OSRM_BATCH:
+                return None  # Small enough for single call; if that failed, give up
 
             # Batched: split into groups of ≤40 for cross-batch queries
             # Cross-batch: 40 src + 40 dst = 80 unique coords ≤ 100 OSRM limit
