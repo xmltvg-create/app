@@ -1,77 +1,63 @@
-# Route Delivery App — Product Requirements Document
+# Route Delivery Optimizer - Product Requirements
 
-## Original Problem Statement
-A route optimizer delivery app built with React Native/Expo frontend and FastAPI backend. The core functionality includes importing delivery stops from XLS files, geocoding addresses via Mapbox, and optimizing delivery routes using multiple algorithms (OR-Tools, ALNS, 2-Opt, etc.). The app supports driving mode with turn-by-turn navigation via Mapbox WebView.
+## Problem Statement
+Build a delivery route optimization app (React Native/Expo + FastAPI) that produces efficient, non-overlapping routes comparable to commercial tools like Circuit. The core requirement is replacing legacy multi-algorithm heuristics with a single, industry-standard Google OR-Tools VRP solver using real Mapbox driving durations.
 
 ## Architecture
-- **Frontend**: React Native Expo (Ngrok `--tunnel`)
-- **Backend**: FastAPI + Motor (Async MongoDB)
-- **VRP Solver**: Google OR-Tools + ALNS + custom heuristics
-- **Maps**: Mapbox GL JS (WebView), Mapbox Matrix API, Mapbox Directions API
-- **Deployment**: Kubernetes with health probes
+- **Frontend**: React Native Expo (TypeScript) with Mapbox GL JS via WebView
+- **Backend**: FastAPI + Motor (async MongoDB)
+- **Optimization**: Google OR-Tools (v9.10.4067) TSP solver
+- **Mapping**: Mapbox Matrix API (duration), Mapbox Directions API
 
-## Key DB Schema
-- `stops`: {user_id, id, address, name, geocode_metadata, completed, order, notes}
-- `user_sessions`: {session_token}
+## Key Files
+- `/app/backend/server.py` - Monolithic backend (~5,300 lines)
+- `/app/frontend/app/(tabs)/index.tsx` - Core UI (~3,700 lines)
+- `/app/frontend/src/hooks/useNavigationMapHtml.ts` - Mapbox WebView logic
+- `/app/frontend/src/hooks/usePlanningMapHtml.ts` - Planning map logic
+- `/app/frontend/src/store/stopsStore.ts` - State management
+
+## Completed Features
+- [x] XLS Import with address preservation
+- [x] Geocoding with rooftop/routable point resolution
+- [x] Stop details modal (edit address, re-geocode, delete)
+- [x] Route overview (showRouteOverview)
+- [x] OR-Tools VRP Solver (PATH_CHEAPEST_ARC + GUIDED_LOCAL_SEARCH)
+- [x] Mapbox Duration Matrix integration (driving time optimization)
+- [x] Open-path TSP with dummy end node
+- [x] Cluster-first backbone for large routes (>40 stops) with OR-Tools per-cluster
+- [x] Auto-algorithm selection (OR-Tools default)
+- [x] Kubernetes health probes (/, /health, /ready, /live)
+- [x] Waypoint click ID mapping fix in driving mode
+
+## OR-Tools Configuration (Current)
+- First solution strategy: `PATH_CHEAPEST_ARC`
+- Metaheuristic: `GUIDED_LOCAL_SEARCH`
+- Time limit: ~2000ms (small), up to 5000ms (large)
+- Cost metric: Mapbox driving duration (seconds)
+- Route type: Open-path TSP (dummy end node)
+- Large routes (>40 stops): cluster_first with OR-Tools inner
 
 ## Key API Endpoints
-- `POST /api/optimize`: Main optimization endpoint (supports: auto, cluster_first, ortools, alns, two_opt, etc.)
-- `GET /api/optimize/algorithms`: Lists available algorithms
-- `POST /api/stops/{id}/regeocode`: Re-geocode a manually edited address
-- `DELETE /api/stops/{id}`: Delete a stop
-- `GET /`: Root health probe (Kubernetes liveness)
+- `POST /api/optimize` - Main optimization endpoint
+- `GET /api/optimize/recommend` - Algorithm recommendation
+- `GET /api/optimize/algorithms` - Available algorithms list
+- `POST /api/stops/{id}/regeocode` - Re-geocode a stop
+- `DELETE /api/stops/{id}` - Delete a stop
+- `GET /` - Kubernetes liveness probe (no DB dependency)
 
-## What's Been Implemented
+## DB Schema
+- `stops`: {user_id, id, address, name, geocode_metadata, completed, order, notes, ...}
+- `user_sessions`: {session_token}
 
-### Core Features (Complete)
-- XLS import with address preservation and auto-column-detection
-- Mapbox geocoding with rooftop/interpolated accuracy
-- Route overview (fit whole route on map)
-- Stop details modal (edit address, re-geocode, delete)
-- OR-Tools VRP solver
-- Mapbox Matrix API for road-network-aware distances
-- 8 optimization algorithms
-- Driving mode with Mapbox WebView navigation
-- Hub-based segmented optimization
-- Section-based (lasso) route refinement
-
-### Cluster-First Route-Second Algorithm (April 2026)
-- DBSCAN geographic clustering to identify natural neighborhoods
-- Adaptive eps parameter based on stop density (k-NN heuristic)
-- Post-processing: noise assignment, k-means cluster splitting (>23 stops), tiny cluster merging
-- Inter-cluster ordering via centroid TSP with 2-opt improvement
-- Intra-cluster optimization with per-cluster Mapbox road distance matrix + user's preferred algorithm
-- Smart entry/exit stitching between adjacent clusters
-- Auto-selected when >25 stops
-
-### Cluster-First Auto-Upgrade (April 7, 2026)
-- Routes >40 stops always use cluster_first as backbone, regardless of user-selected algorithm
-- User's chosen algorithm preserved for per-cluster optimization
-- Added `_run_inner_algorithm()`, `_global_two_opt_pass()`, CLUSTER_THRESHOLD=40
-
-### Non-Overlapping Zone Polygons (April 7, 2026)
-- Replaced lat/lng band sorting with geographic k-means for cluster splitting
-- Reduced convex hull padding from 0.0008 (~80m) to 0.0002 (~20m)
-- Zones now form spatially compact, non-overlapping polygons on the map
-
-## Critical Notes for Development
-- **OR-Tools**: Pinned to v9.10.4067 (protobuf conflicts with GenAI packages)
-- **DEV_MODE=True**: Forces all requests to dev-user-123. Contains 165 test stops in Caloundra QLD.
-- **Mapbox API Limits**: 25 coords per Matrix API call. Chunking logic handles this.
-- **Expo Tunneling**: Supervisor hardcoded to --tunnel. Users must use exps:// scheme.
-- **Health Probes**: GET / must remain decoupled from MongoDB.
-
-## Prioritized Backlog
-
-### P2 — Future Features
+## P2 - Future Features
 - Delivery Proof Photos
 - Customer ETA Link
 - Route History & Stats
 
-### P3 — Nice to Have
+## P3 - Nice to Have
 - Offline Mode
 - Route Line Mode Toggle
 
-### Refactoring
-- server.py (~5,000 lines) needs decomposition
+## Refactoring Backlog
+- server.py (~5,300 lines) needs decomposition into routes/services
 - index.tsx (~3,700 lines) needs component extraction

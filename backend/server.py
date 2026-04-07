@@ -1739,6 +1739,86 @@ async def _mapbox_duration_matrix_batch(stops: List[dict]) -> Optional[List[List
         return None
 
 
+def _haversine_duration_matrix(stops: List[dict]) -> List[List[int]]:
+    """Fallback: estimate travel-time matrix (seconds) from haversine at 30 km/h."""
+    n = len(stops)
+    matrix = [[0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(n):
+            if i != j:
+                km = haversine(
+                    (stops[i]["latitude"], stops[i]["longitude"]),
+                    (stops[j]["latitude"], stops[j]["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                matrix[i][j] = max(1, int(km / 30.0 * 3600))
+    return matrix
+
+
+async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
+    """Build NxN driving-duration matrix (integer seconds) using Mapbox.
+
+    This is the PRIMARY input for OR-Tools optimization (minimize driving time).
+
+    Strategy:
+    - N <= 25: single Mapbox Matrix API call.
+    - N > 25:  geographic clustering into groups of ≤25, Mapbox within each
+               cluster, haversine-estimated seconds for inter-cluster pairs.
+    - Falls back entirely to haversine estimate if Mapbox token is missing.
+    """
+    n = len(stops)
+    fallback = _haversine_duration_matrix(stops)
+
+    if n <= 1 or not MAPBOX_TOKEN:
+        return fallback
+
+    try:
+        if n <= 25:
+            dur = await _mapbox_duration_matrix_batch(stops)
+            if dur:
+                logger.info("Duration matrix: full %dx%d from Mapbox", n, n)
+                return dur
+            return fallback
+
+        CLUSTER_SIZE = 25
+
+        # Geographic sort: group nearby stops into clusters
+        sorted_indices = sorted(range(n), key=lambda i: (
+            round(stops[i]['latitude'] * 100),
+            stops[i]['longitude'],
+        ))
+
+        clusters = []
+        for i in range(0, n, CLUSTER_SIZE):
+            clusters.append(sorted_indices[i:i + CLUSTER_SIZE])
+
+        # Deep copy haversine baseline
+        matrix = [row[:] for row in fallback]
+
+        # Overwrite intra-cluster cells with Mapbox durations
+        upgraded = 0
+        for cluster_indices in clusters:
+            if len(cluster_indices) < 2:
+                continue
+            cluster_stops = [stops[i] for i in cluster_indices]
+            dur_sub = await _mapbox_duration_matrix_batch(cluster_stops)
+            if dur_sub:
+                for ci, gi in enumerate(cluster_indices):
+                    for cj, gj in enumerate(cluster_indices):
+                        matrix[gi][gj] = dur_sub[ci][cj]
+                upgraded += len(cluster_indices)
+
+        logger.info(
+            "Duration matrix: %d/%d stops upgraded to Mapbox durations (%d clusters)",
+            upgraded, n, len(clusters),
+        )
+        return matrix
+
+    except Exception as exc:
+        logger.warning("Duration matrix build failed, using haversine estimate: %s", exc)
+        return fallback
+
+
 async def calculate_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
     """Build distance matrix using Mapbox road distances where possible.
 
@@ -2410,7 +2490,11 @@ def _run_inner_algorithm(
     result = None
     try:
         if algorithm == "ortools" and ORTOOLS_AVAILABLE and pywrapcp:
-            result = ortools_optimize(stops, matrix, start_index, time_limit)
+            # Use ortools_tsp_solve directly — the matrix passed in is already the
+            # correct type (duration seconds when cluster_first uses OR-Tools inner)
+            time_limit_ms = max(1000, time_limit * 1000)
+            indices = ortools_tsp_solve(matrix, depot=start_index, time_limit_ms=time_limit_ms)
+            result = [stops[i] for i in indices]
         elif algorithm == "alns":
             try:
                 result = alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)
@@ -2602,8 +2686,13 @@ async def cluster_first_optimize(
         else:
             cluster_time = 5
 
-        # Get accurate road distance matrix for this cluster (≤23 stops → 1 API call)
-        cluster_matrix = await calculate_road_distance_matrix(cluster_stops)
+        # Get cluster cost matrix.
+        # OR-Tools inner algorithm uses DURATION (seconds) for time-optimal routing.
+        # Other algorithms use road DISTANCE (km).
+        if inner_algorithm == "ortools":
+            cluster_matrix = await calculate_duration_matrix(cluster_stops)
+        else:
+            cluster_matrix = await calculate_road_distance_matrix(cluster_stops)
 
         # Determine entry point: closest stop to previous cluster's exit
         entry_local = 0
@@ -3594,36 +3683,39 @@ async def optimize_route(
     algorithm_used = request.algorithm
     inner_algorithm = "ortools"  # Default inner algorithm for cluster_first
     
-    # Auto-select algorithm based on stop count (need to resolve before matrix calculation)
+    # Auto-select: OR-Tools is the primary solver for ALL route sizes.
+    # Small routes: direct OR-Tools on full Mapbox duration matrix.
+    # Large routes: cluster_first backbone with OR-Tools per-cluster.
     if algorithm_used == "auto":
-        if len(stops) <= 10:
-            algorithm_used = "two_opt"
-        elif len(stops) <= 25:
+        if len(stops) <= 25:
             algorithm_used = "ortools"
         else:
             algorithm_used = "cluster_first"
     
-    # CRITICAL: For large routes (>40 stops), force cluster_first as the backbone.
-    # Flat OR-Tools/ALNS on 100+ stops produces spaghetti routing because the search
-    # space is too large to converge. Cluster-first guarantees spatial coherence by
-    # clearing each neighborhood before moving to the next. The user's preferred
-    # algorithm is still used WITHIN each cluster (~20 stops) where it can actually
-    # find optimal solutions.
+    # For large routes (>40 stops), force cluster_first as the backbone.
+    # Flat solvers on 100+ stops can't converge — cluster-first ensures
+    # spatial coherence by solving each neighborhood independently.
     CLUSTER_THRESHOLD = 40
     if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute"):
-        inner_algorithm = algorithm_used  # Preserve user's preferred algorithm for per-cluster use
+        inner_algorithm = algorithm_used
         logger.info(
             "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
             algorithm_used, len(stops), CLUSTER_THRESHOLD, inner_algorithm,
         )
         algorithm_used = "cluster_first"
 
-    # Calculate distance matrix — use full cross-batch for flat algorithms, basic for cluster_first
+    # Build cost matrices.
+    # OR-Tools uses DURATION (seconds) from Mapbox for time-optimal routing.
+    # Other algorithms use DISTANCE (km) from Mapbox or haversine.
+    duration_matrix = None
     if algorithm_used == "cluster_first":
         # Cluster-first manages its own per-cluster Mapbox calls; just need haversine baseline
         distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used in ("alns", "ortools") and len(stops) > 25:
-        # Flat solvers on large routes need accurate inter-cluster distances
+    elif algorithm_used == "ortools":
+        # OR-Tools: fetch Mapbox duration matrix (primary), distance as fallback for reporting
+        duration_matrix = await calculate_duration_matrix(stops)
+        distance_matrix = calculate_distance_matrix(stops)
+    elif algorithm_used in ("alns",) and len(stops) > 25:
         distance_matrix = await calculate_full_road_distance_matrix(stops)
     else:
         distance_matrix = await calculate_road_distance_matrix(stops)
@@ -3950,7 +4042,8 @@ async def optimize_route(
                 inner_algorithm=inner_algorithm,
             )
             inner_label = inner_algorithm.upper().replace("_", " ")
-            reasoning = f"Optimized using Cluster-First Route-Second (DBSCAN neighborhoods + per-cluster {inner_label} with Mapbox road distances)"
+            matrix_label = "Mapbox driving durations" if inner_algorithm == "ortools" else "Mapbox road distances"
+            reasoning = f"Optimized using Cluster-First Route-Second (DBSCAN neighborhoods + per-cluster {inner_label} with {matrix_label})"
         except Exception as e:
             logger.warning("Cluster-first optimization failed, falling back to ALNS: %s", e, exc_info=True)
             try:
@@ -3966,14 +4059,14 @@ async def optimize_route(
 
     elif algorithm_used == "ortools":
         try:
-            ortools_time_limit = max(8, min(45, 15 + len(stops) // 5))
-            optimized_stops = ortools_optimize(
-                stops,
-                distance_matrix,
-                start_index=start_index,
-                time_limit_seconds=ortools_time_limit,
-            )
-            reasoning = "Optimized using OR-Tools (travel-time first, distance tie-break)"
+            # Use DURATION matrix (seconds) for time-optimal routing.
+            # Scale time limit based on stop count: 2s for small, up to 5s for large.
+            ortools_time_ms = max(2000, min(5000, 2000 + len(stops) * 20))
+            solver_matrix = duration_matrix if duration_matrix else distance_matrix
+            indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
+            optimized_stops = [stops[i] for i in indices]
+            matrix_type = "duration" if duration_matrix else "distance"
+            reasoning = f"OR-Tools TSP (PATH_CHEAPEST_ARC + GUIDED_LOCAL_SEARCH, {matrix_type} matrix, {ortools_time_ms}ms)"
         except Exception as e:
             logger.warning("OR-Tools optimization failed, using 2-Opt fallback: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
