@@ -21,6 +21,11 @@ if [ ! -f /app/osrm-backend/build/osrm-routed ]; then
   exit 1
 fi
 
+echo "[boot] Verifying LKH-3 binary..."
+if [ ! -f /usr/local/bin/LKH ]; then
+  echo "[boot] WARNING: LKH-3 binary not found at /usr/local/bin/LKH — LKH post-processing will be disabled"
+fi
+
 echo "[boot] Verifying OSRM data..."
 if [ ! -f /app/queensland.osrm.ebg ]; then
   echo "[boot] ERROR: OSRM processed data not found at /app/queensland.osrm.*"

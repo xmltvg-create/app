@@ -32,6 +32,15 @@ except Exception as _vroom_exc:
     VROOM_AVAILABLE = False
     VROOM_IMPORT_ERROR = str(_vroom_exc)
 
+LKH_AVAILABLE = True
+LKH_SOLVER_PATH = "/usr/local/bin/LKH"
+try:
+    import lkh
+    if not os.path.isfile(LKH_SOLVER_PATH):
+        LKH_AVAILABLE = False
+except Exception:
+    LKH_AVAILABLE = False
+
 try:
     from solvers import alns_hybrid_optimize
 except Exception as _alns_exc:
@@ -1919,6 +1928,74 @@ def vroom_tsp_solve(
             route_indices.append(i)
 
     return route_indices
+
+
+def lkh_tsp_solve(
+    duration_matrix: List[List[int]],
+    depot: int = 0,
+    runs: int = 5,
+    time_limit_seconds: int = 10,
+) -> List[int]:
+    """Solve ATSP using LKH-3 (Lin-Kernighan-Helsgaun), the gold-standard TSP heuristic.
+
+    Args:
+        duration_matrix: NxN integer cost matrix (seconds).
+        depot: Starting node index (fixed as tour start).
+        runs: Number of LKH trial runs (more = better quality, slower).
+        time_limit_seconds: Max wall-clock time for the solver.
+
+    Returns:
+        Ordered list of 0-indexed stop indices starting from depot.
+    """
+    if not LKH_AVAILABLE:
+        raise RuntimeError("LKH-3 binary not available")
+
+    n = len(duration_matrix)
+    if n <= 2:
+        return list(range(n))
+
+    # LKH uses ATSP format with FULL_MATRIX edge weights.
+    # Fix depot at position 1 by setting cost TO depot = 0 from all nodes
+    # (forces the tour to end at depot, then we rotate to start there).
+    problem = lkh.LKHProblem(
+        type='ATSP',
+        dimension=n,
+        edge_weight_type='EXPLICIT',
+        edge_weight_format='FULL_MATRIX',
+        edge_weights=duration_matrix,
+    )
+
+    # Scale runs and time with problem size
+    actual_runs = max(runs, min(10, n // 20))
+    actual_time = max(time_limit_seconds, min(30, n // 10))
+
+    result = lkh.solve(
+        solver=LKH_SOLVER_PATH,
+        problem=problem,
+        runs=actual_runs,
+        time_limit=actual_time,
+    )
+
+    if not result or not result[0]:
+        raise RuntimeError("LKH returned empty solution")
+
+    # LKH returns 1-indexed tour. Convert to 0-indexed.
+    tour_1indexed = result[0]
+    tour = [x - 1 for x in tour_1indexed]
+
+    # Rotate tour so depot is first
+    if depot in tour:
+        depot_pos = tour.index(depot)
+        tour = tour[depot_pos:] + tour[:depot_pos]
+
+    # Defensive: add any missing nodes
+    visited = set(tour)
+    for i in range(n):
+        if i not in visited:
+            tour.append(i)
+
+    return tour
+
 
 
 async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
@@ -4263,16 +4340,36 @@ async def optimize_route(
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
             indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
 
-            # 3-opt post-processing: untangle remaining crossings VROOM may miss
+            # LKH post-processing: refine VROOM's solution with gold-standard TSP heuristic
             pre_cost = calculate_route_distance(indices, solver_matrix)
-            indices = three_opt_improve(indices, solver_matrix, max_iterations=3)
-            post_cost = calculate_route_distance(indices, solver_matrix)
+            if LKH_AVAILABLE:
+                try:
+                    lkh_indices = lkh_tsp_solve(solver_matrix, depot=start_index, runs=5, time_limit_seconds=10)
+                    lkh_cost = calculate_route_distance(lkh_indices, solver_matrix)
+                    # Use LKH result only if it's actually better
+                    if lkh_cost < pre_cost:
+                        indices = lkh_indices
+                        post_cost = lkh_cost
+                        refinement = "LKH"
+                    else:
+                        post_cost = pre_cost
+                        refinement = "LKH(no improvement)"
+                except Exception as lkh_err:
+                    logger.warning("LKH post-processing failed, keeping VROOM result: %s", lkh_err)
+                    post_cost = pre_cost
+                    refinement = "LKH(failed)"
+            else:
+                # Fallback to 3-opt if LKH binary not available
+                indices = three_opt_improve(indices, solver_matrix, max_iterations=3)
+                post_cost = calculate_route_distance(indices, solver_matrix)
+                refinement = "3-opt"
+
             saved_pct = ((pre_cost - post_cost) / pre_cost * 100) if pre_cost > 0 else 0
-            logger.info("3-opt post-processing: %.1f → %.1f (saved %.1f%%)", pre_cost, post_cost, saved_pct)
+            logger.info("%s post-processing: %.0f → %.0f (saved %.1f%%)", refinement, pre_cost, post_cost, saved_pct)
 
             optimized_stops = [stops[i] for i in indices]
             matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
-            reasoning = f"VROOM + 3-opt ({matrix_source} duration matrix, {len(stops)} stops, 3-opt saved {saved_pct:.1f}%)"
+            reasoning = f"VROOM + {refinement} ({matrix_source} duration matrix, {len(stops)} stops, {refinement} saved {saved_pct:.1f}%)"
         except Exception as e:
             logger.warning("VROOM optimization failed, falling back to OR-Tools: %s", e)
             try:
