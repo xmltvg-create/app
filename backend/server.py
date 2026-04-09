@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Literal
 import uuid
+import hashlib
 from datetime import datetime, timezone, timedelta
 import httpx
 from haversine import haversine, Unit
@@ -98,19 +99,23 @@ import time as _time
 from collections import OrderedDict
 
 class TTLCache:
-    """In-memory LRU cache with TTL eviction"""
+    """In-memory LRU cache with TTL eviction and hit/miss counters"""
     def __init__(self, maxsize=200, ttl=30):
         self._cache: OrderedDict = OrderedDict()
         self._maxsize = maxsize
         self._ttl = ttl
+        self.hits = 0
+        self.misses = 0
     
     def get(self, key: str):
         if key in self._cache:
             val, ts = self._cache[key]
             if _time.monotonic() - ts < self._ttl:
                 self._cache.move_to_end(key)
+                self.hits += 1
                 return val
             del self._cache[key]
+        self.misses += 1
         return None
     
     def set(self, key: str, value):
@@ -120,7 +125,22 @@ class TTLCache:
         if len(self._cache) > self._maxsize:
             self._cache.popitem(last=False)
 
+    def stats(self) -> dict:
+        total = self.hits + self.misses
+        return {
+            "entries": len(self._cache),
+            "maxsize": self._maxsize,
+            "ttl_seconds": self._ttl,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": round(self.hits / total * 100, 1) if total > 0 else 0,
+        }
+
 _directions_cache = TTLCache(maxsize=200, ttl=30)
+
+# OSRM duration matrix cache — avoids redundant OSRM calls for identical stop sets
+# TTL=600s (10 min), max 50 route matrices cached
+_osrm_matrix_cache = TTLCache(maxsize=50, ttl=600)
 
 # Mapbox token
 MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
@@ -1775,8 +1795,24 @@ def _haversine_duration_matrix(stops: List[dict]) -> List[List[int]]:
     return matrix
 
 
+def _osrm_cache_key(stops: List[dict]) -> str:
+    """Generate a deterministic, ORDER-INDEPENDENT cache key from stop coordinates.
+
+    Sorts coords so that re-optimizing the same set of stops (in any order)
+    hits the same cache entry. Rounds to 6 decimals (~0.1m precision).
+    """
+    sorted_coords = sorted(
+        (round(s['latitude'], 6), round(s['longitude'], 6)) for s in stops
+    )
+    coord_str = "|".join(f"{lat},{lng}" for lat, lng in sorted_coords)
+    return hashlib.sha256(coord_str.encode()).hexdigest()[:16]
+
+
 async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     """Fetch full NxN duration matrix from OSRM Table service.
+
+    Results are cached in-memory (TTL 10 min, max 50 entries) keyed by
+    the coordinate set. Re-optimizing the same stops skips the OSRM call.
 
     OSRM demo server limit: ~100 coordinates per call.
     For >100 stops, batches into sub-matrices and stitches them together.
@@ -1785,6 +1821,13 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     n = len(stops)
     if n < 2 or not OSRM_URL:
         return None
+
+    # --- Cache lookup ---
+    cache_key = _osrm_cache_key(stops)
+    cached = _osrm_matrix_cache.get(cache_key)
+    if cached is not None:
+        logger.info("OSRM matrix CACHE HIT (%d stops, key=%s)", n, cache_key)
+        return cached
 
     OSRM_BATCH = 100
 
@@ -1800,10 +1843,12 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
                 data = resp.json()
                 if data.get("code") == "Ok" and data.get("durations"):
                     logger.info("OSRM duration matrix: full %dx%d in single call", n, n)
-                    return [
+                    matrix = [
                         [max(1, int(round(d))) if d is not None else 9999 for d in row]
                         for row in data["durations"]
                     ]
+                    _osrm_matrix_cache.set(cache_key, matrix)
+                    return matrix
 
             # If single call fails (e.g., public OSRM TooBig limit), fall back to batching
             if n <= OSRM_BATCH:
@@ -1862,6 +1907,7 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
                             upgraded += 1
 
             logger.info("OSRM duration matrix: %d/%d cells upgraded (%d batches)", upgraded, n * (n - 1), len(tasks))
+            _osrm_matrix_cache.set(cache_key, matrix)
             return matrix
 
     except Exception as exc:
@@ -5562,6 +5608,14 @@ async def get_alert_types():
         {"type": "accident", "label": "Accident", "icon": "car", "color": "#dc2626", "expiry_minutes": 180},
         {"type": "road_work", "label": "Road Work", "icon": "construct", "color": "#f59e0b", "expiry_minutes": 480},
     ]
+
+@api_router.get("/cache/stats")
+async def cache_stats():
+    """Return hit/miss stats for in-memory caches."""
+    return {
+        "osrm_matrix": _osrm_matrix_cache.stats(),
+        "directions": _directions_cache.stats(),
+    }
 
 @api_router.get("/health")
 async def health_check():
