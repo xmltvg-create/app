@@ -70,10 +70,6 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - `_directions_cache`: TTLCache (TTL=30s, max 200) — Route directions
 
 ## P2 - Future Features
-- Or-opt moves (relocate 1-3 stop sequences)
-- Time windows support (VROOM native)
-- Multi-vehicle splitting (VROOM native)
-- Delivery Proof Photos
 - Customer ETA Link
 - Route History & Stats
 
