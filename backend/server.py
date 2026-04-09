@@ -23,7 +23,8 @@ ORTOOLS_IMPORT_ERROR: Optional[str] = None
 try:
     from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 except Exception as _ortools_exc:
-    pass
+    ORTOOLS_AVAILABLE = False
+    ORTOOLS_IMPORT_ERROR = str(_ortools_exc)
 
 VROOM_AVAILABLE = True
 VROOM_IMPORT_ERROR: Optional[str] = None
@@ -42,11 +43,11 @@ try:
 except Exception:
     LKH_AVAILABLE = False
 
+ALNS_AVAILABLE = True
 try:
     from solvers import alns_hybrid_optimize
 except Exception as _alns_exc:
-    ORTOOLS_AVAILABLE = False
-    ORTOOLS_IMPORT_ERROR = str(_ortools_exc)
+    ALNS_AVAILABLE = False
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -6279,6 +6280,7 @@ async def root_health_check():
         return {"status": "degraded", "service": "route-optimizer", "error": "database_unavailable"}
 
 @app.get("/ready")
+@app.get("/api/ready")
 async def readiness_check():
     """Kubernetes readiness probe - checks if app is ready to serve traffic"""
     uptime_seconds = (datetime.now(timezone.utc) - APP_START_TIME).total_seconds()
@@ -6304,6 +6306,7 @@ async def readiness_check():
         )
 
 @app.get("/live")
+@app.get("/api/live")
 async def liveness_check():
     """Kubernetes liveness probe - checks if app is alive (less strict than readiness)"""
     # Simple check - if the app can respond, it's alive
