@@ -39,7 +39,7 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] XLS Import, geocoding, stop editing, deletion
 - [x] Route overview, Kubernetes health probes
 - [x] OR-Tools fallback solver, 3-opt, 2-opt chain
-- [x] **Route History & Stats** — auto-archive on New Route, history list/detail/delete, aggregate lifetime stats
+- [x] **Route History & Stats** — auto-archive on New Route, history list/detail/delete, aggregate lifetime stats, **resume route from history**
 - [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
 
 ## Mapbox Dependency Status

@@ -2161,6 +2161,33 @@ export default function RouteScreen() {
       <HistoryModal
         visible={showHistoryModal}
         onClose={() => setShowHistoryModal(false)}
+        onResume={async (routeId: string) => {
+          try {
+            const token = await AsyncStorage.getItem('session_token');
+            const res = await fetch(`${BACKEND_URL}/api/routes/history/${routeId}/resume`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              credentials: 'include',
+            });
+            if (res.ok) {
+              setShowHistoryModal(false);
+              setRouteGeometry(null);
+              setRouteStats(null);
+              setNavigationData(null);
+              setCurrentLegIndex(0);
+              setViewMode('planning');
+              await fetchStops();
+              try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+            } else {
+              Alert.alert('Error', 'Failed to resume route');
+            }
+          } catch (e) {
+            Alert.alert('Error', 'Failed to resume route');
+          }
+        }}
         insets={insets}
       />
 

@@ -778,6 +778,37 @@ async def delete_route_history(route_id: str, current_user: User = Depends(get_c
     return {"deleted": True, "route_id": route_id}
 
 
+@api_router.post("/routes/history/{route_id}/resume")
+async def resume_route(route_id: str, current_user: User = Depends(get_current_user)):
+    """Restore an archived route back into active stops (resets completion status)."""
+    route = await db.route_history.find_one(
+        {"id": route_id, "user_id": current_user.user_id}, {"_id": 0}
+    )
+    if not route:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    archived_stops = route.get("stops", [])
+    if not archived_stops:
+        raise HTTPException(status_code=400, detail="Archived route has no stops")
+
+    # Clear current active stops
+    await db.stops.delete_many({"user_id": current_user.user_id})
+
+    # Re-insert archived stops with completion reset
+    for i, stop in enumerate(archived_stops):
+        stop["user_id"] = current_user.user_id
+        stop["completed"] = False
+        stop["delivery_status"] = "pending"
+        stop.pop("completed_at", None)
+        stop["order"] = i
+        stop.pop("_id", None)
+
+    if archived_stops:
+        await db.stops.insert_many(archived_stops)
+
+    return {"resumed": True, "stops_count": len(archived_stops)}
+
+
 @api_router.get("/routes/stats")
 async def get_route_stats(current_user: User = Depends(get_current_user)):
     """Aggregate lifetime stats across all archived routes."""

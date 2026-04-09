@@ -45,6 +45,7 @@ interface AggregateStats {
 interface HistoryModalProps {
   visible: boolean;
   onClose: () => void;
+  onResume: (routeId: string) => void;
   insets: { top: number; bottom: number };
 }
 
@@ -61,7 +62,7 @@ const authFetch = async (url: string, options: RequestInit = {}): Promise<Respon
   });
 };
 
-export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, insets }) => {
+export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, onResume, insets }) => {
   const [routes, setRoutes] = useState<RouteSummary[]>([]);
   const [stats, setStats] = useState<AggregateStats | null>(null);
   const [loading, setLoading] = useState(false);
@@ -104,7 +105,6 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, in
             });
             if (res.ok) {
               setRoutes((prev) => prev.filter((r) => r.id !== routeId));
-              // Refresh stats
               const statsRes = await authFetch(`${BACKEND_URL}/api/routes/stats`);
               if (statsRes.ok) setStats(await statsRes.json());
             }
@@ -112,6 +112,16 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, in
             console.error('Delete route error:', e);
           }
         },
+      },
+    ]);
+  };
+
+  const resumeRoute = (routeId: string) => {
+    Alert.alert('Resume Route', 'This will replace your current stops with the archived route. Continue?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Resume',
+        onPress: () => onResume(routeId),
       },
     ]);
   };
@@ -145,6 +155,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, in
           <View style={[s.rateBadge, { backgroundColor: rateColor + '22' }]}>
             <Text style={[s.rateText, { color: rateColor }]}>{rate}%</Text>
           </View>
+          <TouchableOpacity
+            style={s.resumeBtn}
+            onPress={() => resumeRoute(item.id)}
+            data-testid={`history-resume-${item.id}`}
+          >
+            <Ionicons name="play" size={16} color="#3b82f6" />
+          </TouchableOpacity>
           <TouchableOpacity
             style={s.deleteBtn}
             onPress={() => deleteRoute(item.id)}
@@ -366,6 +383,15 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(239, 68, 68, 0.1)',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  resumeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 8,
   },
 
   cardStats: {
