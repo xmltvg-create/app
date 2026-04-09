@@ -603,7 +603,7 @@ export function useNavigationMapHtml({
           layout: {
             'text-field': ['concat', ['get', 'label'], '\\n', ['to-string', ['get', 'stop_count']], ' stops'],
             'text-size': 11,
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-font': ['Noto Sans Regular'],
             'text-anchor': 'center',
             'text-allow-overlap': false,
             'text-ignore-placement': false,
@@ -677,7 +677,7 @@ export function useNavigationMapHtml({
         source: 'nav-stops',
         layout: {
           'text-field': ['get', 'label'],
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Noto Sans Bold'],
           'text-size': ['case', ['==', ['get', 'isCurrent'], 1], 13, 11],
           'text-allow-overlap': true,
           'text-ignore-placement': true

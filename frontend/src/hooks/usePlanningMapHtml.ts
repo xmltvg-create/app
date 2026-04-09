@@ -320,7 +320,7 @@ export function usePlanningMapHtml({
           layout: {
             'text-field': ['concat', ['get', 'label'], '\\n', ['to-string', ['get', 'stop_count']], ' stops'],
             'text-size': 12,
-            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+            'text-font': ['Noto Sans Regular'],
             'text-anchor': 'center',
             'text-allow-overlap': false,
             'text-ignore-placement': false,
@@ -397,7 +397,7 @@ export function usePlanningMapHtml({
         filter: ['has', 'point_count'],
         layout: {
           'text-field': '{point_count_abbreviated}',
-          'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Noto Sans Bold'],
           'text-size': 13,
           'text-allow-overlap': true
         },
@@ -453,7 +453,7 @@ export function usePlanningMapHtml({
         filter: ['!', ['has', 'point_count']],
         layout: {
           'text-field': ['get', 'label'],
-          'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Noto Sans Bold'],
           'text-size': 11,
           'text-allow-overlap': true,
           'text-ignore-placement': true
@@ -496,7 +496,7 @@ export function usePlanningMapHtml({
         source: 'hubs',
         layout: {
           'text-field': ['to-string', ['get', 'order']],
-          'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Noto Sans Bold'],
           'text-size': 11,
           'text-allow-overlap': true,
           'text-ignore-placement': true
