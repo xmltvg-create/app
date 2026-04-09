@@ -124,7 +124,7 @@ export default function RouteScreen() {
   const [nightMode, setNightMode] = useState(false);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
-  const [immersiveMode, setImmersiveMode] = useState(false); // For hiding UI during navigation
+  const [immersiveMode, setImmersiveMode] = useState(true); // Start collapsed; auto-expands at 50m proximity
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite' | 'hybrid'>('streets');
   const [routeLineMode, setRouteLineMode] = useState<'full' | 'leg' | 'remaining'>('full');
   

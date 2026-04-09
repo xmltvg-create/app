@@ -33,6 +33,7 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] **Traffic-aware routing** — time-of-day multipliers (AM peak 1.35x, PM peak 1.40x, etc.)
 - [x] **Route Line Mode Toggle** — full/leg/remaining display modes in navigation WebView
 - [x] **Offline Mode** — stops + route geometry cached in AsyncStorage with fallback loading
+- [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
 - [x] `GET /api/traffic/info` endpoint with schedule
 - [x] `GET /api/cache/stats` endpoint (3 caches: osrm_matrix, osrm_distance, directions)
 - [x] XLS Import, geocoding, stop editing, deletion
