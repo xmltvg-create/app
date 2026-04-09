@@ -48,12 +48,14 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] Human-readable navigation instructions via `_maneuver_instruction()`
 
 ## Mapbox Dependency Status
-**ELIMINATED** — No Mapbox API key needed for any core functionality:
+**FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline:
 - Map rendering: MapLibre GL JS + OpenFreeMap/ESRI tiles
-- Route geometry: OSRM Route API (local)
+- Route geometry & directions: OSRM Route API (local)
 - Duration matrix: OSRM Table API (local)
-- Reverse geocoding: Nominatim
-- Mapbox token kept as fallback for directions if OSRM is unavailable
+- Distance matrix: OSRM Table API with annotations=distance (local)
+- Total road distance: OSRM Route API (local)
+- Reverse geocoding: Nominatim (OSM)
+- Mapbox token kept in .env only as emergency fallback
 
 ## Key API Endpoints
 - `POST /api/optimize` - Main optimization (OSRM→VROOM→LKH pipeline)

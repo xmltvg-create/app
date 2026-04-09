@@ -1635,12 +1635,34 @@ async def process_import(
 
 
 async def calculate_road_distance_km(stops: List[dict]) -> Optional[float]:
-    """Calculate total road distance via Mapbox Directions API.
+    """Calculate total road distance via OSRM Route API (primary) or Mapbox (fallback).
 
-    Chunks stops into groups of 25 (Mapbox limit) with 1-stop overlap
-    for continuity.  Returns total distance in km, or None on failure.
+    Uses the OSRM Route service to get the actual road distance in km
+    for the ordered sequence of stops. Falls back to Mapbox if OSRM unavailable.
     """
-    if len(stops) < 2 or not MAPBOX_TOKEN:
+    if len(stops) < 2:
+        return None
+
+    # --- Primary: OSRM Route API ---
+    if OSRM_URL:
+        try:
+            coord_list = [f"{s['longitude']},{s['latitude']}" for s in stops]
+            coords = ";".join(coord_list)
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.get(
+                    f"{OSRM_URL}/route/v1/driving/{coords}",
+                    params={"overview": "false"},
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if data.get("code") == "Ok" and data.get("routes"):
+                        total_meters = data["routes"][0].get("distance", 0)
+                        return round(total_meters / 1000, 2)
+        except Exception as e:
+            logger.warning("OSRM road distance calculation failed: %s", e)
+
+    # --- Fallback: Mapbox Directions ---
+    if not MAPBOX_TOKEN:
         return None
     try:
         coord_list = [f"{s['longitude']},{s['latitude']}" for s in stops]
@@ -1915,6 +1937,98 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
         return None
 
 
+# Separate cache for OSRM distance matrices (km)
+_osrm_distance_cache = TTLCache(maxsize=50, ttl=600)
+
+async def _osrm_distance_matrix(stops: List[dict]) -> Optional[List[List[float]]]:
+    """Fetch full NxN distance matrix (km) from OSRM Table service.
+
+    Uses annotations=distance to get road distances instead of durations.
+    Cached with 10-min TTL. Returns matrix of floats in km, or None on failure.
+    """
+    n = len(stops)
+    if n < 2 or not OSRM_URL:
+        return None
+
+    cache_key = "dist_" + _osrm_cache_key(stops)
+    cached = _osrm_distance_cache.get(cache_key)
+    if cached is not None:
+        logger.info("OSRM distance matrix CACHE HIT (%d stops)", n)
+        return cached
+
+    OSRM_BATCH = 100
+
+    try:
+        coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
+
+        if n <= OSRM_BATCH:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.get(
+                    f"{OSRM_URL}/table/v1/driving/{coords}",
+                    params={"annotations": "distance"},
+                )
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("code") == "Ok" and data.get("distances"):
+                    logger.info("OSRM distance matrix: full %dx%d in single call", n, n)
+                    matrix = [
+                        [round(d / 1000.0, 4) if d is not None else 999.0 for d in row]
+                        for row in data["distances"]
+                    ]
+                    _osrm_distance_cache.set(cache_key, matrix)
+                    return matrix
+
+        # Batched approach for > 100 stops
+        matrix = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(n):
+                if i != j:
+                    c1 = (stops[i]["latitude"], stops[i]["longitude"])
+                    c2 = (stops[j]["latitude"], stops[j]["longitude"])
+                    matrix[i][j] = haversine(c1, c2, unit=Unit.KILOMETERS)
+
+        batch_stops_list = []
+        for start in range(0, n, OSRM_BATCH):
+            end = min(start + OSRM_BATCH, n)
+            batch_stops_list.append((start, end))
+
+        async def fetch_distance_batch(s, e):
+            sub_coords = ";".join(f"{stops[i]['longitude']},{stops[i]['latitude']}" for i in range(s, e))
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                r = await client.get(
+                    f"{OSRM_URL}/table/v1/driving/{sub_coords}",
+                    params={"annotations": "distance"},
+                )
+            if r.status_code == 200:
+                d = r.json()
+                if d.get("code") == "Ok" and d.get("distances"):
+                    return (s, e, d["distances"])
+            return None
+
+        tasks = [fetch_distance_batch(s, e) for s, e in batch_stops_list]
+        results = await asyncio.gather(*tasks)
+
+        upgraded = 0
+        for result in results:
+            if result is None:
+                continue
+            s, e, distances = result
+            for li, gi in enumerate(range(s, e)):
+                for lj, gj in enumerate(range(s, e)):
+                    val = distances[li][lj]
+                    if val is not None and gi != gj:
+                        matrix[gi][gj] = round(val / 1000.0, 4)
+                        upgraded += 1
+
+        logger.info("OSRM distance matrix: %d/%d cells upgraded (%d batches)", upgraded, n * (n - 1), len(tasks))
+        _osrm_distance_cache.set(cache_key, matrix)
+        return matrix
+
+    except Exception as exc:
+        logger.warning("OSRM distance matrix failed: %s", exc)
+        return None
+
+
 def vroom_tsp_solve(
     duration_matrix: List[List[int]],
     depot: int = 0,
@@ -2074,18 +2188,27 @@ async def calculate_duration_matrix(stops: List[dict]) -> List[List[int]]:
 
 
 async def calculate_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
-    """Build distance matrix using Mapbox road distances where possible.
+    """Build distance matrix using OSRM road distances (primary) or Mapbox (fallback).
 
     Strategy:
-    - N <= 25: single Mapbox Matrix API call (full road-distance matrix).
-    - N > 25:  geographic clustering into groups of 25, Mapbox within
-      each cluster, haversine for inter-cluster pairs.
-    - Falls back entirely to haversine if Mapbox token is missing or API fails.
+    - Try OSRM Table API first (local, no rate limit, handles any N).
+    - Fallback to Mapbox Matrix API if OSRM unavailable.
+    - Final fallback to haversine if both APIs fail.
     """
     n = len(stops)
     haversine_matrix = calculate_distance_matrix(stops)
 
-    if n <= 1 or not MAPBOX_TOKEN:
+    if n <= 1:
+        return haversine_matrix
+
+    # --- Primary: OSRM ---
+    osrm_dist = await _osrm_distance_matrix(stops)
+    if osrm_dist:
+        logger.info("Road distance matrix: full %dx%d from OSRM", n, n)
+        return osrm_dist
+
+    # --- Fallback: Mapbox ---
+    if not MAPBOX_TOKEN:
         return haversine_matrix
 
     try:
@@ -2201,16 +2324,25 @@ async def _mapbox_cross_batch_query(
 
 
 async def calculate_full_road_distance_matrix(stops: List[dict]) -> List[List[float]]:
-    """Build FULL NxN road distance matrix using Mapbox Matrix API cross-batch queries.
+    """Build FULL NxN road distance matrix using OSRM (primary) or Mapbox cross-batch (fallback).
 
-    For N > 25 stops, splits into batches of BATCH_SIZE and queries every
-    (source_batch, destination_batch) pair via the sources/destinations API params.
-    Falls back to haversine for any cell where Mapbox data is unavailable.
+    OSRM handles any N natively. Falls back to Mapbox cross-batch queries
+    if OSRM is unavailable, then haversine as last resort.
     """
     n = len(stops)
     haversine_matrix = calculate_distance_matrix(stops)
 
-    if n <= 1 or not MAPBOX_TOKEN:
+    if n <= 1:
+        return haversine_matrix
+
+    # --- Primary: OSRM ---
+    osrm_dist = await _osrm_distance_matrix(stops)
+    if osrm_dist:
+        logger.info("Full road distance matrix: %dx%d from OSRM", n, n)
+        return osrm_dist
+
+    # --- Fallback: Mapbox ---
+    if not MAPBOX_TOKEN:
         return haversine_matrix
 
     if n <= 25:
@@ -4038,7 +4170,13 @@ async def optimize_route(
         else:
             logger.info("OSRM unavailable, falling back to Mapbox duration matrix for %d stops", len(stops))
             duration_matrix = await calculate_duration_matrix(stops)
-        distance_matrix = calculate_distance_matrix(stops)
+        # Also fetch road distances from OSRM for accurate km reporting
+        osrm_dist = await _osrm_distance_matrix(stops)
+        if osrm_dist:
+            distance_matrix = osrm_dist
+            logger.info("Using OSRM distance matrix for %d stops (reporting)", len(stops))
+        else:
+            distance_matrix = calculate_distance_matrix(stops)
     elif algorithm_used in ("alns",) and len(stops) > 25:
         distance_matrix = await calculate_full_road_distance_matrix(stops)
     else:
@@ -5707,6 +5845,7 @@ async def cache_stats():
     """Return hit/miss stats for in-memory caches."""
     return {
         "osrm_matrix": _osrm_matrix_cache.stats(),
+        "osrm_distance": _osrm_distance_cache.stats(),
         "directions": _directions_cache.stats(),
     }
 
