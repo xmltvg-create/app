@@ -39,6 +39,8 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] XLS Import, geocoding, stop editing, deletion
 - [x] Route overview, Kubernetes health probes
 - [x] OR-Tools fallback solver, 3-opt, 2-opt chain
+- [x] **Route History & Stats** — auto-archive on New Route, history list/detail/delete, aggregate lifetime stats
+- [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
 
 ## Mapbox Dependency Status
 **FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline.
@@ -50,6 +52,11 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - `GET /api/cache/stats` — Cache hit/miss stats (3 caches)
 - `POST /api/stops/{id}/regeocode` — Re-geocode a stop
 - `DELETE /api/stops/{id}` — Delete a stop
+- `POST /api/routes/archive` — Snapshot current stops to route history
+- `GET /api/routes/history` — List all archived routes (summary only)
+- `GET /api/routes/history/{id}` — Full detail of a specific archived route
+- `DELETE /api/routes/history/{id}` — Delete a route from history
+- `GET /api/routes/stats` — Aggregate lifetime delivery stats
 
 ## Traffic Multiplier Schedule
 | Period | Hours | Multiplier |
