@@ -79,13 +79,6 @@ agenthub/agents/youtube/db
 # Mobile development
 android-sdk/
 
-# Environment files
-*.env
-*.env.*
-
 model.patch
 -e 
-# Environment files
-*.env
-*.env.*
 queensland.osm.pbf
