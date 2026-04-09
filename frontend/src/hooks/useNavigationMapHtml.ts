@@ -205,6 +205,24 @@ export function useNavigationMapHtml({
     var DRIVER_SPRING_DAMPING   = 2.0 * Math.sqrt(DRIVER_SPRING_STIFFNESS);
     var DRIVER_BEARING_STIFFNESS = 10.0;
     var DRIVER_BEARING_DAMPING   = 2.0 * Math.sqrt(DRIVER_BEARING_STIFFNESS);
+
+    // Speed-adaptive spring: tighter at high speed, softer when slow
+    var currentSpeedMps = 0; // metres per second from GPS
+    var lastGpsTime = 0;
+    var lastGpsLng = 0, lastGpsLat = 0;
+    function adaptSpring() {
+      var spdKmh = currentSpeedMps * 3.6;
+      // High speed (>60km/h): stiffness 28, Low/stopped: 12
+      var factor = Math.min(spdKmh / 80, 1);
+      DRIVER_SPRING_STIFFNESS = 12 + factor * 16;
+      DRIVER_SPRING_DAMPING   = 2.0 * Math.sqrt(DRIVER_SPRING_STIFFNESS);
+      DRIVER_BEARING_STIFFNESS = 8 + factor * 8;
+      DRIVER_BEARING_DAMPING   = 2.0 * Math.sqrt(DRIVER_BEARING_STIFFNESS);
+    }
+
+    // Predictive extrapolation state
+    var predictionEnabled = true;
+    var predictedLng = 0, predictedLat = 0;
     
     var LOOK_AHEAD = 0.0004;
 
@@ -289,6 +307,15 @@ export function useNavigationMapHtml({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
           properties: { bearing: driverBearing }
+        });
+      }
+      // Keep pulsing ring in sync with driver
+      var ringSource = map.getSource('driver-ring');
+      if (ringSource) {
+        ringSource.setData({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
+          properties: {}
         });
       }
       
@@ -478,6 +505,38 @@ export function useNavigationMapHtml({
           'icon-ignore-placement': true
         }
       });
+
+      // --- Pulsing accuracy ring (CSS animated circle behind driver) ---
+      map.addSource('driver-ring', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [currentLoc.longitude, currentLoc.latitude] },
+          properties: {}
+        }
+      });
+      map.addLayer({
+        id: 'driver-ring-outer',
+        type: 'circle',
+        source: 'driver-ring',
+        paint: {
+          'circle-radius': 28,
+          'circle-color': 'rgba(37, 99, 235, 0.08)',
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': 'rgba(37, 99, 235, 0.25)',
+          'circle-pitch-alignment': 'map'
+        }
+      }, 'driver-symbol'); // insert below driver symbol
+
+      // Animate ring pulse via JS timer
+      var ringPhase = 0;
+      setInterval(function() {
+        ringPhase += 0.05;
+        var pulse = 24 + Math.sin(ringPhase) * 8; // oscillates 16-32px
+        var opacity = 0.12 + Math.sin(ringPhase) * 0.06;
+        map.setPaintProperty('driver-ring-outer', 'circle-radius', pulse);
+        map.setPaintProperty('driver-ring-outer', 'circle-color', 'rgba(37, 99, 235, ' + opacity + ')');
+      }, 50);
       
       // --- Traveled path ---
       map.addSource('traveled-path', {
@@ -906,13 +965,45 @@ export function useNavigationMapHtml({
 
       // --- Global update functions (JS injection from React Native) ---
       window.updateDriverLocation = function(lat, lng, heading) {
+        // Compute speed from GPS deltas
+        var now = performance.now();
+        if (lastGpsTime > 0) {
+          var dtSec = (now - lastGpsTime) / 1000;
+          if (dtSec > 0.05 && dtSec < 10) {
+            var dlng = lng - lastGpsLng;
+            var dlat = lat - lastGpsLat;
+            // Approximate metres (1deg lat ≈ 111320m, 1deg lng ≈ 111320*cos(lat))
+            var dx = dlng * 111320 * Math.cos(lat * Math.PI / 180);
+            var dy = dlat * 111320;
+            currentSpeedMps = Math.sqrt(dx*dx + dy*dy) / dtSec;
+            adaptSpring();
+          }
+        }
+        lastGpsTime = now;
+        lastGpsLng = lng;
+        lastGpsLat = lat;
+
         // Snap to route for smooth on-road positioning
         var snapped = snapToLiveRoute(lng, lat);
         gpsLng = snapped.lng;
         gpsLat = snapped.lat;
         gpsHeading = heading;
-        targetLng = snapped.lng;
-        targetLat = snapped.lat;
+
+        // Predictive extrapolation: project ~300ms ahead using speed & heading
+        if (predictionEnabled && currentSpeedMps > 1.5) {
+          var PREDICT_SEC = 0.3;
+          var headingRad = heading * Math.PI / 180;
+          var predDist = currentSpeedMps * PREDICT_SEC; // metres
+          predictedLat = snapped.lat + (predDist * Math.cos(headingRad)) / 111320;
+          predictedLng = snapped.lng + (predDist * Math.sin(headingRad)) / (111320 * Math.cos(snapped.lat * Math.PI / 180));
+          // Re-snap predicted point to route
+          var snappedPred = snapToLiveRoute(predictedLng, predictedLat);
+          targetLng = snappedPred.lng;
+          targetLat = snappedPred.lat;
+        } else {
+          targetLng = snapped.lng;
+          targetLat = snapped.lat;
+        }
         targetBearing = heading;
       };
       
