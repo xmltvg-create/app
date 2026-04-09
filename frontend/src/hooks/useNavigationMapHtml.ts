@@ -319,8 +319,9 @@ export function useNavigationMapHtml({
         });
       }
       
-      // ── Camera: spring-damped ease-in-out (only when following) ──
-      if (!isUserInteracting && !isFollowModePaused()) {
+      // ── Camera: spring-damped ease-in-out ──
+      // Always follow driver (touch-based pause via overview mode button only)
+      {
         var cLng = springStep(camLng, targetLng, camVelLng, SPRING_STIFFNESS, SPRING_DAMPING, dt);
         camLng = cLng[0]; camVelLng = cLng[1];
         var cLat = springStep(camLat, targetLat, camVelLat, SPRING_STIFFNESS, SPRING_DAMPING, dt);
@@ -333,13 +334,11 @@ export function useNavigationMapHtml({
         var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
         
         if (map) {
-          isProgrammaticMove++;
           map.jumpTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
             pitch: 65,
           });
-          isProgrammaticMove--;
         }
       } else {
         // Bleed off velocity when paused so resume is smooth
@@ -364,15 +363,24 @@ export function useNavigationMapHtml({
     }
     window.forcePanTo = forcePanTo;
 
-    // Track user interactions — isProgrammaticMove counter prevents own jumpTo from triggering
-    map.on('dragstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('dragend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('zoomstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('zoomend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('rotatestart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('rotateend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('pitchstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; });
-    map.on('pitchend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    // Track user interactions via raw touch/mouse events on the canvas.
+    // This is immune to programmatic jumpTo/flyTo triggering MapLibre's
+    // pitchstart/rotatestart events that poison the isUserInteracting flag.
+    var canvas = map.getCanvas();
+    canvas.addEventListener('touchstart', function() {
+      isUserInteracting = true;
+      clearTimeout(userInteractionTimeout);
+    }, { passive: true });
+    canvas.addEventListener('touchend', function() {
+      userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500);
+    }, { passive: true });
+    canvas.addEventListener('mousedown', function() {
+      isUserInteracting = true;
+      clearTimeout(userInteractionTimeout);
+    });
+    canvas.addEventListener('mouseup', function() {
+      userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500);
+    });
     
     // GPS values
     var gpsLng = currentLoc.longitude;
