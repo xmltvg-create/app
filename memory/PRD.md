@@ -41,6 +41,7 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] OR-Tools fallback solver, 3-opt, 2-opt chain
 - [x] **Route History & Stats** — auto-archive on New Route, history list/detail/delete, aggregate lifetime stats, **resume route from history**
 - [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
+- [x] **Grouped stop cards** — sidebar consolidates same-building stops into single cards with multiplier badge and sub-stop list
 
 ## Mapbox Dependency Status
 **FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline.

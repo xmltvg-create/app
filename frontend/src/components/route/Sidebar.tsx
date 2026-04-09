@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stop } from '../../store/stopsStore';
 import { formatDistance, formatDuration, OptimizationHub, ViewMode } from './types';
+import { groupStopsByLocation, getStopLabel } from '../../utils/groupStops';
 
 const SIDEBAR_WIDTH = 320;
 const COLLAPSED_WIDTH = 56;
@@ -62,6 +63,139 @@ interface SidebarProps {
   setIsDragMode: (mode: boolean) => void;
   getSuburbColor: (suburb?: string) => string;
 }
+
+// --- Grouped Stops List Component ---
+const GroupedStopsList: React.FC<{
+  stops: Stop[];
+  refreshing: boolean;
+  onRefresh: () => void;
+  onStopPress: (stop: Stop) => void;
+  getSuburbColor: (suburb?: string) => string;
+}> = ({ stops, refreshing, onRefresh, onStopPress, getSuburbColor }) => {
+  const groups = useMemo(() => groupStopsByLocation(stops), [stops]);
+
+  // Track the running order index for display
+  let runningIndex = 0;
+
+  return (
+    <ScrollView
+      style={styles.stopsList}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor="#3b82f6"
+          colors={['#3b82f6']}
+        />
+      }
+    >
+      {groups.map((group) => {
+        const firstIndex = runningIndex;
+        runningIndex += group.stops.length;
+
+        if (group.stops.length === 1) {
+          // Single stop — render normally
+          const stop = group.stops[0];
+          return (
+            <Pressable
+              key={stop.id}
+              style={({ pressed }) => [
+                styles.stopItem,
+                stop.completed && styles.stopItemCompleted,
+                pressed && styles.stopItemPressed,
+              ]}
+              onPress={() => onStopPress(stop)}
+              data-testid={`stop-card-${stop.id}`}
+            >
+              <View style={[
+                styles.stopIndex,
+                stop.completed && styles.stopIndexCompleted,
+                !stop.completed && { backgroundColor: getSuburbColor(stop.suburb) },
+              ]}>
+                {stop.completed ? (
+                  <Ionicons name="checkmark" size={14} color="#fff" />
+                ) : (
+                  <Text style={styles.stopIndexText}>{firstIndex + 1}</Text>
+                )}
+              </View>
+              <View style={styles.stopInfo}>
+                <Text style={[styles.stopName, stop.completed && styles.stopNameCompleted]} numberOfLines={2}>
+                  {stop.address}
+                </Text>
+                {stop.geocode_metadata?.geocode_needs_fix && (
+                  <View style={styles.stopNeedsFixBadge}>
+                    <Ionicons name="warning-outline" size={12} color="#f59e0b" />
+                    <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
+                  </View>
+                )}
+                {stop.weight ? <Text style={styles.stopWeight}>{stop.weight} kg</Text> : null}
+              </View>
+            </Pressable>
+          );
+        }
+
+        // Multi-stop group — consolidated card
+        return (
+          <View
+            key={group.key}
+            style={[styles.groupedCard, group.allCompleted && styles.stopItemCompleted]}
+            data-testid={`grouped-stop-card-${group.key}`}
+          >
+            {/* Group header */}
+            <View style={styles.groupedHeader}>
+              <View style={[styles.stopIndex, group.allCompleted && styles.stopIndexCompleted, !group.allCompleted && { backgroundColor: getSuburbColor(group.stops[0].suburb) }]}>
+                <Text style={styles.stopIndexText}>{firstIndex + 1}</Text>
+              </View>
+              <View style={styles.stopInfo}>
+                <Text style={[styles.stopName, group.allCompleted && styles.stopNameCompleted]} numberOfLines={2}>
+                  {group.address}
+                </Text>
+              </View>
+              <View style={styles.multiplierBadge} data-testid={`multiplier-badge-${group.key}`}>
+                <Text style={styles.multiplierText}>x{group.stops.length}</Text>
+              </View>
+            </View>
+
+            {/* Completion progress */}
+            {group.completedCount > 0 && group.completedCount < group.stops.length && (
+              <View style={styles.groupProgress}>
+                <View style={[styles.groupProgressBar, { width: `${(group.completedCount / group.stops.length) * 100}%` }]} />
+              </View>
+            )}
+
+            {/* Individual sub-stops */}
+            <View style={styles.groupedSubStops}>
+              {group.stops.map((stop, i) => (
+                <Pressable
+                  key={stop.id}
+                  style={({ pressed }) => [
+                    styles.subStopRow,
+                    stop.completed && styles.subStopCompleted,
+                    pressed && { backgroundColor: 'rgba(59, 130, 246, 0.06)' },
+                  ]}
+                  onPress={() => onStopPress(stop)}
+                  data-testid={`sub-stop-${stop.id}`}
+                >
+                  {stop.completed ? (
+                    <Ionicons name="checkmark-circle" size={16} color="#10b981" style={{ marginRight: 8 }} />
+                  ) : (
+                    <View style={styles.subStopDot} />
+                  )}
+                  <Text style={[styles.subStopLabel, stop.completed && styles.subStopLabelCompleted]} numberOfLines={1}>
+                    {getStopLabel(stop, group.address)}
+                  </Text>
+                  {stop.weight ? <Text style={styles.subStopWeight}>{stop.weight}kg</Text> : null}
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+};
+
 
 export const Sidebar: React.FC<SidebarProps> = ({
   sidebarExpanded,
@@ -367,62 +501,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                 </View>
               ) : (
-                <ScrollView 
-                  style={styles.stopsList}
-                  showsVerticalScrollIndicator={false}
-                  refreshControl={
-                    <RefreshControl
-                      refreshing={refreshing}
-                      onRefresh={onRefresh}
-                      tintColor="#3b82f6"
-                      colors={['#3b82f6']}
-                    />
-                  }
-                >
-                  {stops.map((stop, index) => (
-                    <Pressable
-                      key={stop.id}
-                      style={({ pressed }) => [
-                        styles.stopItem,
-                        stop.completed && styles.stopItemCompleted,
-                        pressed && styles.stopItemPressed,
-                      ]}
-                      onPress={() => onStopPress(stop)}
-                    >
-                      <View style={[
-                        styles.stopIndex,
-                        stop.completed && styles.stopIndexCompleted,
-                        !stop.completed && { backgroundColor: getSuburbColor(stop.suburb) },
-                      ]}>
-                        {stop.completed ? (
-                          <Ionicons name="checkmark" size={14} color="#fff" />
-                        ) : (
-                          <Text style={styles.stopIndexText}>{index + 1}</Text>
-                        )}
-                      </View>
-                      
-                      <View style={styles.stopInfo}>
-                        <Text 
-                          style={[styles.stopName, stop.completed && styles.stopNameCompleted]} 
-                          numberOfLines={2}
-                        >
-                          {stop.address}
-                        </Text>
-                        {stop.geocode_metadata?.geocode_needs_fix ? (
-                          <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${stop.id}`}>
-                            <Ionicons name="warning-outline" size={12} color="#f59e0b" />
-                            <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
-                          </View>
-                        ) : null}
-                        {stop.weight && (
-                          <Text style={styles.stopWeight}>
-                            {stop.weight} kg
-                          </Text>
-                        )}
-                      </View>
-                    </Pressable>
-                  ))}
-                </ScrollView>
+                <GroupedStopsList
+                  stops={stops}
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  onStopPress={onStopPress}
+                  getSuburbColor={getSuburbColor}
+                />
               )}
             </View>
           </>
@@ -775,6 +860,84 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
     fontWeight: '500',
+  },
+
+  // Grouped stop card styles
+  groupedCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  groupedHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  multiplierBadge: {
+    backgroundColor: '#3b82f6',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginLeft: 8,
+  },
+  multiplierText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800' as const,
+  },
+  groupProgress: {
+    height: 3,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderRadius: 2,
+    marginTop: 8,
+    marginBottom: 4,
+    overflow: 'hidden' as const,
+  },
+  groupProgressBar: {
+    height: 3,
+    backgroundColor: '#10b981',
+    borderRadius: 2,
+  },
+  groupedSubStops: {
+    marginTop: 6,
+    marginLeft: 36,
+    borderLeftWidth: 2,
+    borderLeftColor: '#e2e8f0',
+    paddingLeft: 10,
+  },
+  subStopRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingVertical: 5,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+  },
+  subStopCompleted: {
+    opacity: 0.6,
+  },
+  subStopDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#cbd5e1',
+    marginRight: 8,
+  },
+  subStopLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: '#334155',
+  },
+  subStopLabelCompleted: {
+    textDecorationLine: 'line-through' as const,
+    color: '#94a3b8',
+  },
+  subStopWeight: {
+    fontSize: 11,
+    color: '#64748b',
+    marginLeft: 6,
   },
   stopNeedsFixBadge: {
     flexDirection: 'row',
