@@ -6,78 +6,66 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 ## Architecture
 - **Frontend**: React Native Expo (TypeScript) with MapLibre GL JS via WebView (OpenFreeMap tiles)
 - **Backend**: FastAPI + Motor (async MongoDB)
-- **Primary Solver**: VROOM (pyvroom v1.15.0) + LKH-3 post-processing
+- **Primary Solver**: VROOM (pyvroom v1.15.0) + LKH-3 post-processing + Or-opt polish
 - **Duration Matrix**: Self-hosted OSRM (MLD, Queensland OSM, port 5000)
+- **Distance Matrix**: OSRM Table API with annotations=distance
 - **Route Geometry**: OSRM Route API (local, zero-cost)
 - **Reverse Geocoding**: Nominatim (OpenStreetMap, free)
-- **Fallback Solver**: OR-Tools -> 2-Opt chain
-- **Fallback Directions**: Mapbox Directions API (only if OSRM down)
 - **Map Tiles**: OpenFreeMap Liberty (streets), ESRI World Imagery (satellite)
 
 ## Optimization Pipeline
-1. OSRM Table API -> full NxN duration matrix (0.2s for 123 stops)
-2. VROOM solve (exploration_level=5, ~1s)
-3. LKH-3 refinement (ATSP, 5 runs, 10s limit) -- only keeps result if better
-4. **Or-opt polish** — relocates 1-3 consecutive stop sequences to better positions
-5. Fallback: 3-opt if LKH binary missing, OR-Tools if VROOM fails, 2-Opt last resort
-
-## Key Files
-- `/app/backend/server.py` - Backend (~5,800 lines)
-- `/app/frontend/app/(tabs)/index.tsx` - Core UI (~3,700 lines)
-- `/app/frontend/src/hooks/useNavigationMapHtml.ts` - Navigation map (MapLibre GL JS)
-- `/app/frontend/src/hooks/usePlanningMapHtml.ts` - Planning map (MapLibre GL JS)
-- `/app/boot.sh` - Production boot script (OSRM Boost libs)
-- `/etc/supervisor/conf.d/osrm.conf` - OSRM supervisor config
+1. OSRM Table API -> full NxN duration + distance matrices
+2. (Optional) Traffic multiplier applied to duration matrix
+3. VROOM solve (exploration_level=5)
+4. LKH-3 refinement (fallback: 3-opt)
+5. Or-opt polish (relocate 1-3 stop sequences)
+6. OSRM Route API for total road distance
 
 ## Completed Features
-- [x] VROOM VRP solver with LKH-3 post-processing
-- [x] Self-hosted OSRM (Queensland OSM, MLD, single-call 123x123 matrix)
-- [x] 3-opt local search (fallback when LKH unavailable)
-- [x] OR-Tools backup solver
-- [x] Global optimization (no forced cluster_first for VROOM/OR-Tools)
-- [x] Auto-algorithm selection (defaults to VROOM)
-- [x] DEV_MODE via env var (production-ready auth toggle)
-- [x] Production boot script (/app/boot.sh)
+- [x] VROOM VRP solver + LKH-3 + Or-opt post-processing
+- [x] Self-hosted OSRM (duration + distance matrices, route geometry)
+- [x] MapLibre GL JS (replaced Mapbox GL JS entirely)
+- [x] OpenFreeMap tiles (streets) + ESRI satellite tiles
+- [x] Nominatim reverse geocoding (replaced Mapbox Geocoding)
+- [x] OSRM Matrix Cache (TTL 10min, 50 entries, order-independent key)
+- [x] OSRM Distance Cache (TTL 10min, 50 entries)
+- [x] Directions Cache (TTL 30s, 200 entries)
+- [x] **Traffic-aware routing** — time-of-day multipliers (AM peak 1.35x, PM peak 1.40x, etc.)
+- [x] **Route Line Mode Toggle** — full/leg/remaining display modes in navigation WebView
+- [x] **Offline Mode** — stops + route geometry cached in AsyncStorage with fallback loading
+- [x] `GET /api/traffic/info` endpoint with schedule
+- [x] `GET /api/cache/stats` endpoint (3 caches: osrm_matrix, osrm_distance, directions)
 - [x] XLS Import, geocoding, stop editing, deletion
 - [x] Route overview, Kubernetes health probes
-- [x] OSRM Matrix Cache (TTL 10min, max 50 entries, order-independent key)
-- [x] Cache Stats Endpoint (`GET /api/cache/stats`)
-- [x] **MapLibre GL JS** migration (replaced Mapbox GL JS entirely)
-- [x] **OSRM Route API** for directions (replaced Mapbox Directions API)
-- [x] **Nominatim** reverse geocoding (replaced Mapbox Geocoding)
-- [x] **OpenFreeMap** tiles (streets) + **ESRI** satellite tiles
-- [x] Human-readable navigation instructions via `_maneuver_instruction()`
+- [x] OR-Tools fallback solver, 3-opt, 2-opt chain
 
 ## Mapbox Dependency Status
-**FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline:
-- Map rendering: MapLibre GL JS + OpenFreeMap/ESRI tiles
-- Route geometry & directions: OSRM Route API (local)
-- Duration matrix: OSRM Table API (local)
-- Distance matrix: OSRM Table API with annotations=distance (local)
-- Total road distance: OSRM Route API (local)
-- Reverse geocoding: Nominatim (OSM)
-- Mapbox token kept in .env only as emergency fallback
+**FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline.
 
 ## Key API Endpoints
-- `POST /api/optimize` - Main optimization (OSRM→VROOM→LKH pipeline)
-- `GET /api/directions` - Route geometry (OSRM primary, Mapbox fallback)
-- `GET /api/cache/stats` - Cache hit/miss stats
-- `POST /api/stops/{id}/regeocode` - Re-geocode a stop
-- `DELETE /api/stops/{id}` - Delete a stop
+- `POST /api/optimize` — Main optimization (supports `traffic_aware`, `departure_hour`)
+- `GET /api/directions` — Route geometry (OSRM primary, Mapbox fallback)
+- `GET /api/traffic/info` — Current traffic multiplier and schedule
+- `GET /api/cache/stats` — Cache hit/miss stats (3 caches)
+- `POST /api/stops/{id}/regeocode` — Re-geocode a stop
+- `DELETE /api/stops/{id}` — Delete a stop
 
-## Caching Architecture
-- `_osrm_matrix_cache`: TTLCache (TTL=600s, max 50) — OSRM duration matrices
-- `_directions_cache`: TTLCache (TTL=30s, max 200) — Route directions
+## Traffic Multiplier Schedule
+| Period | Hours | Multiplier |
+|--------|-------|------------|
+| Night (free flow) | 20:00-05:00 | 1.00x |
+| Early morning | 05:00-07:00 | 1.10x |
+| AM peak | 07:00-09:00 | 1.35x |
+| Post-AM peak | 09:00-10:00 | 1.15x |
+| Midday | 10:00-15:00 | 1.05x |
+| School run | 15:00-16:00 | 1.20x |
+| PM peak | 16:00-18:00 | 1.40x |
+| Post-PM peak | 18:00-20:00 | 1.15x |
 
 ## P2 - Future Features
 - Customer ETA Link
 - Route History & Stats
 
-## P3 - Nice to Have
-- Offline Mode
-- Traffic-aware routing (OSRM uses static OSM, no live traffic)
-- Route Line Mode Toggle
-
 ## Refactoring Backlog
-- server.py (~5,800 lines) decomposition
-- index.tsx (~3,700 lines) component extraction
+- server.py (~6,100 lines) decomposition
+- index.tsx (~3,800 lines) component extraction
