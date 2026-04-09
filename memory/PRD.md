@@ -4,12 +4,15 @@
 Build a delivery route optimization app (React Native/Expo + FastAPI) that produces efficient, non-overlapping routes comparable to commercial tools like Circuit.
 
 ## Architecture
-- **Frontend**: React Native Expo (TypeScript) with Mapbox GL JS via WebView
+- **Frontend**: React Native Expo (TypeScript) with MapLibre GL JS via WebView (OpenFreeMap tiles)
 - **Backend**: FastAPI + Motor (async MongoDB)
 - **Primary Solver**: VROOM (pyvroom v1.15.0) + LKH-3 post-processing
 - **Duration Matrix**: Self-hosted OSRM (MLD, Queensland OSM, port 5000)
+- **Route Geometry**: OSRM Route API (local, zero-cost)
+- **Reverse Geocoding**: Nominatim (OpenStreetMap, free)
 - **Fallback Solver**: OR-Tools -> 2-Opt chain
-- **Mapping**: Mapbox Directions API for route rendering
+- **Fallback Directions**: Mapbox Directions API (only if OSRM down)
+- **Map Tiles**: OpenFreeMap Liberty (streets), ESRI World Imagery (satellite)
 
 ## Optimization Pipeline
 1. OSRM Table API -> full NxN duration matrix (0.2s for 123 stops)
@@ -18,11 +21,12 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 4. Fallback: 3-opt if LKH binary missing, OR-Tools if VROOM fails, 2-Opt last resort
 
 ## Key Files
-- `/app/backend/server.py` - Backend (~5,700 lines)
+- `/app/backend/server.py` - Backend (~5,800 lines)
 - `/app/frontend/app/(tabs)/index.tsx` - Core UI (~3,700 lines)
-- `/app/boot.sh` - Production boot script
+- `/app/frontend/src/hooks/useNavigationMapHtml.ts` - Navigation map (MapLibre GL JS)
+- `/app/frontend/src/hooks/usePlanningMapHtml.ts` - Planning map (MapLibre GL JS)
+- `/app/boot.sh` - Production boot script (OSRM Boost libs)
 - `/etc/supervisor/conf.d/osrm.conf` - OSRM supervisor config
-- `/usr/local/bin/LKH` - LKH-3 binary
 
 ## Completed Features
 - [x] VROOM VRP solver with LKH-3 post-processing
@@ -35,28 +39,32 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 - [x] Production boot script (/app/boot.sh)
 - [x] XLS Import, geocoding, stop editing, deletion
 - [x] Route overview, Kubernetes health probes
-- [x] **OSRM Matrix Cache** (TTL 10min, max 50 entries, order-independent key)
-- [x] **Cache Stats Endpoint** (`GET /api/cache/stats`)
+- [x] OSRM Matrix Cache (TTL 10min, max 50 entries, order-independent key)
+- [x] Cache Stats Endpoint (`GET /api/cache/stats`)
+- [x] **MapLibre GL JS** migration (replaced Mapbox GL JS entirely)
+- [x] **OSRM Route API** for directions (replaced Mapbox Directions API)
+- [x] **Nominatim** reverse geocoding (replaced Mapbox Geocoding)
+- [x] **OpenFreeMap** tiles (streets) + **ESRI** satellite tiles
+- [x] Human-readable navigation instructions via `_maneuver_instruction()`
+
+## Mapbox Dependency Status
+**ELIMINATED** — No Mapbox API key needed for any core functionality:
+- Map rendering: MapLibre GL JS + OpenFreeMap/ESRI tiles
+- Route geometry: OSRM Route API (local)
+- Duration matrix: OSRM Table API (local)
+- Reverse geocoding: Nominatim
+- Mapbox token kept as fallback for directions if OSRM is unavailable
 
 ## Key API Endpoints
-- `POST /api/optimize` - Main optimization (algorithm: auto/vroom/ortools/...)
-- `GET /api/optimize/algorithms` - Available algorithms list
+- `POST /api/optimize` - Main optimization (OSRM→VROOM→LKH pipeline)
+- `GET /api/directions` - Route geometry (OSRM primary, Mapbox fallback)
+- `GET /api/cache/stats` - Cache hit/miss stats
 - `POST /api/stops/{id}/regeocode` - Re-geocode a stop
 - `DELETE /api/stops/{id}` - Delete a stop
-- `GET /api/cache/stats` - Cache hit/miss stats for OSRM matrix and directions
-
-## Performance (123 stops)
-- Distance: 69.36 km
-- Total response: ~13s (OSRM 0.3s + VROOM+LKH 1.5s + Mapbox directions 10s)
-- **With cache**: OSRM matrix step drops to 0ms on repeat optimizations
 
 ## Caching Architecture
-- `_osrm_matrix_cache`: In-memory TTLCache (TTL=600s, max 50 entries)
-  - Key: SHA-256 hash of sorted (lat,lng) pairs (order-independent)
-  - Stores full NxN duration matrix
-  - Avoids redundant OSRM calls when re-optimizing same stops
-- `_directions_cache`: In-memory TTLCache (TTL=30s, max 200 entries)
-  - Caches Mapbox directions for repeated GPS ticks
+- `_osrm_matrix_cache`: TTLCache (TTL=600s, max 50) — OSRM duration matrices
+- `_directions_cache`: TTLCache (TTL=30s, max 200) — Route directions
 
 ## P2 - Future Features
 - Or-opt moves (relocate 1-3 stop sequences)
@@ -68,9 +76,9 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 
 ## P3 - Nice to Have
 - Offline Mode
-- Traffic-aware routing (deferred - OSRM uses static OSM, no live traffic)
+- Traffic-aware routing (OSRM uses static OSM, no live traffic)
 - Route Line Mode Toggle
 
 ## Refactoring Backlog
-- server.py (~5,700 lines) decomposition
+- server.py (~5,800 lines) decomposition
 - index.tsx (~3,700 lines) component extraction
