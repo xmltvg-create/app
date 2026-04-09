@@ -3988,6 +3988,51 @@ class OptimizationRequest(BaseModel):
     use_current_location: bool = True
     hubs: Optional[List[OptimizationHub]] = None  # Sequential waypoints for segmented optimization
     sections: Optional[List[RefinementSection]] = None  # Lasso-drawn sections for route refinement
+    traffic_aware: bool = False  # Apply time-of-day traffic multipliers to duration matrix
+    departure_hour: Optional[int] = None  # 0-23, defaults to current hour if traffic_aware=True
+
+
+def _traffic_multiplier(hour: int) -> float:
+    """Return a duration multiplier based on time-of-day traffic patterns.
+
+    Based on typical Australian urban traffic patterns:
+    - AM peak (7-9): 1.35x
+    - PM peak (16-18): 1.40x
+    - School run (15-16): 1.20x
+    - Midday (10-14): 1.05x
+    - Early morning (5-7): 1.10x
+    - Night (20-5): 1.00x (free flow)
+    """
+    if 7 <= hour < 9:
+        return 1.35
+    elif 16 <= hour < 18:
+        return 1.40
+    elif 15 <= hour < 16:
+        return 1.20
+    elif 9 <= hour < 10:
+        return 1.15
+    elif 10 <= hour < 15:
+        return 1.05
+    elif 5 <= hour < 7:
+        return 1.10
+    elif 18 <= hour < 20:
+        return 1.15
+    else:
+        return 1.00
+
+
+def apply_traffic_multiplier(matrix: List[List[int]], hour: int) -> List[List[int]]:
+    """Apply time-of-day traffic multiplier to a duration matrix.
+
+    Returns a new matrix with all durations scaled by the traffic factor.
+    """
+    m = _traffic_multiplier(hour)
+    if m == 1.0:
+        return matrix
+    return [
+        [max(1, int(round(cell * m))) for cell in row]
+        for row in matrix
+    ]
 
 
 def assign_stops_to_hub_segments(stops: List[dict], hubs: List[dict], current_location: dict = None) -> List[List[dict]]:
@@ -4599,6 +4644,17 @@ async def optimize_route(
     elif algorithm_used == "vroom":
         try:
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+
+            # Apply traffic-aware multiplier if requested
+            traffic_info = ""
+            if request.traffic_aware:
+                from datetime import datetime, timezone
+                dep_hour = request.departure_hour if request.departure_hour is not None else datetime.now(timezone.utc).hour
+                tmult = _traffic_multiplier(dep_hour)
+                solver_matrix = apply_traffic_multiplier(solver_matrix, dep_hour)
+                traffic_info = f", traffic={tmult:.2f}x@{dep_hour}:00"
+                logger.info("Traffic-aware: applied %.2fx multiplier for hour %d", tmult, dep_hour)
+
             indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
 
             # LKH post-processing: refine VROOM's solution with gold-standard TSP heuristic
@@ -4643,7 +4699,7 @@ async def optimize_route(
 
             optimized_stops = [stops[i] for i in indices]
             matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
-            reasoning = f"VROOM + {refinement} ({matrix_source} duration matrix, {len(stops)} stops, {refinement} saved {saved_pct:.1f}%)"
+            reasoning = f"VROOM + {refinement} ({matrix_source} duration matrix, {len(stops)} stops, {refinement} saved {saved_pct:.1f}%{traffic_info})"
         except Exception as e:
             logger.warning("VROOM optimization failed, falling back to OR-Tools: %s", e)
             try:
@@ -5929,6 +5985,26 @@ async def get_alert_types():
         {"type": "accident", "label": "Accident", "icon": "car", "color": "#dc2626", "expiry_minutes": 180},
         {"type": "road_work", "label": "Road Work", "icon": "construct", "color": "#f59e0b", "expiry_minutes": 480},
     ]
+
+@api_router.get("/traffic/info")
+async def traffic_info():
+    """Return current traffic multiplier and schedule."""
+    from datetime import datetime, timezone
+    now_hour = datetime.now(timezone.utc).hour
+    return {
+        "current_hour_utc": now_hour,
+        "current_multiplier": _traffic_multiplier(now_hour),
+        "schedule": {
+            "night_free_flow": {"hours": "20:00-05:00", "multiplier": 1.00},
+            "early_morning": {"hours": "05:00-07:00", "multiplier": 1.10},
+            "am_peak": {"hours": "07:00-09:00", "multiplier": 1.35},
+            "post_am_peak": {"hours": "09:00-10:00", "multiplier": 1.15},
+            "midday": {"hours": "10:00-15:00", "multiplier": 1.05},
+            "school_run": {"hours": "15:00-16:00", "multiplier": 1.20},
+            "pm_peak": {"hours": "16:00-18:00", "multiplier": 1.40},
+            "post_pm_peak": {"hours": "18:00-20:00", "multiplier": 1.15},
+        }
+    }
 
 @api_router.get("/cache/stats")
 async def cache_stats():

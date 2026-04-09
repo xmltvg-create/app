@@ -16,12 +16,13 @@ interface NavigationMapParams {
   liveRoute: any;
   traveledPath: any[];
   clusters?: ClusterInfo[];
+  routeLineMode?: "full" | "leg" | "remaining";
 }
 
 export function useNavigationMapHtml({
   currentLocation, currentLeg, currentLegIndex, navigationData,
   stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
-  clusters
+  clusters, routeLineMode = 'full'
 }: NavigationMapParams): string {
   return useMemo(() => {
     
@@ -78,6 +79,7 @@ export function useNavigationMapHtml({
     const liveRouteJson = liveRoute?.geometry ? JSON.stringify(liveRoute.geometry) : 'null';
     const traveledPathJson = JSON.stringify(traveledPath);
     const bearing = initLoc.heading || 0;
+    const routeLineModeJs = routeLineMode;
     
     // Build cluster GeoJSON FeatureCollection for zone overlays
     const clusterGeoJSON = clusters && clusters.length > 0 ? JSON.stringify({
@@ -149,6 +151,8 @@ export function useNavigationMapHtml({
     var traveledPath = ${traveledPathJson};
     var clusterGeoJSON = ${clusterGeoJSON};
     var clusterLabelsGeoJSON = ${clusterLabelsGeoJSON};
+    var routeLineMode = '${routeLineModeJs}';
+    var currentLegIdx = ${currentLegIndex};
     
     var SATELLITE_STYLE = {
       version: 8,
@@ -498,10 +502,44 @@ export function useNavigationMapHtml({
           id: 'full-route-line',
           type: 'line',
           source: 'full-route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          layout: { 'line-join': 'round', 'line-cap': 'round', 'visibility': routeLineMode === 'leg' ? 'none' : 'visible' },
           paint: { 'line-color': '#475569', 'line-width': 5, 'line-opacity': 0.4 }
         });
       }
+
+      // --- Remaining route (from current stop to end, shown in 'remaining' mode) ---
+      var remainingCoords = [];
+      if (routeLineMode === 'remaining' && overviewRoute && overviewRoute.coordinates && stopsGeoJSON.features) {
+        // Approximate: find the coord closest to the current leg's destination stop,
+        // then show all coords from that point forward.
+        var allCoords = overviewRoute.coordinates;
+        var currentStopIdx = Math.min(currentLegIdx, stopsGeoJSON.features.length - 1);
+        var targetStop = stopsGeoJSON.features[currentStopIdx];
+        if (targetStop) {
+          var targetLng = targetStop.geometry.coordinates[0];
+          var targetLat = targetStop.geometry.coordinates[1];
+          var bestIdx = 0;
+          var bestDist = Infinity;
+          for (var ci = 0; ci < allCoords.length; ci++) {
+            var dx = allCoords[ci][0] - targetLng;
+            var dy = allCoords[ci][1] - targetLat;
+            var d = dx*dx + dy*dy;
+            if (d < bestDist) { bestDist = d; bestIdx = ci; }
+          }
+          remainingCoords = allCoords.slice(Math.max(0, bestIdx - 1));
+        }
+      }
+      map.addSource('remaining-route', {
+        type: 'geojson',
+        data: { type: 'Feature', geometry: { type: 'LineString', coordinates: remainingCoords } }
+      });
+      map.addLayer({
+        id: 'remaining-route-line',
+        type: 'line',
+        source: 'remaining-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round', 'visibility': routeLineMode === 'remaining' ? 'visible' : 'none' },
+        paint: { 'line-color': '#6366f1', 'line-width': 5, 'line-opacity': 0.7 }
+      });
       
       // --- Live route (bright blue) ---
       map.addSource('live-route', {
@@ -985,5 +1023,5 @@ export function useNavigationMapHtml({
 </body>
 </html>
     `;
-  }, [navigationData, routeGeometry, mapStyle, nightMode, clusters]);
+  }, [navigationData, routeGeometry, mapStyle, nightMode, clusters, routeLineMode]);
 }

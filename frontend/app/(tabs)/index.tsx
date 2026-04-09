@@ -26,6 +26,7 @@ import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
@@ -57,6 +58,7 @@ export default function RouteScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
+  const offline = useOfflineCache();
   const [mapboxToken] = useState('maplibre');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -124,6 +126,7 @@ export default function RouteScreen() {
   const [isMapReady, setIsMapReady] = useState(false);
   const [immersiveMode, setImmersiveMode] = useState(false); // For hiding UI during navigation
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite' | 'hybrid'>('streets');
+  const [routeLineMode, setRouteLineMode] = useState<'full' | 'leg' | 'remaining'>('full');
   
   // Optimization Hubs State - Sequential waypoints for segmented optimization
   const [optimizationHubs, setOptimizationHubs] = useState<OptimizationHub[]>([]);
@@ -327,6 +330,13 @@ export default function RouteScreen() {
     }).start();
   }, []);
 
+  // Cache stops for offline use whenever they change
+  useEffect(() => {
+    if (stops.length > 0) {
+      offline.cacheStops(stops);
+    }
+  }, [stops]);
+
   const requestLocationPermission = async () => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -384,9 +394,17 @@ export default function RouteScreen() {
           distance: data.distance,
           duration: data.duration,
         });
+        // Cache for offline use
+        offline.cacheRouteGeometry(data.geometry);
       }
     } catch (error) {
       console.error('Failed to fetch directions:', error);
+      // Try loading from offline cache
+      const cached = await offline.loadCachedRouteGeometry();
+      if (cached) {
+        setRouteGeometry(cached);
+        offline.setIsOffline(true);
+      }
     }
   };
 
@@ -1769,7 +1787,7 @@ export default function RouteScreen() {
   const navigationMapHtml = useNavigationMapHtml({
     currentLocation, currentLeg, currentLegIndex, navigationData,
     stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
-    clusters: clusterOverlays
+    clusters: clusterOverlays, routeLineMode
   });
 
 
