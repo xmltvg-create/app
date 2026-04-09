@@ -4998,17 +4998,64 @@ async def geocode_address(query: str, current_user: User = Depends(get_current_u
         data = response.json()
         return [_extract_rich_feature(f) for f in data.get("features", [])]
 
+def _maneuver_instruction(maneuver: dict, name: str) -> str:
+    """Build a human-readable instruction from OSRM maneuver type/modifier + street name."""
+    mtype = maneuver.get("type", "")
+    modifier = maneuver.get("modifier", "")
+    road = f" onto {name}" if name else ""
+    lookup = {
+        ("depart", ""): f"Head{road}",
+        ("arrive", ""): "You have arrived",
+        ("turn", "left"): f"Turn left{road}",
+        ("turn", "right"): f"Turn right{road}",
+        ("turn", "slight left"): f"Slight left{road}",
+        ("turn", "slight right"): f"Slight right{road}",
+        ("turn", "sharp left"): f"Sharp left{road}",
+        ("turn", "sharp right"): f"Sharp right{road}",
+        ("turn", "uturn"): f"Make a U-turn{road}",
+        ("continue", "straight"): f"Continue straight{road}",
+        ("continue", ""): f"Continue{road}",
+        ("merge", "slight left"): f"Merge left{road}",
+        ("merge", "slight right"): f"Merge right{road}",
+        ("new name", ""): f"Continue{road}",
+        ("roundabout", ""): f"Enter the roundabout{road}",
+        ("rotary", ""): f"Enter the roundabout{road}",
+        ("exit roundabout", ""): f"Exit the roundabout{road}",
+        ("exit rotary", ""): f"Exit the roundabout{road}",
+        ("fork", "left"): f"Keep left{road}",
+        ("fork", "right"): f"Keep right{road}",
+        ("end of road", "left"): f"Turn left{road}",
+        ("end of road", "right"): f"Turn right{road}",
+    }
+    key = (mtype, modifier)
+    if key in lookup:
+        return lookup[key]
+    key_type = (mtype, "")
+    if key_type in lookup:
+        return lookup[key_type]
+    if modifier:
+        return f"{modifier.replace('_', ' ').title()}{road}"
+    return f"Continue{road}"
+
+
 def _extract_steps(legs: list) -> list:
-    """Extract steps from Mapbox route legs — shared by batch and single paths"""
+    """Extract steps from OSRM/Mapbox route legs — shared by batch and single paths.
+
+    Works with both OSRM and Mapbox response formats (OSRM is the origin of the format).
+    Generates human-readable instructions from maneuver type/modifier for OSRM responses.
+    """
     all_steps = []
     for leg_idx, leg in enumerate(legs):
         for step in leg.get("steps", []):
             maneuver = step.get("maneuver", {})
+            instruction = maneuver.get("instruction", "")
+            if not instruction:
+                instruction = _maneuver_instruction(maneuver, step.get("name", ""))
             all_steps.append({
                 "leg_index": leg_idx,
                 "distance": step.get("distance", 0),
                 "duration": step.get("duration", 0),
-                "instruction": maneuver.get("instruction", ""),
+                "instruction": instruction,
                 "type": maneuver.get("type", ""),
                 "modifier": maneuver.get("modifier", ""),
                 "bearing_before": maneuver.get("bearing_before", 0),
@@ -5030,110 +5077,138 @@ def _round_coord(c: str, precision: int = 4) -> str:
 
 @api_router.get("/directions")
 async def get_directions(coordinates: str, response: Response):
-    """Get route directions from Mapbox Directions API
+    """Get route directions from local OSRM Route API (zero-cost, no API key).
     coordinates format: lng1,lat1;lng2,lat2;lng3,lat3
-    Automatically batches requests if more than 25 waypoints (Mapbox limit)
+    No waypoint limits — OSRM handles hundreds of waypoints natively.
+    Falls back to Mapbox if OSRM is unavailable.
     """
-    if not MAPBOX_TOKEN:
-        raise HTTPException(status_code=500, detail="Mapbox token not configured")
-    
-    # Check TTL cache (rounded to 4 decimal places ≈ 11m precision to absorb GPS jitter)
+    # Check TTL cache (rounded to 4 decimal places ~ 11m precision to absorb GPS jitter)
     coord_list = coordinates.split(";")
     cache_key = ";".join(_round_coord(c) for c in coord_list)
     cached = _directions_cache.get(cache_key)
     if cached is not None:
         response.headers["X-Cache"] = "HIT"
         return cached
-    
+
     response.headers["X-Cache"] = "MISS"
+
+    # --- Primary: Local OSRM Route API ---
+    if OSRM_URL:
+        try:
+            url = f"{OSRM_URL}/route/v1/driving/{coordinates}"
+            params = {
+                "overview": "full",
+                "geometries": "geojson",
+                "steps": "true",
+            }
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.get(url, params=params)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if data.get("code") == "Ok" and data.get("routes"):
+                        route = data["routes"][0]
+                        all_steps = _extract_steps(route.get("legs", []))
+                        legs_summary = []
+                        for leg in route.get("legs", []):
+                            legs_summary.append({
+                                "distance": leg.get("distance", 0),
+                                "duration": leg.get("duration", 0),
+                                "summary": leg.get("summary", "")
+                            })
+                        result = {
+                            "geometry": route["geometry"],
+                            "distance": route.get("distance", 0),
+                            "duration": route.get("duration", 0),
+                            "steps": all_steps,
+                            "legs": legs_summary,
+                            "waypoints": data.get("waypoints", []),
+                            "source": "osrm"
+                        }
+                        _directions_cache.set(cache_key, result)
+                        return result
+        except Exception as e:
+            logger.warning("OSRM directions failed, falling back to Mapbox: %s", e)
+
+    # --- Fallback: Mapbox Directions API ---
+    if not MAPBOX_TOKEN:
+        raise HTTPException(status_code=503, detail="OSRM unavailable and no Mapbox token configured")
+
     MAX_WAYPOINTS = 25
-    
-    # If more than 25 waypoints, batch the requests
+
     if len(coord_list) > MAX_WAYPOINTS:
-        # Batch requests - split into chunks with overlap for continuity
         all_legs = []
         total_distance = 0
         total_duration = 0
         combined_geometry = {"type": "LineString", "coordinates": []}
-        
+
         async with httpx.AsyncClient() as client:
             for i in range(0, len(coord_list), MAX_WAYPOINTS - 1):
                 chunk = coord_list[i:i + MAX_WAYPOINTS]
                 if len(chunk) < 2:
                     break
-                    
+
                 chunk_coords = ";".join(chunk)
-                response = await client.get(
+                resp = await client.get(
                     f"https://api.mapbox.com/directions/v5/mapbox/driving/{chunk_coords}",
                     params={
                         "access_token": MAPBOX_TOKEN,
                         "geometries": "geojson",
                         "overview": "full",
                         "steps": "true",
-                        "voice_instructions": "true",
-                        "voice_units": "metric"
                     }
                 )
-                
-                if response.status_code != 200:
-                    raise HTTPException(status_code=response.status_code, detail=f"Directions request failed for batch {i}")
-                
-                data = response.json()
+
+                if resp.status_code != 200:
+                    raise HTTPException(status_code=resp.status_code, detail=f"Mapbox fallback failed for batch {i}")
+
+                data = resp.json()
                 if data.get("routes") and len(data["routes"]) > 0:
                     route = data["routes"][0]
                     total_distance += route.get("distance", 0)
                     total_duration += route.get("duration", 0)
-                    
-                    # Combine geometry
+
                     if route.get("geometry", {}).get("coordinates"):
                         if combined_geometry["coordinates"]:
-                            # Skip first coordinate to avoid duplicates
                             combined_geometry["coordinates"].extend(route["geometry"]["coordinates"][1:])
                         else:
                             combined_geometry["coordinates"] = route["geometry"]["coordinates"]
-                    
-                    # Combine legs
+
                     all_legs.extend(route.get("legs", []))
-        
-        # Extract all steps from combined legs (shared helper)
+
         all_steps = _extract_steps(all_legs)
-        
+
         result = {
             "geometry": combined_geometry,
             "distance": total_distance,
             "duration": total_duration,
             "steps": all_steps,
             "legs": all_legs,
-            "waypoints": []
+            "waypoints": [],
+            "source": "mapbox_fallback"
         }
         _directions_cache.set(cache_key, result)
         return result
-    
-    # Single request for <= 25 waypoints
+
     async with httpx.AsyncClient() as client:
-        response = await client.get(
+        resp = await client.get(
             f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}",
             params={
                 "access_token": MAPBOX_TOKEN,
                 "geometries": "geojson",
                 "overview": "full",
                 "steps": "true",
-                "voice_instructions": "true",
-                "voice_units": "metric"
             }
         )
-        
-        if response.status_code != 200:
-            raise HTTPException(status_code=response.status_code, detail="Directions request failed")
-        
-        data = response.json()
+
+        if resp.status_code != 200:
+            raise HTTPException(status_code=resp.status_code, detail="Mapbox fallback failed")
+
+        data = resp.json()
         if data.get("routes") and len(data["routes"]) > 0:
             route = data["routes"][0]
-            
-            # Extract all steps (shared helper)
+
             all_steps = _extract_steps(route.get("legs", []))
-            
-            # Extract leg summaries (between stops)
+
             legs_summary = []
             for leg in route.get("legs", []):
                 legs_summary.append({
@@ -5141,19 +5216,20 @@ async def get_directions(coordinates: str, response: Response):
                     "duration": leg.get("duration", 0),
                     "summary": leg.get("summary", "")
                 })
-            
+
             result = {
                 "distance": route["distance"],
                 "duration": route["duration"],
                 "geometry": route["geometry"],
                 "steps": all_steps,
                 "legs": legs_summary,
-                "waypoints": data.get("waypoints", [])
+                "waypoints": data.get("waypoints", []),
+                "source": "mapbox_fallback"
             }
             _directions_cache.set(cache_key, result)
             return result
-        
-        return {"error": "No route found"}
+
+    return {"error": "No route found"}
 
 @api_router.get("/navigation")
 async def get_navigation_route(
@@ -5263,9 +5339,28 @@ async def get_navigation_route(
     MAX_WAYPOINTS = 25
     
     async def fetch_route_chunk(chunk_stops: List[dict]) -> Optional[dict]:
-        """Fetch route for a chunk of stops"""
+        """Fetch route for a chunk of stops using OSRM (primary) or Mapbox (fallback)"""
         coordinates = ";".join([f"{s['longitude']},{s['latitude']}" for s in chunk_stops])
-        
+
+        # --- Primary: OSRM ---
+        if OSRM_URL:
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    resp = await client.get(
+                        f"{OSRM_URL}/route/v1/driving/{coordinates}",
+                        params={"overview": "full", "geometries": "geojson", "steps": "true"},
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if data.get("code") == "Ok" and data.get("routes"):
+                            return data["routes"][0]
+            except Exception as e:
+                logger.warning("OSRM navigation chunk failed: %s", e)
+
+        # --- Fallback: Mapbox ---
+        if not MAPBOX_TOKEN:
+            return None
+
         async with httpx.AsyncClient() as client:
             try:
                 response = await client.get(
@@ -5275,8 +5370,6 @@ async def get_navigation_route(
                         "geometries": "geojson",
                         "overview": "full",
                         "steps": "true",
-                        "voice_instructions": "true",
-                        "voice_units": "metric"
                     },
                     timeout=30.0
                 )

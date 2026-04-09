@@ -4,7 +4,6 @@ import { OptimizationHub } from "../types/route";
 import { getSuburbColor } from "../utils/route";
 
 interface PlanningMapParams {
-  mapboxToken: string;
   stops: Stop[];
   routeGeometry: any;
   currentLocation: { latitude: number; longitude: number; heading?: number } | null;
@@ -13,7 +12,7 @@ interface PlanningMapParams {
 }
 
 export function usePlanningMapHtml({
-  mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs, clusters
+  stops, routeGeometry, currentLocation, optimizationHubs, clusters
 }: PlanningMapParams): string {
   // Capture location ONCE in a ref — prevents map reload on every GPS update.
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
@@ -22,8 +21,6 @@ export function usePlanningMapHtml({
   }
 
   return useMemo(() => {
-    if (!mapboxToken) return '';
-    
     const validStops = stops.filter(s => 
       typeof s.longitude === 'number' && 
       typeof s.latitude === 'number' &&
@@ -119,16 +116,16 @@ export function usePlanningMapHtml({
       };
     })();
   </script>
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet">
+  <script src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; }
     #map { width: 100%; height: 100%; }
-    .mapboxgl-popup-content { background: rgba(15,23,42,0.92); color: #e2e8f0; border-radius: 10px; padding: 12px 16px; font-family: -apple-system, system-ui, sans-serif; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 1px solid rgba(99,102,241,0.3); max-width: 280px; }
-    .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-anchor-top .mapboxgl-popup-tip { border-bottom-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-close-button { color: #94a3b8; font-size: 18px; padding: 4px 8px; }
+    .maplibregl-popup-content { background: rgba(15,23,42,0.92); color: #e2e8f0; border-radius: 10px; padding: 12px 16px; font-family: -apple-system, system-ui, sans-serif; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 1px solid rgba(99,102,241,0.3); max-width: 280px; }
+    .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-close-button { color: #94a3b8; font-size: 18px; padding: 4px 8px; }
     .parcel-popup-title { font-weight: 700; font-size: 14px; color: #f1f5f9; margin-bottom: 4px; }
     .parcel-popup-addr { color: #93c5fd; font-size: 12px; }
     .parcel-popup-coords { color: #64748b; font-size: 11px; margin-top: 6px; }
@@ -170,11 +167,9 @@ export function usePlanningMapHtml({
   <canvas id="draw-canvas"></canvas>
   <div id="refine-indicator" class="refine-indicator">Draw around stops to create sections</div>
   <script>
-    mapboxgl.accessToken = '${mapboxToken}';
-    
-    const map = new mapboxgl.Map({
+    const map = new maplibregl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/streets-v12',
+      style: 'https://tiles.openfreemap.org/styles/liberty',
       center: [${center[0]}, ${center[1]}],
       zoom: 11,
       fadeDuration: 0,
@@ -190,28 +185,38 @@ export function usePlanningMapHtml({
     
     // ========== VECTOR LAYERS (GPU-RENDERED) ==========
     map.on('load', function() {
-      // --- Property Parcel Boundary Layers (building footprints) ---
-      map.addLayer({
-        id: 'parcel-fill',
-        type: 'fill',
-        source: 'composite',
-        'source-layer': 'building',
-        paint: {
-          'fill-color': '#6366f1',
-          'fill-opacity': 0.15
-        }
-      });
-      map.addLayer({
-        id: 'parcel-outline',
-        type: 'line',
-        source: 'composite',
-        'source-layer': 'building',
-        paint: {
-          'line-color': '#4f46e5',
-          'line-width': 1.5,
-          'line-opacity': 0.7
-        }
-      });
+      // Find vector tile source from style
+      var sources = map.getStyle().sources;
+      var vectorSourceId = null;
+      for (var key in sources) {
+        if (sources[key].type === 'vector') { vectorSourceId = key; break; }
+      }
+      
+      if (vectorSourceId) {
+        try {
+          map.addLayer({
+            id: 'parcel-fill',
+            type: 'fill',
+            source: vectorSourceId,
+            'source-layer': 'building',
+            paint: {
+              'fill-color': '#6366f1',
+              'fill-opacity': 0.15
+            }
+          });
+          map.addLayer({
+            id: 'parcel-outline',
+            type: 'line',
+            source: vectorSourceId,
+            'source-layer': 'building',
+            paint: {
+              'line-color': '#4f46e5',
+              'line-width': 1.5,
+              'line-opacity': 0.7
+            }
+          });
+        } catch(e) { console.error('Parcel layer error:', e); }
+      }
       map.addSource('parcel-highlight', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -583,7 +588,7 @@ export function usePlanningMapHtml({
           '<div class="parcel-popup-coords">' + coords.lat.toFixed(6) + ', ' + coords.lng.toFixed(6) + '</div>' +
           '</div>';
         
-        currentParcelPopup = new mapboxgl.Popup({ closeOnClick: true, offset: [0, -5], maxWidth: '280px', className: 'parcel-popup-container' })
+        currentParcelPopup = new maplibregl.Popup({ closeOnClick: true, offset: [0, -5], maxWidth: '280px', className: 'parcel-popup-container' })
           .setLngLat([coords.lng, coords.lat])
           .setHTML(popupHtml)
           .addTo(map);
@@ -594,11 +599,11 @@ export function usePlanningMapHtml({
           currentParcelPopup = null;
         });
         
-        fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/' + coords.lng + ',' + coords.lat + '.json?access_token=' + mapboxgl.accessToken + '&types=address&limit=1')
+        fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + coords.lat + '&lon=' + coords.lng + '&zoom=18&addressdetails=1')
           .then(function(r) { return r.json(); })
           .then(function(data) {
-            if (data.features && data.features[0] && currentParcelPopup) {
-              var addr = data.features[0].place_name;
+            if (data.display_name && currentParcelPopup) {
+              var addr = data.display_name;
               var el = currentParcelPopup.getElement();
               if (el) {
                 var addrEl = el.querySelector('.parcel-popup-addr');
@@ -628,7 +633,7 @@ export function usePlanningMapHtml({
       
       // Fit bounds
       if (stopsGeoJSON.features.length > 0) {
-        var bounds = new mapboxgl.LngLatBounds();
+        var bounds = new maplibregl.LngLatBounds();
         stopsGeoJSON.features.forEach(function(f) {
           bounds.extend(f.geometry.coordinates);
         });
@@ -889,5 +894,5 @@ export function usePlanningMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, stops, routeGeometry, optimizationHubs, clusters]);
+  }, [stops, routeGeometry, optimizationHubs, clusters]);
 }

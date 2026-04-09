@@ -4,7 +4,6 @@ import { NavigationData, NavigationLeg } from "../types/route";
 import { getSuburbColor } from "../utils/route";
 
 interface NavigationMapParams {
-  mapboxToken: string;
   currentLocation: { latitude: number; longitude: number; heading?: number } | null;
   currentLeg: NavigationLeg | undefined;
   currentLegIndex: number;
@@ -20,12 +19,11 @@ interface NavigationMapParams {
 }
 
 export function useNavigationMapHtml({
-  mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
+  currentLocation, currentLeg, currentLegIndex, navigationData,
   stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
   clusters
 }: NavigationMapParams): string {
   return useMemo(() => {
-    if (!mapboxToken) return '';
     
     if (currentLocation && !initialLocationRef.current) {
       initialLocationRef.current = currentLocation;
@@ -118,20 +116,20 @@ export function useNavigationMapHtml({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet">
+  <script src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { width: 100%; height: 100vh; overflow: hidden; }
     #map { width: 100%; height: 100%; will-change: transform; transform: translateZ(0); }
-    .mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { display: none !important; }
-    .mapboxgl-canvas { will-change: transform; }
-    .mapboxgl-popup-content { background: rgba(15,23,42,0.92); color: #e2e8f0; border-radius: 10px; padding: 12px 16px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 1px solid rgba(99,102,241,0.3); max-width: 280px; }
-    .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip { border-top-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-anchor-top .mapboxgl-popup-tip { border-bottom-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-anchor-left .mapboxgl-popup-tip { border-right-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-anchor-right .mapboxgl-popup-tip { border-left-color: rgba(15,23,42,0.92); }
-    .mapboxgl-popup-close-button { color: #94a3b8; font-size: 18px; padding: 4px 8px; }
+    .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { display: none !important; }
+    .maplibregl-canvas { will-change: transform; }
+    .maplibregl-popup-content { background: rgba(15,23,42,0.92); color: #e2e8f0; border-radius: 10px; padding: 12px 16px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; line-height: 1.5; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 1px solid rgba(99,102,241,0.3); max-width: 280px; }
+    .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: rgba(15,23,42,0.92); }
+    .maplibregl-popup-close-button { color: #94a3b8; font-size: 18px; padding: 4px 8px; }
     .parcel-popup-title { font-weight: 700; font-size: 14px; color: #f1f5f9; margin-bottom: 4px; }
     .parcel-popup-addr { color: #93c5fd; font-size: 12px; }
     .parcel-popup-coords { color: #64748b; font-size: 11px; margin-top: 6px; }
@@ -141,7 +139,7 @@ export function useNavigationMapHtml({
 <body>
   <div id="map"></div>
   <script>
-    mapboxgl.accessToken = '${mapboxToken}';
+    maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', null, true);
     
     var currentLoc = ${currentLocJson};
     var stopsGeoJSON = ${stopsGeoJSON};
@@ -152,13 +150,28 @@ export function useNavigationMapHtml({
     var clusterGeoJSON = ${clusterGeoJSON};
     var clusterLabelsGeoJSON = ${clusterLabelsGeoJSON};
     
-    var mapStyles = {
-      streets: 'mapbox://styles/mapbox/streets-v12',
-      satellite: 'mapbox://styles/mapbox/satellite-v9',
-      hybrid: 'mapbox://styles/mapbox/satellite-streets-v12'
+    var SATELLITE_STYLE = {
+      version: 8,
+      sources: {
+        'esri-satellite': {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: 'Esri, Maxar, Earthstar Geographics'
+        }
+      },
+      layers: [{ id: 'satellite-tiles', type: 'raster', source: 'esri-satellite' }],
+      glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf'
     };
     
-    var map = new mapboxgl.Map({
+    var mapStyles = {
+      streets: 'https://tiles.openfreemap.org/styles/liberty',
+      satellite: SATELLITE_STYLE,
+      hybrid: SATELLITE_STYLE
+    };
+    
+    var map = new maplibregl.Map({
       container: 'map',
       style: mapStyles['${mapStyle}'],
       center: [currentLoc.longitude, currentLoc.latitude],
@@ -169,13 +182,7 @@ export function useNavigationMapHtml({
       maxPitch: 75,
       fadeDuration: 0,
       renderWorldCopies: false,
-      maxTileCacheSize: 300,
-      collectResourceTiming: false,
-      crossSourceCollisions: false,
-      localIdeographFontFamily: false,
-      trackResize: false,
-      preserveDrawingBuffer: false,
-      refreshExpiredTiles: false
+      trackResize: false
     });
     
     // ═══════════════════════════════════════════════════════════════════
@@ -349,71 +356,65 @@ export function useNavigationMapHtml({
       startVelocityLoop();
     });
     
-    // 3D terrain and sky
+    // 3D buildings and parcels on style load (MapLibre + OpenFreeMap)
     map.on('style.load', function() {
-      map.addSource('mapbox-dem', {
-        type: 'raster-dem',
-        url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
-        tileSize: 512,
-        maxzoom: 14
-      });
-      map.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 });
-      
-      map.setFog({
-        color: 'rgb(20, 30, 50)',
-        'high-color': 'rgb(40, 60, 100)',
-        'horizon-blend': 0.08,
-        'space-color': 'rgb(10, 15, 30)',
-        'star-intensity': 0.5
-      });
-      
+      // Find the first vector tile source from the style
+      var sources = map.getStyle().sources;
+      var vectorSourceId = null;
+      for (var key in sources) {
+        if (sources[key].type === 'vector') { vectorSourceId = key; break; }
+      }
+
       var layers = map.getStyle().layers;
-      var labelLayerId = layers.find(function(layer) {
-        return layer.type === 'symbol' && layer.layout['text-field'];
-      });
-      if (labelLayerId) labelLayerId = labelLayerId.id;
+      var labelLayerId = null;
+      if (layers) {
+        var labelLayer = layers.find(function(layer) {
+          return layer.type === 'symbol' && layer.layout && layer.layout['text-field'];
+        });
+        if (labelLayer) labelLayerId = labelLayer.id;
+      }
       
-      map.addLayer({
-        id: '3d-buildings',
-        source: 'composite',
-        'source-layer': 'building',
-        filter: ['==', 'extrude', 'true'],
-        type: 'fill-extrusion',
-        minzoom: 15,
-        paint: {
-          'fill-extrusion-color': '#1e293b',
-          'fill-extrusion-height': ['get', 'height'],
-          'fill-extrusion-base': ['get', 'min_height'],
-          'fill-extrusion-opacity': 0.7
+      if (vectorSourceId) {
+        try {
+          map.addLayer({
+            id: '3d-buildings',
+            source: vectorSourceId,
+            'source-layer': 'building',
+            type: 'fill-extrusion',
+            minzoom: 15,
+            paint: {
+              'fill-extrusion-color': '#1e293b',
+              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5],
+              'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+              'fill-extrusion-opacity': 0.7
+            }
+          }, labelLayerId);
+
+          map.addLayer({
+            id: 'parcel-fill',
+            type: 'fill',
+            source: vectorSourceId,
+            'source-layer': 'building',
+            paint: {
+              'fill-color': '#6366f1',
+              'fill-opacity': 0.15
+            }
+          }, labelLayerId);
+          
+          map.addLayer({
+            id: 'parcel-outline',
+            type: 'line',
+            source: vectorSourceId,
+            'source-layer': 'building',
+            paint: {
+              'line-color': '#4f46e5',
+              'line-width': 1.5,
+              'line-opacity': 0.7
+            }
+          }, labelLayerId);
+        } catch(parcelErr) {
+          console.error('Building/Parcel layer error:', parcelErr);
         }
-      }, labelLayerId);
-      
-      // --- Property Parcel Boundary Layers (building footprints) ---
-      try {
-        map.addLayer({
-          id: 'parcel-fill',
-          type: 'fill',
-          source: 'composite',
-          'source-layer': 'building',
-          paint: {
-            'fill-color': '#6366f1',
-            'fill-opacity': 0.15
-          }
-        }, labelLayerId);
-        
-        map.addLayer({
-          id: 'parcel-outline',
-          type: 'line',
-          source: 'composite',
-          'source-layer': 'building',
-          paint: {
-            'line-color': '#4f46e5',
-            'line-width': 1.5,
-            'line-opacity': 0.7
-          }
-        }, labelLayerId);
-      } catch(parcelErr) {
-        console.error('Parcel layer error:', parcelErr);
       }
     });
     
@@ -564,7 +565,7 @@ export function useNavigationMapHtml({
           layout: {
             'text-field': ['concat', ['get', 'label'], '\\n', ['to-string', ['get', 'stop_count']], ' stops'],
             'text-size': 11,
-            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Bold'],
+            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
             'text-anchor': 'center',
             'text-allow-overlap': false,
             'text-ignore-placement': false,
@@ -638,7 +639,7 @@ export function useNavigationMapHtml({
         source: 'nav-stops',
         layout: {
           'text-field': ['get', 'label'],
-          'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
           'text-size': ['case', ['==', ['get', 'isCurrent'], 1], 13, 11],
           'text-allow-overlap': true,
           'text-ignore-placement': true
@@ -742,7 +743,7 @@ export function useNavigationMapHtml({
           '<div class="parcel-popup-coords">' + coords.lat.toFixed(6) + ', ' + coords.lng.toFixed(6) + '</div>' +
           '</div>';
         
-        currentParcelPopup = new mapboxgl.Popup({ closeOnClick: true, offset: [0, -5], maxWidth: '280px' })
+        currentParcelPopup = new maplibregl.Popup({ closeOnClick: true, offset: [0, -5], maxWidth: '280px' })
           .setLngLat([coords.lng, coords.lat])
           .setHTML(popupHtml)
           .addTo(map);
@@ -753,11 +754,11 @@ export function useNavigationMapHtml({
           currentParcelPopup = null;
         });
         
-        fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/' + coords.lng + ',' + coords.lat + '.json?access_token=' + mapboxgl.accessToken + '&types=address&limit=1')
+        fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + coords.lat + '&lon=' + coords.lng + '&zoom=18&addressdetails=1')
           .then(function(r) { return r.json(); })
           .then(function(data) {
-            if (data.features && data.features[0] && currentParcelPopup) {
-              var addr = data.features[0].place_name;
+            if (data.display_name && currentParcelPopup) {
+              var addr = data.display_name;
               var el = currentParcelPopup.getElement();
               if (el) {
                 var addrEl = el.querySelector('.parcel-popup-addr');
@@ -841,7 +842,7 @@ export function useNavigationMapHtml({
           return;
         }
 
-        var bounds = new mapboxgl.LngLatBounds(coords[0], coords[0]);
+        var bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
         for (var i = 1; i < coords.length; i++) {
           bounds.extend(coords[i]);
         }
@@ -984,5 +985,5 @@ export function useNavigationMapHtml({
 </body>
 </html>
     `;
-  }, [mapboxToken, navigationData, routeGeometry, mapStyle, nightMode, clusters]);
+  }, [navigationData, routeGeometry, mapStyle, nightMode, clusters]);
 }

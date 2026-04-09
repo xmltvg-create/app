@@ -57,7 +57,7 @@ export default function RouteScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
-  const [mapboxToken, setMapboxToken] = useState('');
+  const [mapboxToken] = useState('maplibre');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -304,7 +304,6 @@ export default function RouteScreen() {
   useEffect(() => {
     if (user) {
       fetchStops();
-      fetchMapboxToken();
       requestLocationPermission();
     }
     
@@ -367,18 +366,6 @@ export default function RouteScreen() {
     }
     setRefreshing(false);
   }, [fetchStops, stops.length]);
-
-  const fetchMapboxToken = async () => {
-    try {
-      console.log('Fetching mapbox token from:', `${BACKEND_URL}/api/mapbox-token`);
-      const response = await fetch(`${BACKEND_URL}/api/mapbox-token`);
-      const data = await response.json();
-      console.log('Mapbox token received:', data.token ? 'Yes' : 'No');
-      setMapboxToken(data.token);
-    } catch (error) {
-      console.error('Failed to fetch Mapbox token:', error);
-    }
-  };
 
   const fetchRouteDirections = async () => {
     if (stops.length < 2) return;
@@ -1188,8 +1175,8 @@ export default function RouteScreen() {
   };
 
   const updateLiveRoute = async (location: { latitude: number; longitude: number }) => {
-    if (!navigationData || !mapboxToken) {
-      console.log('[LiveRoute] Skipped: navData=', !!navigationData, 'token=', !!mapboxToken);
+    if (!navigationData) {
+      console.log('[LiveRoute] Skipped: navData=', !!navigationData);
       return;
     }
     
@@ -1774,13 +1761,13 @@ export default function RouteScreen() {
   }, [stops]);
   
   const planningMapHtml = usePlanningMapHtml({
-    mapboxToken, stops, routeGeometry, currentLocation, optimizationHubs, clusters: clusterOverlays
+    stops, routeGeometry, currentLocation, optimizationHubs, clusters: clusterOverlays
   });
 
 
 
   const navigationMapHtml = useNavigationMapHtml({
-    mapboxToken, currentLocation, currentLeg, currentLegIndex, navigationData,
+    currentLocation, currentLeg, currentLegIndex, navigationData,
     stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
     clusters: clusterOverlays
   });
