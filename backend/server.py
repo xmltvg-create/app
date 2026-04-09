@@ -693,6 +693,120 @@ async def delete_all_stops(current_user: User = Depends(get_current_user)):
     result = await db.stops.delete_many({"user_id": current_user.user_id})
     return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
 
+
+# ===================== Route History =====================
+
+@api_router.post("/routes/archive")
+async def archive_route(current_user: User = Depends(get_current_user)):
+    """Snapshot current stops into route_history before clearing them."""
+    all_stops = await db.stops.find(
+        {"user_id": current_user.user_id}, {"_id": 0}
+    ).sort("order", 1).to_list(5000)
+
+    if not all_stops:
+        return {"archived": False, "message": "No stops to archive"}
+
+    delivered = [s for s in all_stops if s.get("completed")]
+    skipped = [s for s in all_stops if s.get("delivery_status") == "skipped"]
+    failed = [s for s in all_stops if s.get("delivery_status") == "failed"]
+    pending = [s for s in all_stops if not s.get("completed") and s.get("delivery_status", "pending") == "pending"]
+
+    total_weight = sum(s.get("weight") or 0 for s in all_stops)
+    total_quantity = sum(s.get("quantity") or 0 for s in all_stops)
+
+    # Compute timestamps
+    completed_times = [s["completed_at"] for s in delivered if s.get("completed_at")]
+    started_at = min((s.get("created_at") for s in all_stops if s.get("created_at")), default=None)
+    finished_at = max(completed_times, default=None) if completed_times else None
+
+    route_doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": current_user.user_id,
+        "archived_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": started_at.isoformat() if isinstance(started_at, datetime) else started_at,
+        "finished_at": finished_at.isoformat() if isinstance(finished_at, datetime) else finished_at,
+        "stops": all_stops,
+        "summary": {
+            "total_stops": len(all_stops),
+            "delivered": len(delivered),
+            "skipped": len(skipped),
+            "failed": len(failed),
+            "pending": len(pending),
+            "total_weight_kg": round(total_weight, 2),
+            "total_quantity": total_quantity,
+        },
+    }
+
+    await db.route_history.insert_one(route_doc)
+    # Remove the MongoDB _id that insert_one adds to the dict
+    route_doc.pop("_id", None)
+
+    return {"archived": True, "route": route_doc}
+
+
+@api_router.get("/routes/history")
+async def get_route_history(current_user: User = Depends(get_current_user)):
+    """List all archived routes (summary only, no full stop list)."""
+    cursor = db.route_history.find(
+        {"user_id": current_user.user_id},
+        {"_id": 0, "stops": 0}  # exclude heavy stops array
+    ).sort("archived_at", -1)
+
+    routes = await cursor.to_list(500)
+    return {"routes": routes}
+
+
+@api_router.get("/routes/history/{route_id}")
+async def get_route_detail(route_id: str, current_user: User = Depends(get_current_user)):
+    """Get full detail of a specific archived route including all stops."""
+    route = await db.route_history.find_one(
+        {"id": route_id, "user_id": current_user.user_id}, {"_id": 0}
+    )
+    if not route:
+        raise HTTPException(status_code=404, detail="Route not found")
+    return route
+
+
+@api_router.delete("/routes/history/{route_id}")
+async def delete_route_history(route_id: str, current_user: User = Depends(get_current_user)):
+    """Delete a specific route from history."""
+    result = await db.route_history.delete_one(
+        {"id": route_id, "user_id": current_user.user_id}
+    )
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Route not found")
+    return {"deleted": True, "route_id": route_id}
+
+
+@api_router.get("/routes/stats")
+async def get_route_stats(current_user: User = Depends(get_current_user)):
+    """Aggregate lifetime stats across all archived routes."""
+    pipeline = [
+        {"$match": {"user_id": current_user.user_id}},
+        {"$group": {
+            "_id": None,
+            "total_routes": {"$sum": 1},
+            "total_delivered": {"$sum": "$summary.delivered"},
+            "total_skipped": {"$sum": "$summary.skipped"},
+            "total_failed": {"$sum": "$summary.failed"},
+            "total_stops": {"$sum": "$summary.total_stops"},
+            "total_weight_kg": {"$sum": "$summary.total_weight_kg"},
+            "total_quantity": {"$sum": "$summary.total_quantity"},
+            "avg_stops_per_route": {"$avg": "$summary.total_stops"},
+            "avg_delivered_per_route": {"$avg": "$summary.delivered"},
+        }},
+    ]
+    results = await db.route_history.aggregate(pipeline).to_list(1)
+    if not results:
+        return {
+            "total_routes": 0, "total_delivered": 0, "total_skipped": 0,
+            "total_failed": 0, "total_stops": 0, "total_weight_kg": 0,
+            "total_quantity": 0, "avg_stops_per_route": 0, "avg_delivered_per_route": 0,
+        }
+    stats = results[0]
+    stats.pop("_id", None)
+    return stats
+
 @api_router.post("/stops/clear")
 async def clear_all_stops(current_user: User = Depends(get_current_user)):
     """Clear all stops - POST alternative for proxies that block DELETE"""
@@ -6085,6 +6199,8 @@ async def startup_db_client():
         await db.geocode_cache.create_index("address_query", background=True)
         await db.optimization_hubs.create_index("user_id", background=True)
         await db.map_alerts.create_index("expires_at", background=True)
+        await db.route_history.create_index([("user_id", 1), ("archived_at", -1)], background=True)
+        await db.route_history.create_index("id", background=True)
         logger.info("MongoDB indexes created/verified")
     except Exception as idx_err:
         logger.warning(f"Index creation warning (non-fatal): {idx_err}")

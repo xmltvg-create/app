@@ -36,6 +36,7 @@ import { MapContainer } from '../../src/components/route/MapContainer';
 import { NavigationPanel } from '../../src/components/route/NavigationPanel';
 import { Sidebar } from '../../src/components/route/Sidebar';
 import { RefinePanel, RefineEntryButton } from '../../src/components/route/RefinePanel';
+import { HistoryModal } from '../../src/components/route/HistoryModal';
 import { ViewMode, NavigationLeg, NavigationData, LiveRoute, OptimizationHub, DrawnSection } from '../../src/types/route';
 import { usePlanningMapHtml } from '../../src/hooks/usePlanningMapHtml';
 import { useNavigationMapHtml } from '../../src/hooks/useNavigationMapHtml';
@@ -57,7 +58,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
   const offline = useOfflineCache();
   const [mapboxToken] = useState('maplibre');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
@@ -105,6 +106,7 @@ export default function RouteScreen() {
   // Algorithm selection
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
   const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
     'auto' | 'alns' | 'ortools' | 'vroom' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
@@ -665,13 +667,17 @@ export default function RouteScreen() {
   const handleNewRoute = () => {
     Alert.alert(
       'Start New Route?',
-      'This will clear all current stops and start fresh.',
+      'Current route will be saved to history before clearing.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Clear & Start New',
+          text: 'Save & Start New',
           style: 'destructive',
           onPress: async () => {
+            // Archive current route to history
+            if (stops.length > 0) {
+              await archiveRoute();
+            }
             // Call API to clear all stops from the database
             const success = await deleteAllStops();
             if (!success) {
@@ -1949,6 +1955,7 @@ export default function RouteScreen() {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           }}
           onProfilePress={() => router.push('/profile')}
+          onHistoryPress={() => setShowHistoryModal(true)}
           onRefresh={onRefresh}
           onEnterRefineMode={enterRefineMode}
           setStopsCollapsed={setStopsCollapsed}
@@ -2148,6 +2155,13 @@ export default function RouteScreen() {
       <BenchmarkModal
         visible={showBenchmarkModal}
         onClose={() => setShowBenchmarkModal(false)}
+      />
+
+      {/* Route History Modal */}
+      <HistoryModal
+        visible={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        insets={insets}
       />
 
       {/* Stop Details Modal */}

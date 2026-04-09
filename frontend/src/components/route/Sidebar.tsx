@@ -55,6 +55,7 @@ interface SidebarProps {
   onClearHubs: () => void;
   onStopPress: (stop: Stop) => void;
   onProfilePress: () => void;
+  onHistoryPress: () => void;
   onRefresh: () => void;
   onEnterRefineMode: () => void;
   setStopsCollapsed: (collapsed: boolean) => void;
@@ -91,6 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClearHubs,
   onStopPress,
   onProfilePress,
+  onHistoryPress,
   onRefresh,
   onEnterRefineMode,
   setStopsCollapsed,
@@ -116,6 +118,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </Animated.View>
         <View style={styles.headerButtons}>
+          {sidebarExpanded && (
+            <TouchableOpacity 
+              style={styles.profileButton} 
+              onPress={onHistoryPress}
+              data-testid="sidebar-history-btn"
+            >
+              <Ionicons name="time-outline" size={24} color="#64748b" />
+            </TouchableOpacity>
+          )}
           {sidebarExpanded && (
             <TouchableOpacity 
               style={styles.profileButton} 

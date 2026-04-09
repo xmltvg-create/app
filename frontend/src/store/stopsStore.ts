@@ -184,6 +184,7 @@ interface StopsStore {
   uncompleteStop: (id: string) => Promise<void>;
   clearStops: () => void;
   deleteAllStops: () => Promise<boolean>;
+  archiveRoute: () => Promise<boolean>;
 }
 
 const getAuthHeaders = async (): Promise<HeadersInit> => {
@@ -448,6 +449,22 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       return false;
     } catch (error) {
       console.error('Delete all stops error:', error);
+      return false;
+    }
+  },
+
+  archiveRoute: async () => {
+    try {
+      const response = await authFetch(`${BACKEND_URL}/api/routes/archive`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        const data = await response.json();
+        return data.archived === true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Archive route error:', error);
       return false;
     }
   },
