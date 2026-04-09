@@ -18,7 +18,8 @@ Build a delivery route optimization app (React Native/Expo + FastAPI) that produ
 1. OSRM Table API -> full NxN duration matrix (0.2s for 123 stops)
 2. VROOM solve (exploration_level=5, ~1s)
 3. LKH-3 refinement (ATSP, 5 runs, 10s limit) -- only keeps result if better
-4. Fallback: 3-opt if LKH binary missing, OR-Tools if VROOM fails, 2-Opt last resort
+4. **Or-opt polish** — relocates 1-3 consecutive stop sequences to better positions
+5. Fallback: 3-opt if LKH binary missing, OR-Tools if VROOM fails, 2-Opt last resort
 
 ## Key Files
 - `/app/backend/server.py` - Backend (~5,800 lines)

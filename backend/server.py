@@ -3439,6 +3439,83 @@ def three_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], 
 
     return best
 
+
+def or_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], max_iterations: int = 10) -> List[int]:
+    """Or-opt improvement — relocate sequences of 1, 2, or 3 consecutive stops.
+
+    For each segment size (3, 2, 1), tries removing the segment from its
+    current position and re-inserting it at every other position in the route.
+    Accepts the move if total cost decreases. Repeats until no improvement
+    found or max_iterations reached.
+
+    Catches "misplaced cluster" improvements that 3-opt and LKH may miss.
+    Runs in O(n^2) per pass per segment size. Keeps first node (depot) fixed.
+    """
+    best = route_indices[:]
+    n = len(best)
+    if n < 4:
+        return best
+
+    def _total_cost(route):
+        return sum(cost_matrix[route[k]][route[k + 1]] for k in range(len(route) - 1))
+
+    for _ in range(max_iterations):
+        improved = False
+        # Try segment sizes 3, 2, 1 (larger segments first for bigger wins)
+        for seg_len in (3, 2, 1):
+            if n < seg_len + 2:
+                continue
+            for i in range(1, n - seg_len):  # skip depot at index 0
+                # Extract the segment
+                segment = best[i:i + seg_len]
+                # Build route without the segment
+                rest = best[:i] + best[i + seg_len:]
+
+                # Cost of current route around the removal point
+                # Edges removed: (i-1 -> i), (i+seg_len-1 -> i+seg_len)
+                # Edge added:    (i-1 -> i+seg_len)
+                old_removal_cost = (
+                    cost_matrix[best[i - 1]][best[i]] +
+                    cost_matrix[best[i + seg_len - 1]][best[i + seg_len]] if (i + seg_len) < n else
+                    cost_matrix[best[i - 1]][best[i]]
+                )
+                new_removal_cost = (
+                    cost_matrix[best[i - 1]][best[i + seg_len]] if (i + seg_len) < n else 0
+                )
+                removal_delta = new_removal_cost - old_removal_cost
+
+                # Try inserting the segment at every valid position in `rest`
+                best_delta = 0
+                best_insert_pos = -1
+                for j in range(1, len(rest)):  # skip inserting before depot
+                    # Edge being broken: rest[j-1] -> rest[j]
+                    # Edges being added: rest[j-1] -> segment[0], segment[-1] -> rest[j]
+                    old_insert_cost = cost_matrix[rest[j - 1]][rest[j]]
+                    new_insert_cost = (
+                        cost_matrix[rest[j - 1]][segment[0]] +
+                        cost_matrix[segment[-1]][rest[j]]
+                    )
+                    # Internal segment cost stays the same, so only edge changes matter
+                    insert_delta = new_insert_cost - old_insert_cost
+                    total_delta = removal_delta + insert_delta
+
+                    if total_delta < best_delta - 1e-9:
+                        best_delta = total_delta
+                        best_insert_pos = j
+
+                if best_insert_pos >= 0:
+                    # Apply the best move
+                    best = rest[:best_insert_pos] + segment + rest[best_insert_pos:]
+                    improved = True
+                    break  # restart from scratch after each improvement
+            if improved:
+                break  # restart outer loop
+
+        if not improved:
+            break
+
+    return best
+
 def simulated_annealing_optimize(stops: List[dict], distance_matrix: List[List[float]], 
                                   start_index: int = 0, iterations: int = 10000) -> List[dict]:
     """Simulated Annealing optimization - probabilistic meta-heuristic"""
@@ -4550,6 +4627,19 @@ async def optimize_route(
 
             saved_pct = ((pre_cost - post_cost) / pre_cost * 100) if pre_cost > 0 else 0
             logger.info("%s post-processing: %.0f → %.0f (saved %.1f%%)", refinement, pre_cost, post_cost, saved_pct)
+
+            # Or-opt final polish: relocate 1-3 stop sequences
+            pre_oropt = post_cost
+            indices = or_opt_improve(indices, solver_matrix, max_iterations=10)
+            post_oropt = calculate_route_distance(indices, solver_matrix)
+            oropt_saved = ((pre_oropt - post_oropt) / pre_oropt * 100) if pre_oropt > 0 else 0
+            if post_oropt < pre_oropt:
+                logger.info("Or-opt polish: %.0f → %.0f (saved %.1f%%)", pre_oropt, post_oropt, oropt_saved)
+                refinement += "+Or-opt"
+                post_cost = post_oropt
+                saved_pct = ((pre_cost - post_cost) / pre_cost * 100) if pre_cost > 0 else 0
+            else:
+                logger.info("Or-opt polish: no improvement (%.0f)", pre_oropt)
 
             optimized_stops = [stops[i] for i in indices]
             matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
