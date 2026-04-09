@@ -236,7 +236,7 @@ export function useNavigationMapHtml({
     
     var velocityLoopRunning = false;
     var lastFrameTime = 0;
-    var isProgrammaticMove = false;
+    var isProgrammaticMove = 0; // Counter-based guard (handles async event firing)
     var isUserInteracting = false;
     var userInteractionTimeout = null;
     var followModePauseUntil = 0;
@@ -333,13 +333,13 @@ export function useNavigationMapHtml({
         var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
         
         if (map) {
-          isProgrammaticMove = true;
+          isProgrammaticMove++;
           map.jumpTo({
             center: [centerLng, centerLat],
             bearing: camBearing,
             pitch: 65,
           });
-          isProgrammaticMove = false;
+          isProgrammaticMove--;
         }
       } else {
         // Bleed off velocity when paused so resume is smooth
@@ -364,15 +364,15 @@ export function useNavigationMapHtml({
     }
     window.forcePanTo = forcePanTo;
 
-    // Track user interactions — isProgrammaticMove guard prevents own jumpTo from triggering
-    map.on('dragstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('dragend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('zoomstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('zoomend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('rotatestart', function() { if (isProgrammaticMove) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
-    map.on('rotateend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
-    map.on('pitchstart', function() { if (isProgrammaticMove) return; isUserInteracting = true; });
-    map.on('pitchend', function() { if (isProgrammaticMove) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    // Track user interactions — isProgrammaticMove counter prevents own jumpTo from triggering
+    map.on('dragstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('dragend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('zoomstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('zoomend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('rotatestart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; clearTimeout(userInteractionTimeout); });
+    map.on('rotateend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
+    map.on('pitchstart', function() { if (isProgrammaticMove > 0) return; isUserInteracting = true; });
+    map.on('pitchend', function() { if (isProgrammaticMove > 0) return; userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500); });
     
     // GPS values
     var gpsLng = currentLoc.longitude;
@@ -764,6 +764,8 @@ export function useNavigationMapHtml({
         isUserInteracting = false;
         clearTimeout(userInteractionTimeout);
         
+        // Guard flyTo so its async events don't trigger interaction flags
+        isProgrammaticMove++;
         map.flyTo({
           center: coords,
           zoom: Math.max(map.getZoom(), 16),
@@ -772,6 +774,8 @@ export function useNavigationMapHtml({
           duration: 1000,
           easing: function(t) { return t * (2 - t); }
         });
+        // flyTo is async; clear guard after animation completes
+        map.once('moveend', function() { isProgrammaticMove--; });
         
         userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 8000);
         
