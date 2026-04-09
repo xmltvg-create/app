@@ -79,6 +79,16 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
     [currentLeg?.to_stop?.geocode_metadata]
   );
 
+  // Count how many stops share the same coordinates as the current stop
+  const colocatedCount = useMemo(() => {
+    const cur = currentLeg?.to_stop;
+    if (!cur) return 1;
+    const key = `${Number(cur.latitude).toFixed(5)},${Number(cur.longitude).toFixed(5)}`;
+    return realStops.filter((s: any) => {
+      return `${Number(s.latitude).toFixed(5)},${Number(s.longitude).toFixed(5)}` === key;
+    }).length || 1;
+  }, [currentLeg?.to_stop, realStops]);
+
   return (
     <>
       {/* Minimal Floating Turn Instruction - Tap map to toggle full UI */}
@@ -138,6 +148,11 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               <Text style={styles.immersiveStopNum}>{currentStopNumber}</Text>
               <Text style={styles.immersiveStopOf}>/{totalStops}</Text>
             </View>
+            {colocatedCount > 1 && (
+              <View style={styles.navMultiplierBadge} data-testid="nav-multiplier-badge">
+                <Text style={styles.navMultiplierText}>x{colocatedCount}</Text>
+              </View>
+            )}
             <View style={styles.immersiveStopInfo}>
               <Text style={styles.immersiveStopName} numberOfLines={1}>
                 {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
@@ -255,6 +270,11 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             <View style={styles.immersiveMinimalBadge}>
               <Text style={styles.immersiveMinimalBadgeText}>{currentStopNumber}</Text>
             </View>
+            {colocatedCount > 1 && (
+              <View style={styles.navMultiplierBadgeSmall} data-testid="nav-multiplier-badge-minimal">
+                <Text style={styles.navMultiplierTextSmall}>x{colocatedCount}</Text>
+              </View>
+            )}
             <View style={styles.immersiveMinimalDetails}>
               <Text style={styles.immersiveMinimalName} numberOfLines={1} testID="immersive-waypoint-name">
                 {currentLeg?.to_stop?.name || currentLeg?.to_stop?.address?.split(',')[0] || 'Next Stop'}
@@ -330,6 +350,10 @@ const styles = StyleSheet.create({
   immersiveMinimalAddress: { fontSize: 11, color: '#94a3b8', marginTop: 1 },
   immersiveMinimalActions: { flexDirection: 'row', alignItems: 'center' },
   immersiveMinimalDelivered: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#10b981', justifyContent: 'center', alignItems: 'center' },
+  navMultiplierBadge: { backgroundColor: '#3b82f6', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2, marginRight: 8 },
+  navMultiplierText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  navMultiplierBadgeSmall: { backgroundColor: '#3b82f6', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, marginRight: 4 },
+  navMultiplierTextSmall: { color: '#fff', fontSize: 10, fontWeight: '800' },
 });
 
 export default NavigationPanel;
