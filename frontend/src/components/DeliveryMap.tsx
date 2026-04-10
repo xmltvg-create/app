@@ -117,8 +117,8 @@ const stopCircleLayer: LayerProps = {
   paint: {
     'circle-radius': [
       'case',
-      ['==', ['get', 'completed'], true], 6,
-      8,
+      ['==', ['get', 'completed'], true], 8,
+      10,
     ],
     'circle-color': [
       'case',
