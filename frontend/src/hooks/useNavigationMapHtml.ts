@@ -972,7 +972,6 @@ export function useNavigationMapHtml({
           if (dtSec > 0.05 && dtSec < 10) {
             var dlng = lng - lastGpsLng;
             var dlat = lat - lastGpsLat;
-            // Approximate metres (1deg lat ≈ 111320m, 1deg lng ≈ 111320*cos(lat))
             var dx = dlng * 111320 * Math.cos(lat * Math.PI / 180);
             var dy = dlat * 111320;
             currentSpeedMps = Math.sqrt(dx*dx + dy*dy) / dtSec;
@@ -988,23 +987,42 @@ export function useNavigationMapHtml({
         gpsLng = snapped.lng;
         gpsLat = snapped.lat;
         gpsHeading = heading;
-
-        // Predictive extrapolation: project ~300ms ahead using speed & heading
-        if (predictionEnabled && currentSpeedMps > 1.5) {
-          var PREDICT_SEC = 0.3;
-          var headingRad = heading * Math.PI / 180;
-          var predDist = currentSpeedMps * PREDICT_SEC; // metres
-          predictedLat = snapped.lat + (predDist * Math.cos(headingRad)) / 111320;
-          predictedLng = snapped.lng + (predDist * Math.sin(headingRad)) / (111320 * Math.cos(snapped.lat * Math.PI / 180));
-          // Re-snap predicted point to route
-          var snappedPred = snapToLiveRoute(predictedLng, predictedLat);
-          targetLng = snappedPred.lng;
-          targetLat = snappedPred.lat;
-        } else {
-          targetLng = snapped.lng;
-          targetLat = snapped.lat;
-        }
+        targetLng = snapped.lng;
+        targetLat = snapped.lat;
         targetBearing = heading;
+
+        // ── Update driver marker ──
+        driverLng = targetLng;
+        driverLat = targetLat;
+        driverBearing = targetBearing;
+
+        var driverSource = map.getSource('driver');
+        if (driverSource) {
+          driverSource.setData({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
+            properties: { bearing: driverBearing }
+          });
+        }
+        var ringSource = map.getSource('driver-ring');
+        if (ringSource) {
+          ringSource.setData({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
+            properties: {}
+          });
+        }
+
+        // ── Move camera to follow driver ──
+        if (!isOverviewMode) {
+          var centerLng = targetLng + Math.sin(targetBearing * Math.PI / 180) * LOOK_AHEAD;
+          var centerLat = targetLat + Math.cos(targetBearing * Math.PI / 180) * LOOK_AHEAD;
+          map.jumpTo({
+            center: [centerLng, centerLat],
+            bearing: targetBearing,
+            pitch: 65,
+          });
+        }
       };
       
       window.updateLiveRoute = function(geometry) {
