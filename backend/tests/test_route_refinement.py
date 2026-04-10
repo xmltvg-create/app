@@ -18,7 +18,7 @@ import time
 import uuid
 
 # Base URL from environment - must include /api prefix for endpoints
-BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://waypoint-nav-1.preview.emergentagent.com')
+BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://gps-tracking-app-3.preview.emergentagent.com')
 
 # Test data prefix for cleanup
 TEST_PREFIX = "TEST_"

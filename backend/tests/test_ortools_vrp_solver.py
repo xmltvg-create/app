@@ -10,7 +10,7 @@ import requests
 import os
 import time
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://waypoint-nav-1.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://gps-tracking-app-3.preview.emergentagent.com').rstrip('/')
 
 # Session with dev cookie for authentication and longer timeout for optimization
 SESSION = requests.Session()
