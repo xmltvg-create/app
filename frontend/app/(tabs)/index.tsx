@@ -43,6 +43,7 @@ import {
   SECTION_COLORS, ALERT_TYPES,
 } from '../../src/utils/route';
 import { RouteProgressObserver } from '../../src/utils/RouteProgressObserver';
+import { useNavigationTTS } from '../../src/hooks/useNavigationTTS';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
@@ -1613,6 +1614,12 @@ export default function RouteScreen() {
   const realStops = navigationData?.stops.filter((s: any) => !s.is_current_location) || stops;
   const totalStops = realStops.length;
   const currentStopNumber = currentLegIndex + 1;
+
+  // OpenAI TTS voice announcements for turn instructions
+  useNavigationTTS({
+    enabled: voiceEnabled && viewMode === 'navigating',
+    instruction: currentStep?.voice_instruction || currentStep?.instruction || null,
+  });
 
   const sidebarWidth = sidebarAnim.interpolate({
     inputRange: [0, 1],
