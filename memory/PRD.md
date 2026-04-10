@@ -24,6 +24,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] **DeliveryMap integrated into main app** — Replaces legacy WebView/iframe MapContainer. All data flows via props (stops, routeCoordinates, driverLocation, traveledPath). Camera controlled via mapRef imperative API (2026-04-10)
 - [x] **Driver triangle marker** — Changed from circle dot to triangle symbol layer with heading rotation (2026-04-10)
 - [x] **Driving mode enhancements** — 3D extruded buildings at zoom 14+, smooth flyTo camera, speed/ETA/distance HUD, next-turn instruction HUD, animated route pulse (2026-04-10)
+- [x] **HUD wired to live data** — Speed/ETA/distance/turn instructions now sourced from real `liveRoute` and `currentStep` navigation API data during active driving (2026-04-10)
 
 ## Key Files
 | File | Purpose |

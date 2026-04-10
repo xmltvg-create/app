@@ -1715,6 +1715,13 @@ export default function RouteScreen() {
           followDriver={mapFollowDriver}
           onStopClick={handleMapStopClick}
           onMapReady={() => setIsMapReady(true)}
+          speed={viewMode === 'navigating' ? currentSpeed : null}
+          etaMinutes={viewMode === 'navigating' && liveRoute ? Math.round(liveRoute.duration / 60) : null}
+          distanceRemaining={viewMode === 'navigating' && liveRoute ? formatDistance(liveRoute.distance) : null}
+          nextTurn={viewMode === 'navigating' && currentStep ? {
+            instruction: currentStep.voice_instruction || currentStep.instruction || 'Continue',
+            distance: currentStep.distance != null ? formatDistance(currentStep.distance) : '',
+          } : null}
         />
         {/* Native Drawing Overlay - only rendered in refine mode */}
         {isRefineMode && (
