@@ -2,16 +2,20 @@
  * DeliveryMap — react-map-gl (MapLibre fork) component
  *
  * Architecture:
- *  1. WebGL-only layers (no HTML <Marker>). Stops → GeoJSON FeatureCollection → <Layer type="circle">/<Layer type="symbol">.
+ *  1. WebGL-only layers (no HTML <Marker>). Stops -> GeoJSON FeatureCollection -> <Layer type="circle">/<Layer type="symbol">.
  *  2. Uncontrolled camera — MapLibre owns its viewport. Programmatic moves via mapRef.flyTo/jumpTo.
  *     React state synced lazily on onMoveEnd only.
  *  3. Fixed stop IDs — feature.id === stop.id (string), never mutated.
  *  4. No multiplier badges on the map — x5 grouping lives only in UI stop cards.
  *  5. Route line — single stable <Source>/<Layer type="line">. Updates swap data, never remount.
+ *  6. 3D buildings enabled in follow/nav mode via fill-extrusion layer.
+ *  7. Smooth camera with flyTo easing during driver follow.
+ *  8. HUD overlays for speed/ETA and next-turn instruction.
+ *  9. Animated route pulse via line-dasharray cycling.
  */
 
-import React, { useRef, useCallback, useMemo, useEffect, useImperativeHandle, forwardRef } from 'react';
-import { Platform } from 'react-native';
+import React, { useRef, useCallback, useMemo, useEffect, useImperativeHandle, forwardRef, useState } from 'react';
+import { Platform, View, Text, StyleSheet } from 'react-native';
 
 // react-map-gl + MapLibre
 import Map, { Source, Layer, MapRef, ViewStateChangeEvent, MapLayerMouseEvent } from 'react-map-gl/maplibre';
@@ -41,40 +45,38 @@ export interface DriverLocation {
   heading: number;
 }
 
+export interface NextTurnInfo {
+  instruction: string;
+  distance: string;
+}
+
 export interface DeliveryMapRef {
-  /** Smoothly fly camera to a location */
   flyTo: (center: [number, number], opts?: { zoom?: number; bearing?: number; pitch?: number; duration?: number }) => void;
-  /** Instant jump (no animation) — use during high-frequency GPS updates */
   jumpTo: (center: [number, number], opts?: { bearing?: number; pitch?: number }) => void;
-  /** Fit the camera to show the entire route bounding box */
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
-  /** Get underlying MapLibre instance */
   getMap: () => maplibregl.Map | null;
 }
 
 interface DeliveryMapProps {
-  /** Ordered delivery stops — IDs must be stable */
   stops: DeliveryStop[];
-  /** GeoJSON LineString coordinates for the driving route [[lng,lat], ...] */
   routeCoordinates: number[][] | null;
-  /** Driver's live GPS position (navigation mode) */
   driverLocation: DriverLocation | null;
-  /** Traveled path coordinates [[lng,lat], ...] */
   traveledPath: number[][] | null;
-  /** Map tile style URL */
   mapStyle?: string;
-  /** Initial camera center [lng, lat] */
   initialCenter?: [number, number];
-  /** Initial zoom */
   initialZoom?: number;
-  /** When true, camera follows driver on every GPS tick */
   followDriver?: boolean;
-  /** Callback when a stop marker is clicked */
   onStopClick?: (stopId: string) => void;
-  /** Callback when map camera settles (lazy sync) */
   onCameraIdle?: (center: { lng: number; lat: number }, zoom: number) => void;
-  /** Callback when map finishes loading */
   onMapReady?: () => void;
+  /** HUD: current speed in km/h */
+  speed?: number | null;
+  /** HUD: ETA in minutes to next stop */
+  etaMinutes?: number | null;
+  /** HUD: remaining distance string (e.g. "1.2 km") */
+  distanceRemaining?: string | null;
+  /** HUD: next turn instruction */
+  nextTurn?: NextTurnInfo | null;
 }
 
 // ─── Map Styles ───────────────────────────────────────────────────────────────
@@ -90,6 +92,22 @@ const routeLineLayer: LayerProps = {
     'line-color': '#6366f1',
     'line-width': 5,
     'line-opacity': 0.85,
+  },
+  layout: {
+    'line-join': 'round',
+    'line-cap': 'round',
+  },
+};
+
+// Animated pulse line on top of route
+const routePulseLayer: LayerProps = {
+  id: 'route-pulse',
+  type: 'line',
+  paint: {
+    'line-color': '#a5b4fc',
+    'line-width': 3,
+    'line-opacity': 0.6,
+    'line-dasharray': [0, 4, 3],
   },
   layout: {
     'line-join': 'round',
@@ -152,7 +170,7 @@ const driverArrowLayer: LayerProps = {
   id: 'driver-arrow',
   type: 'symbol',
   layout: {
-    'text-field': '▲',
+    'text-field': '\u25B2',
     'text-size': 24,
     'text-rotate': ['coalesce', ['to-number', ['get', 'bearing']], 0],
     'text-rotation-alignment': 'map',
@@ -177,6 +195,21 @@ const driverPulseLayer: LayerProps = {
   },
 };
 
+// 3D Building extrusion layer (targets OpenMapTiles building source-layer)
+const building3dLayer: LayerProps = {
+  id: 'building-3d',
+  type: 'fill-extrusion',
+  source: 'openmaptiles',
+  'source-layer': 'building',
+  minzoom: 14,
+  paint: {
+    'fill-extrusion-color': '#c8ccd0',
+    'fill-extrusion-height': ['coalesce', ['to-number', ['get', 'render_height']], 8],
+    'fill-extrusion-base': ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
+    'fill-extrusion-opacity': 0.7,
+  },
+};
+
 // ─── GeoJSON Builders (pure functions, stable references via useMemo) ─────────
 
 function buildStopsGeoJSON(stops: DeliveryStop[]): GeoJSON.FeatureCollection {
@@ -186,7 +219,7 @@ function buildStopsGeoJSON(stops: DeliveryStop[]): GeoJSON.FeatureCollection {
       .filter(s => s.latitude != null && s.longitude != null)
       .map(s => ({
         type: 'Feature' as const,
-        id: s.id, // Fixed identifier — never changes
+        id: s.id,
         geometry: {
           type: 'Point' as const,
           coordinates: [s.longitude, s.latitude],
@@ -238,6 +271,103 @@ function buildDriverGeoJSON(loc: DriverLocation | null): GeoJSON.FeatureCollecti
   };
 }
 
+// ─── HUD Components ───────────────────────────────────────────────────────────
+
+function NextTurnHUD({ nextTurn }: { nextTurn: NextTurnInfo }) {
+  return (
+    <View style={hudStyles.turnContainer} data-testid="next-turn-hud">
+      <Text style={hudStyles.turnInstruction}>{nextTurn.instruction}</Text>
+      <Text style={hudStyles.turnDistance}>{nextTurn.distance}</Text>
+    </View>
+  );
+}
+
+function SpeedEtaHUD({ speed, etaMinutes, distanceRemaining }: {
+  speed?: number | null;
+  etaMinutes?: number | null;
+  distanceRemaining?: string | null;
+}) {
+  const hasData = speed != null || etaMinutes != null || distanceRemaining != null;
+  if (!hasData) return null;
+  return (
+    <View style={hudStyles.bottomBar} data-testid="speed-eta-hud">
+      {speed != null && (
+        <View style={hudStyles.hudCell}>
+          <Text style={hudStyles.hudValue}>{Math.round(speed)}</Text>
+          <Text style={hudStyles.hudLabel}>km/h</Text>
+        </View>
+      )}
+      {etaMinutes != null && (
+        <View style={hudStyles.hudCell}>
+          <Text style={hudStyles.hudValue}>{Math.round(etaMinutes)}</Text>
+          <Text style={hudStyles.hudLabel}>min</Text>
+        </View>
+      )}
+      {distanceRemaining != null && (
+        <View style={hudStyles.hudCell}>
+          <Text style={hudStyles.hudValue}>{distanceRemaining}</Text>
+          <Text style={hudStyles.hudLabel}>left</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const hudStyles = StyleSheet.create({
+  turnContainer: {
+    position: 'absolute',
+    top: Platform.OS === 'web' ? 12 : 50,
+    left: 60,
+    right: 60,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    ...(Platform.OS === 'web' ? { backdropFilter: 'blur(12px)' } as any : {}),
+    zIndex: 10,
+  },
+  turnInstruction: {
+    color: '#f1f5f9',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  turnDistance: {
+    color: '#94a3b8',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: Platform.OS === 'web' ? 16 : 34,
+    left: 16,
+    right: 16,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderRadius: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    ...(Platform.OS === 'web' ? { backdropFilter: 'blur(12px)' } as any : {}),
+    zIndex: 10,
+  },
+  hudCell: {
+    alignItems: 'center',
+    minWidth: 70,
+  },
+  hudValue: {
+    color: '#f1f5f9',
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  hudLabel: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+});
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function DeliveryMap(
@@ -253,12 +383,23 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     onStopClick,
     onCameraIdle,
     onMapReady,
+    speed,
+    etaMinutes,
+    distanceRemaining,
+    nextTurn,
   },
   ref,
 ) {
   const mapRef = useRef<MapRef>(null);
   const isUserInteracting = useRef(false);
   const interactionTimer = useRef<ReturnType<typeof setTimeout>>();
+  const isFlyingRef = useRef(false);
+  const [buildings3d, setBuildings3d] = useState(false);
+
+  // Enable 3D buildings automatically when following driver
+  useEffect(() => {
+    setBuildings3d(followDriver);
+  }, [followDriver]);
 
   // ── Imperative handle ──────────────────────────────────────────────────────
 
@@ -285,26 +426,75 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     getMap: () => mapRef.current?.getMap() ?? null,
   }));
 
-  // ── Driver follow — direct map manipulation via ref, no React state ────────
+  // ── (c) Smooth camera follow with flyTo easing ────────────────────────────
 
   useEffect(() => {
     if (!followDriver || !driverLocation || isUserInteracting.current) return;
+    if (isFlyingRef.current) return; // skip if previous flyTo still in-flight
+
     const LOOK_AHEAD = 0.0004;
     const hdg = driverLocation.heading ?? 0;
     const lng = driverLocation.longitude + Math.sin(hdg * Math.PI / 180) * LOOK_AHEAD;
     const lat = driverLocation.latitude + Math.cos(hdg * Math.PI / 180) * LOOK_AHEAD;
 
-    mapRef.current?.jumpTo({
+    isFlyingRef.current = true;
+    mapRef.current?.flyTo({
       center: [lng, lat],
       bearing: hdg,
       pitch: 65,
-    });
+      duration: 400,
+      essential: true,
+    } as any);
+
+    // Reset flying flag after animation completes
+    setTimeout(() => { isFlyingRef.current = false; }, 420);
   }, [driverLocation, followDriver]);
+
+  // ── (g) Animated route pulse via line-dasharray cycling ────────────────────
+
+  useEffect(() => {
+    if (!followDriver) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+
+    let frame = 0;
+    let rafId: number;
+    const dashArraySeq = [
+      [0, 4, 3],
+      [0.5, 4, 2.5],
+      [1, 4, 2],
+      [1.5, 4, 1.5],
+      [2, 4, 1],
+      [2.5, 4, 0.5],
+      [3, 4, 0],
+      [0, 0.5, 3, 3.5],
+      [0, 1, 3, 3],
+      [0, 1.5, 3, 2.5],
+      [0, 2, 3, 2],
+      [0, 2.5, 3, 1.5],
+      [0, 3, 3, 1],
+      [0, 3.5, 3, 0.5],
+    ];
+
+    let lastTime = 0;
+    const animate = (time: number) => {
+      if (time - lastTime > 80) { // ~12fps for the dash animation
+        lastTime = time;
+        frame = (frame + 1) % dashArraySeq.length;
+        if (map.getLayer('route-pulse')) {
+          map.setPaintProperty('route-pulse', 'line-dasharray', dashArraySeq[frame]);
+        }
+      }
+      rafId = requestAnimationFrame(animate);
+    };
+    rafId = requestAnimationFrame(animate);
+
+    return () => cancelAnimationFrame(rafId);
+  }, [followDriver]);
 
   // ── User interaction tracking (touch = pause follow) ───────────────────────
 
   const handleMoveStart = useCallback((evt: ViewStateChangeEvent) => {
-    // originalEvent is present only for user-initiated moves
     if ((evt as any).originalEvent) {
       isUserInteracting.current = true;
       clearTimeout(interactionTimer.current);
@@ -312,13 +502,11 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }, []);
 
   const handleMoveEnd = useCallback((evt: ViewStateChangeEvent) => {
-    // Resume follow after 3s of idle
     if (isUserInteracting.current) {
       interactionTimer.current = setTimeout(() => {
         isUserInteracting.current = false;
       }, 3000);
     }
-    // Lazy camera sync
     const center = evt.viewState;
     onCameraIdle?.({ lng: center.longitude, lat: center.latitude }, center.zoom);
   }, [onCameraIdle]);
@@ -332,14 +520,14 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     }
   }, [onStopClick]);
 
-  // ── Memoized GeoJSON — only recomputes when underlying data changes ────────
+  // ── Memoized GeoJSON ────────────────────────────────────────────────────────
 
   const stopsGeoJSON = useMemo(() => buildStopsGeoJSON(stops), [stops]);
   const routeGeoJSON = useMemo(() => buildLineGeoJSON(routeCoordinates), [routeCoordinates]);
   const traveledGeoJSON = useMemo(() => buildLineGeoJSON(traveledPath), [traveledPath]);
   const driverGeoJSON = useMemo(() => buildDriverGeoJSON(driverLocation), [driverLocation]);
 
-  // ── Initial camera — only used on mount, MapLibre owns state after that ────
+  // ── Initial camera ──────────────────────────────────────────────────────────
 
   const initialViewState = useMemo(() => ({
     longitude: initialCenter?.[0] ?? stops[0]?.longitude ?? 153.13,
@@ -349,53 +537,70 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     bearing: 0,
   }), []); // intentionally empty — only read on mount
 
-  // ── Register triangle icon image when map is ready ──────────────────────────
-
   const handleLoad = useCallback((_evt: MapLibreEvent) => {
     onMapReady?.();
   }, [onMapReady]);
 
-  // ── Cursor style on hoverable layers ───────────────────────────────────────
-
   const interactiveLayerIds = useMemo(() => ['stops-circle', 'stops-label'], []);
 
   return (
-    <Map
-      ref={mapRef}
-      initialViewState={initialViewState}
-      mapStyle={mapStyle || OPENFREEMAP_STYLE}
-      style={{ width: '100%', height: '100%' }}
-      onMoveStart={handleMoveStart}
-      onMoveEnd={handleMoveEnd}
-      onClick={handleClick}
-      onLoad={handleLoad}
-      interactiveLayerIds={interactiveLayerIds}
-      cursor="auto"
-      attributionControl={false}
-      reuseMaps
-    >
-      {/* Route driving line — stable source, only data prop swaps */}
-      <Source id="route" type="geojson" data={routeGeoJSON}>
-        <Layer {...routeLineLayer} />
-      </Source>
+    <View style={{ flex: 1 }}>
+      <Map
+        ref={mapRef}
+        initialViewState={initialViewState}
+        mapStyle={mapStyle || OPENFREEMAP_STYLE}
+        style={{ width: '100%', height: '100%' }}
+        onMoveStart={handleMoveStart}
+        onMoveEnd={handleMoveEnd}
+        onClick={handleClick}
+        onLoad={handleLoad}
+        interactiveLayerIds={interactiveLayerIds}
+        cursor="auto"
+        attributionControl={false}
+        reuseMaps
+      >
+        {/* (a) 3D Buildings — only rendered during navigation follow mode */}
+        {buildings3d && (
+          <Layer {...building3dLayer} />
+        )}
 
-      {/* Traveled path overlay */}
-      <Source id="traveled" type="geojson" data={traveledGeoJSON}>
-        <Layer {...traveledLineLayer} />
-      </Source>
+        {/* Route driving line */}
+        <Source id="route" type="geojson" data={routeGeoJSON}>
+          <Layer {...routeLineLayer} />
+          {/* (g) Animated pulse overlay on route */}
+          {followDriver && <Layer {...routePulseLayer} />}
+        </Source>
 
-      {/* Delivery stops — single FeatureCollection, WebGL-rendered */}
-      <Source id="stops" type="geojson" data={stopsGeoJSON}>
-        <Layer {...stopCircleLayer} />
-        <Layer {...stopLabelLayer} />
-      </Source>
+        {/* Traveled path overlay */}
+        <Source id="traveled" type="geojson" data={traveledGeoJSON}>
+          <Layer {...traveledLineLayer} />
+        </Source>
 
-      {/* Driver location puck — triangle icon rotated by heading */}
-      <Source id="driver" type="geojson" data={driverGeoJSON}>
-        <Layer {...driverPulseLayer} />
-        <Layer {...driverArrowLayer} />
-      </Source>
-    </Map>
+        {/* Delivery stops */}
+        <Source id="stops" type="geojson" data={stopsGeoJSON}>
+          <Layer {...stopCircleLayer} />
+          <Layer {...stopLabelLayer} />
+        </Source>
+
+        {/* Driver location puck */}
+        <Source id="driver" type="geojson" data={driverGeoJSON}>
+          <Layer {...driverPulseLayer} />
+          <Layer {...driverArrowLayer} />
+        </Source>
+      </Map>
+
+      {/* (e) Next turn instruction HUD */}
+      {followDriver && nextTurn && <NextTurnHUD nextTurn={nextTurn} />}
+
+      {/* (d) Speed / ETA / Distance HUD */}
+      {followDriver && (
+        <SpeedEtaHUD
+          speed={speed}
+          etaMinutes={etaMinutes}
+          distanceRemaining={distanceRemaining}
+        />
+      )}
+    </View>
   );
 });
 

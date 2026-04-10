@@ -1,9 +1,6 @@
 /**
- * DeliveryMapDemo — standalone demo page for the new react-map-gl DeliveryMap.
- * Loads stops from the API, renders on the new WebGL-layer map, and
- * simulates GPS movement to verify camera follow.
- *
- * Access via: /map-demo route in the Expo router
+ * DeliveryMapDemo — standalone demo page for the react-map-gl DeliveryMap.
+ * Tests: GPS simulation, 3D buildings, smooth camera, HUD overlays, route pulse.
  */
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
@@ -25,6 +22,12 @@ export default function MapDemoPage() {
   const [mapReady, setMapReady] = useState(false);
   const [cameraInfo, setCameraInfo] = useState('idle');
 
+  // HUD state for demo
+  const [speed, setSpeed] = useState<number | null>(null);
+  const [eta, setEta] = useState<number | null>(null);
+  const [distLeft, setDistLeft] = useState<string | null>(null);
+  const [nextTurn, setNextTurn] = useState<{ instruction: string; distance: string } | null>(null);
+
   // Fetch stops from API
   useEffect(() => {
     (async () => {
@@ -42,7 +45,6 @@ export default function MapDemoPage() {
         }));
         setStops(mapped);
 
-        // Fetch route geometry
         if (mapped.length >= 2) {
           const coords = mapped.map(s => `${s.longitude},${s.latitude}`).join(';');
           const routeRes = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coords}`);
@@ -57,28 +59,54 @@ export default function MapDemoPage() {
     })();
   }, []);
 
-  // Simulate GPS along the route
+  // Simulate GPS along the route with HUD data
   const startSimulation = useCallback(() => {
     if (!routeCoords || routeCoords.length < 2) return;
     simIdx.current = 0;
     setFollowDriver(true);
     setSimRunning(true);
     const traveled: number[][] = [];
+    const totalPts = routeCoords.length;
+
+    const turnInstructions = [
+      'Turn right onto Bokarina Blvd',
+      'Continue straight',
+      'Turn left onto Offshore St',
+      'Bear right onto Quiver St',
+      'Arrive at destination',
+    ];
 
     simRef.current = setInterval(() => {
-      if (simIdx.current >= routeCoords.length) {
+      if (simIdx.current >= totalPts) {
         clearInterval(simRef.current);
         setSimRunning(false);
+        setSpeed(null);
+        setEta(null);
+        setDistLeft(null);
+        setNextTurn(null);
         return;
       }
       const curr = routeCoords[simIdx.current];
-      const next = routeCoords[Math.min(simIdx.current + 1, routeCoords.length - 1)];
+      const next = routeCoords[Math.min(simIdx.current + 1, totalPts - 1)];
       const heading = Math.atan2(next[0] - curr[0], next[1] - curr[1]) * (180 / Math.PI);
 
       setDriverLoc({ latitude: curr[1], longitude: curr[0], heading });
       traveled.push(curr);
       setTraveledPath([...traveled]);
-      simIdx.current += 3; // skip every 3 coords for speed
+
+      // Simulate HUD values
+      const progress = simIdx.current / totalPts;
+      setSpeed(35 + Math.random() * 25);
+      setEta(Math.max(1, Math.round((1 - progress) * 12)));
+      setDistLeft(`${((1 - progress) * 1.9).toFixed(1)} km`);
+      const turnIdx = Math.min(Math.floor(progress * turnInstructions.length), turnInstructions.length - 1);
+      const turnDist = Math.max(50, Math.round((1 - (progress % 0.2) / 0.2) * 400));
+      setNextTurn({
+        instruction: turnInstructions[turnIdx],
+        distance: `${turnDist} m`,
+      });
+
+      simIdx.current += 3;
     }, 500);
   }, [routeCoords]);
 
@@ -86,13 +114,15 @@ export default function MapDemoPage() {
     clearInterval(simRef.current);
     setSimRunning(false);
     setFollowDriver(false);
+    setSpeed(null);
+    setEta(null);
+    setDistLeft(null);
+    setNextTurn(null);
   }, []);
 
   const handleStopClick = useCallback((stopId: string) => {
     const s = stops.find(st => st.id === stopId);
-    if (s) {
-      console.log('Stop clicked:', s.address);
-    }
+    if (s) console.log('Stop clicked:', s.address);
   }, [stops]);
 
   const handleCameraIdle = useCallback((center: { lng: number; lat: number }, zoom: number) => {
@@ -121,6 +151,10 @@ export default function MapDemoPage() {
         onStopClick={handleStopClick}
         onCameraIdle={handleCameraIdle}
         onMapReady={() => setMapReady(true)}
+        speed={speed}
+        etaMinutes={eta}
+        distanceRemaining={distLeft}
+        nextTurn={nextTurn}
       />
 
       {/* Control overlay */}
@@ -169,6 +203,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     ...(Platform.OS === 'web' ? { backdropFilter: 'blur(8px)' } : {}),
+    zIndex: 20,
   },
   title: { color: '#f1f5f9', fontWeight: '700', fontSize: 16, marginBottom: 4 },
   info: { color: '#94a3b8', fontSize: 12, marginBottom: 2 },
