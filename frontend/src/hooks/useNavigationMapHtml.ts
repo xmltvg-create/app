@@ -319,14 +319,10 @@ export function useNavigationMapHtml({
         });
       }
       
-      // ── Camera: spring-damped follow ──
-      var cLng = springStep(camLng, targetLng, camVelLng, SPRING_STIFFNESS, SPRING_DAMPING, dt);
-      camLng = cLng[0]; camVelLng = cLng[1];
-      var cLat = springStep(camLat, targetLat, camVelLat, SPRING_STIFFNESS, SPRING_DAMPING, dt);
-      camLat = cLat[0]; camVelLat = cLat[1];
-      var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
-      var cBrg = springStep(0, bearingDelta, camVelBearing, BEARING_STIFFNESS, BEARING_DAMPING, dt);
-      camBearing += cBrg[0]; camVelBearing = cBrg[1];
+      // ── Camera: direct follow (bypassing spring for debugging) ──
+      camLng = targetLng;
+      camLat = targetLat;
+      camBearing = targetBearing;
       
       var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
       var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
