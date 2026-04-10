@@ -2,7 +2,6 @@
 export { Sidebar } from './Sidebar';
 export { RefinePanel, RefineEntryButton } from './RefinePanel';
 export { NavigationPanel } from './NavigationPanel';
-export { MapContainer } from './MapContainer';
 // Types
 export type {
   ViewMode,

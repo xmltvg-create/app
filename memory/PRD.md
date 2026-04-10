@@ -31,16 +31,11 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 | `/app/frontend/app/(tabs)/index.tsx` | Main app (~3600 lines, uses DeliveryMap directly) |
 | `/app/backend/server.py` | Backend API (~6300 lines) |
 
-## Legacy Files (can be deleted)
-| File | Reason |
-|------|--------|
-| `/app/frontend/src/hooks/useNavigationMapHtml.ts` | Replaced by DeliveryMap props |
-| `/app/frontend/src/hooks/usePlanningMapHtml.ts` | Replaced by DeliveryMap props |
-| `/app/frontend/src/components/MapView.tsx` | Replaced by DeliveryMap |
-| `/app/frontend/src/components/route/MapContainer.tsx` | Replaced by inline DeliveryMap JSX |
+## Legacy Files (DELETED 2026-04-10)
+- `useNavigationMapHtml.ts`, `usePlanningMapHtml.ts`, `MapView.tsx`, `MapContainer.tsx` — all removed
 
 ## Upcoming Tasks (Prioritized)
-- P1: Delete legacy map files (useNavigationMapHtml, usePlanningMapHtml, MapView, MapContainer)
+- P1: ~~Delete legacy map files~~ DONE (2026-04-10)
 - P2: Customer ETA Link
 - P2: Refactor `server.py` (~6300 lines) and `index.tsx` (~3600 lines)
 - P3: Delivery Proof Photos
