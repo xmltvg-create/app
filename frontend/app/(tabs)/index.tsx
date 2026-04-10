@@ -30,16 +30,13 @@ import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
-import { MapViewComponent, MapViewRef } from '../../src/components/MapView';
+import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
 import { DrawingOverlay } from '../../src/components/DrawingOverlay';
-import { MapContainer } from '../../src/components/route/MapContainer';
 import { NavigationPanel } from '../../src/components/route/NavigationPanel';
 import { Sidebar } from '../../src/components/route/Sidebar';
 import { RefinePanel, RefineEntryButton } from '../../src/components/route/RefinePanel';
 import { HistoryModal } from '../../src/components/route/HistoryModal';
 import { ViewMode, NavigationLeg, NavigationData, LiveRoute, OptimizationHub, DrawnSection } from '../../src/types/route';
-import { usePlanningMapHtml } from '../../src/hooks/usePlanningMapHtml';
-import { useNavigationMapHtml } from '../../src/hooks/useNavigationMapHtml';
 import {
   calculateDistance, formatDistance, formatDuration, getSuburbColor,
   getManeuverIcon, isPointInPolygon, extractPhoneNumber, getGeocodeMetadataEntries,
@@ -60,7 +57,6 @@ export default function RouteScreen() {
   const insets = useSafeAreaInsets();
   const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
   const offline = useOfflineCache();
-  const [mapboxToken] = useState('maplibre');
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -158,7 +154,7 @@ export default function RouteScreen() {
   // Section colors
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
-  const mapRef = useRef<MapViewRef>(null);
+  const mapRef = useRef<DeliveryMapRef>(null);
   const mapContainerLayoutRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
   // RouteProgressObserver — manages arrival detection and route reset at each waypoint
@@ -170,13 +166,9 @@ export default function RouteScreen() {
     })
   );
   const initialLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
-  const proximityNotifiedRef = useRef<number>(-1); // tracks legIndex for which proximity notification was already fired
-  const lastMapUpdateRef = useRef<number>(0);
-  const pendingUpdateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proximityNotifiedRef = useRef<number>(-1);
   const navigationDataRef = useRef<NavigationData | null>(null);
   const currentLegIndexRef = useRef<number>(0);
-  const mapboxTokenRef = useRef<string>('');
-  const isNavigatingRef = useRef<boolean>(false);
   const currentLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const updateLiveRouteRef = useRef<(location: { latitude: number; longitude: number }) => void | Promise<void>>(() => {});
   const autoRerouteLockRef = useRef<boolean>(false);
@@ -201,55 +193,7 @@ export default function RouteScreen() {
   const sidebarAnim = useRef(new Animated.Value(1)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Throttled map updates - batch location, route, and path updates together
-  // This prevents rapid-fire updates that cause lag
-  const throttledMapUpdate = useCallback(() => {
-    if (!mapRef.current || viewMode !== 'navigating' || !isMapReady) {
-      return;
-    }
-    
-    const now = Date.now();
-    const timeSinceLastUpdate = now - lastMapUpdateRef.current;
-    
-    // rAF-aligned 16ms (~60 FPS) with coalescing
-    if (timeSinceLastUpdate < 16) {
-      if (!pendingUpdateRef.current) {
-        pendingUpdateRef.current = requestAnimationFrame(() => {
-          pendingUpdateRef.current = null;
-          throttledMapUpdate();
-        });
-      }
-      return;
-    }
-    
-    lastMapUpdateRef.current = now;
-    
-    // Batch all updates into single call
-    if (currentLocation) {
-      mapRef.current.updateLocation(currentLocation);
-    }
-    if (liveRoute?.geometry) {
-      mapRef.current.updateLiveRoute(liveRoute.geometry);
-    }
-    if (traveledPath.length > 0) {
-      mapRef.current.updateTraveledPath(traveledPath);
-    }
-  }, [viewMode, currentLocation, liveRoute, traveledPath, isMapReady]);
-
-  // Update map via throttled batch updates
-  useEffect(() => {
-    if (viewMode === 'navigating') {
-      throttledMapUpdate();
-    }
-    
-    // Cleanup pending updates on unmount
-    return () => {
-      if (pendingUpdateRef.current) {
-        cancelAnimationFrame(pendingUpdateRef.current);
-        pendingUpdateRef.current = null;
-      }
-    };
-  }, [currentLocation, liveRoute, traveledPath, viewMode, throttledMapUpdate]);
+  // (Map data updates are now prop-driven via DeliveryMap — no throttled injection needed)
 
   // Reset map ready state when viewMode changes (map HTML is regenerated)
   useEffect(() => {
@@ -264,14 +208,6 @@ export default function RouteScreen() {
   useEffect(() => {
     currentLegIndexRef.current = currentLegIndex;
   }, [currentLegIndex]);
-
-  useEffect(() => {
-    mapboxTokenRef.current = mapboxToken;
-  }, [mapboxToken]);
-
-  useEffect(() => {
-    isNavigatingRef.current = isNavigating;
-  }, [isNavigating]);
 
   useEffect(() => {
     currentLocationRef.current = currentLocation;
@@ -291,20 +227,7 @@ export default function RouteScreen() {
     }
   }, [isMapReady, viewMode, navigationData, currentLocation]);
 
-  // Sync drawing mode state with the map's WebView (only when actively drawing)
-  useEffect(() => {
-    if (isMapReady && viewMode === 'planning' && mapRef.current) {
-      const script = `
-        if (window.setDrawingMode) {
-          window.setDrawingMode(${isActivelyDrawing});
-        }
-        if (window.renderSections) {
-          window.renderSections(${JSON.stringify(drawnSections)});
-        }
-      `;
-      mapRef.current.injectJS(script);
-    }
-  }, [isMapReady, viewMode, isActivelyDrawing, drawnSections]);
+  // (Drawing mode sync no longer uses JS injection — lasso overlay is managed via React state)
 
   useEffect(() => {
     if (user) {
@@ -727,40 +650,6 @@ export default function RouteScreen() {
     // Ensure sidebar is expanded when it reappears
     setSidebarExpanded(true);
     sidebarAnim.setValue(1);
-    // Clear all drawn layers from the map
-    if (mapRef.current) {
-      mapRef.current.injectJS(`
-        (function() {
-          try {
-            // Remove drawing overlay layers
-            if (map.getLayer('drawing-fill')) map.removeLayer('drawing-fill');
-            if (map.getLayer('drawing-line')) map.removeLayer('drawing-line');
-            if (map.getSource('drawing')) map.removeSource('drawing');
-            // Remove all section layers
-            var layers = map.getStyle().layers || [];
-            layers.forEach(function(l) {
-              if (l.id && l.id.indexOf('drawn-section') === 0) {
-                map.removeLayer(l.id);
-              }
-            });
-            var sources = Object.keys(map.getStyle().sources || {});
-            sources.forEach(function(s) {
-              if (s.indexOf('drawn-section') === 0) {
-                map.removeSource(s);
-              }
-            });
-            // Clear canvas
-            var canvas = document.getElementById('draw-canvas');
-            if (canvas) {
-              var ctx = canvas.getContext('2d');
-              ctx.clearRect(0, 0, canvas.width, canvas.height);
-            }
-            // Disable drawing mode
-            if (window.setDrawingMode) window.setDrawingMode(false);
-          } catch(e) { console.log('Cleanup error:', e); }
-        })();
-      `);
-    }
   };
   
   // Start freehand drawing
@@ -1108,16 +997,7 @@ export default function RouteScreen() {
             heading: location.coords.heading || 0,
           };
 
-          // Inject directly into the navigation map — bypasses the entire
-          // React state chain for immediate response.
-          if (mapRef.current) {
-            const lat = newLocation.latitude;
-            const lng = newLocation.longitude;
-            const hdg = newLocation.heading || 0;
-            mapRef.current.injectJS(
-              `try { if (window.updateDriverLocation) { window.updateDriverLocation(${lat}, ${lng}, ${hdg}); } } catch(e) { console.error('UDL error:', e); }`
-            );
-          }
+          // GPS data flows to map via driverLocation prop — no injection needed
 
           setCurrentLocation(newLocation);
           currentLocationRef.current = newLocation;
@@ -1131,11 +1011,7 @@ export default function RouteScreen() {
             const lastPoint = prev[prev.length - 1];
             const dist = calculateDistance(lastPoint.lat, lastPoint.lng, newPoint.lat, newPoint.lng);
             if (dist > 10) {
-              // Direct WebView injection for traveled path
               const updated = [...prev, newPoint];
-              if (mapRef.current) {
-                mapRef.current.updateTraveledPath(updated);
-              }
               return updated;
             }
             return prev;
@@ -1233,10 +1109,7 @@ export default function RouteScreen() {
         
         setLiveRoute(data);
         
-        // Direct WebView injection — bypasses React state chain for immediate update
-        if (mapRef.current && data.geometry) {
-          mapRef.current.updateLiveRoute(data.geometry);
-        }
+        // Route data flows to map via routeCoordinates prop — no injection needed
         
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
           const nextStep = data.steps[0];
@@ -1423,24 +1296,23 @@ export default function RouteScreen() {
       return;
     }
 
-    const hasOverviewRoute =
-      (navigationData?.geometry?.coordinates?.length || 0) > 0 ||
-      (routeGeometry?.coordinates?.length || 0) > 0 ||
-      (liveRoute?.geometry?.coordinates?.length || 0) > 0;
-
-    if (!hasOverviewRoute) {
+    // Compute bounds from all available coordinates
+    const allStops = navigationData?.stops || stops;
+    const lngs = allStops.filter((s: any) => s.longitude).map((s: any) => s.longitude);
+    const lats = allStops.filter((s: any) => s.latitude).map((s: any) => s.latitude);
+    
+    if (lngs.length < 2) {
       Alert.alert('No route available', 'Start navigation to view a route overview.');
       return;
     }
 
-    mapRef.current.injectJS(`
-      if (window.showRouteOverview) {
-        window.showRouteOverview();
-      }
-    `);
+    mapRef.current.fitBounds(
+      [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+      80,
+    );
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [viewMode, isMapReady, navigationData, routeGeometry, liveRoute]);
+  }, [viewMode, isMapReady, navigationData, stops]);
 
   const moveToNextStop = async () => {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
@@ -1450,7 +1322,7 @@ export default function RouteScreen() {
       
       // ── setRoutes() equivalent: rebuild route from current GPS → remaining stops ──
       const nav = navigationData;
-      if (nav && currentLocation && mapRef.current) {
+      if (nav && currentLocation) {
         const remainingWaypoints = nav.legs
           .slice(nextIndex, nextIndex + 1)
           .filter((leg) => leg.to_stop)
@@ -1459,54 +1331,19 @@ export default function RouteScreen() {
             latitude: leg.to_stop!.latitude,
           }));
         
-        // Build updated stops GeoJSON (mark completed, highlight next)
-        const stopsGeoJSON = {
-          type: 'FeatureCollection',
-          features: nav.stops.map((stop, index) => ({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [stop.longitude, stop.latitude] },
-            properties: {
-              label: stop.order != null ? (stop.order + 1).toString() : (index + 1).toString(),
-              name: stop.name || stop.address,
-              completed: stop.completed || (!stop.completed && index < nextIndex) ? 1 : 0,
-              isCurrent: !stop.completed && index === nextIndex ? 1 : 0,
-            },
-          })),
-        };
-        
         // Fetch fresh route from current position → remaining waypoints
         const resetPayload = await progressObserverRef.current.fetchResetRoute(
           currentLocation,
           remainingWaypoints
         );
         
-        // Camera target: the next stop
-        const nextLeg = nav.legs[nextIndex];
-        const cameraTarget = nextLeg?.to_stop ? {
-          lng: currentLocation.longitude,
-          lat: currentLocation.latitude,
-          bearing: currentLocation.heading || 0,
-        } : null;
-        
-        // Inject into WebView: update map sources + reset camera to Following
-        const resetScript = `
-          if (window.resetNavigationForNextLeg) {
-            window.resetNavigationForNextLeg(
-              ${JSON.stringify(stopsGeoJSON)},
-              ${resetPayload?.geometry ? JSON.stringify(resetPayload.geometry) : 'null'},
-              ${resetPayload?.liveRoute?.geometry ? JSON.stringify(resetPayload.liveRoute.geometry) : 'null'},
-              ${cameraTarget ? JSON.stringify(cameraTarget) : 'null'}
-            );
-          }
-        `;
-        mapRef.current.injectJS(resetScript);
-        
-        // Update React state with the fresh route
+        // Update React state — DeliveryMap picks up changes via props
         if (resetPayload?.liveRoute) {
           setLiveRoute(resetPayload.liveRoute);
         }
         
-        // Announce the next stop
+        // Camera target: the next stop
+        const nextLeg = nav.legs[nextIndex];
         setTimeout(() => {
           if (nextLeg?.to_stop) {
             speakInstruction(`Next: ${nextLeg.to_stop.name || nextLeg.to_stop.address}`);
@@ -1787,100 +1624,106 @@ export default function RouteScreen() {
     outputRange: [0, 0, 1],
   });
 
-  // Planning map
-  // Planning map HTML - memoized to prevent unnecessary re-renders
-  // Create a stable hash of stop coordinates for cache-busting
-  const stopsCoordHash = useMemo(() => {
-    return stops.map(s => `${s.longitude?.toFixed(6)},${s.latitude?.toFixed(6)}`).join('|');
-  }, [stops]);
-  
-  const planningMapHtml = usePlanningMapHtml({
-    stops, routeGeometry, currentLocation, optimizationHubs, clusters: clusterOverlays
-  });
+  // ── DeliveryMap prop preparation ──────────────────────────────────────────────
+  // Convert app stops to DeliveryStop format for the map component
+  const mapStops: DeliveryStop[] = useMemo(() => {
+    // In navigation mode, use navigation stops (they have updated completion status)
+    const source = viewMode === 'navigating' && navigationData?.stops
+      ? navigationData.stops.filter((s: any) => !s.is_current_location)
+      : stops;
+    return source
+      .filter((s: any) => typeof s.longitude === 'number' && typeof s.latitude === 'number')
+      .map((s: any, idx: number) => ({
+        id: s.id,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        address: s.address,
+        name: s.name,
+        order: s.order ?? idx,
+        completed: s.completed ?? false,
+      }));
+  }, [viewMode, stops, navigationData?.stops]);
 
+  // Route line coordinates for the map
+  const mapRouteCoordinates: number[][] | null = useMemo(() => {
+    if (viewMode === 'navigating') {
+      // In navigation: show the live route segment (driver → next stop)
+      return liveRoute?.geometry?.coordinates ?? routeGeometry?.coordinates ?? null;
+    }
+    // In planning: show the full optimized route
+    return routeGeometry?.coordinates ?? null;
+  }, [viewMode, liveRoute?.geometry?.coordinates, routeGeometry?.coordinates]);
 
+  // Driver location for the map (only in navigation mode)
+  const mapDriverLocation: DriverLocation | null = useMemo(() => {
+    if (viewMode !== 'navigating' || !currentLocation) return null;
+    return {
+      latitude: currentLocation.latitude,
+      longitude: currentLocation.longitude,
+      heading: currentLocation.heading ?? 0,
+    };
+  }, [viewMode, currentLocation]);
 
-  const navigationMapHtml = useNavigationMapHtml({
-    currentLocation, currentLeg, currentLegIndex, navigationData,
-    stops, routeGeometry, initialLocationRef, mapStyle, nightMode, liveRoute, traveledPath,
-    clusters: clusterOverlays, routeLineMode
-  });
+  // Convert traveled path from {lng, lat}[] to number[][]
+  const mapTraveledPath: number[][] | null = useMemo(() => {
+    if (viewMode !== 'navigating' || traveledPath.length === 0) return null;
+    return traveledPath.map(p => [p.lng, p.lat]);
+  }, [viewMode, traveledPath]);
 
+  // Follow driver in navigation mode
+  const mapFollowDriver = viewMode === 'navigating' && isNavigating;
+
+  // Handle stop click from DeliveryMap
+  const handleMapStopClick = useCallback((stopId: string) => {
+    const navStops = (navigationData?.stops || []).filter((s: any) => !s.is_current_location);
+    const clickedStop = [...navStops, ...stops].find((s: any) => s?.id === stopId);
+    if (clickedStop) {
+      setSelectedStopModal(clickedStop);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+  }, [navigationData?.stops, stops]);
 
   // Handle native drawing overlay completion - convert screen coords to lng/lat
   const handleNativeDrawComplete = useCallback((screenPoints: { x: number; y: number }[]) => {
-    if (!mapRef.current || screenPoints.length < 10) return;
-    
-    // Use fraction-based mapping to avoid dp/CSS pixel mismatch
-    // Convert native overlay coordinates to fractions (0-1), then map to WebView space
+    const map = mapRef.current?.getMap();
+    if (!map || screenPoints.length < 10) return;
+
     const layout = mapContainerLayoutRef.current;
     if (layout.width === 0 || layout.height === 0) return;
-    
-    const fractions = screenPoints.map(p => ({
-      fx: p.x / layout.width,
-      fy: p.y / layout.height
-    }));
-    
-    const script = `
-      (function() {
-        try {
-          var fractions = ${JSON.stringify(fractions)};
-          var webW = window.innerWidth;
-          var webH = window.innerHeight;
-          
-          var polygon = fractions.map(function(f) {
-            var mapX = f.fx * webW;
-            var mapY = f.fy * webH;
-            var lngLat = map.unproject([mapX, mapY]);
-            return { lng: lngLat.lng, lat: lngLat.lat };
-          });
-          
-          window.safePostMessage({ type: 'NATIVE_LASSO_COMPLETE', polygon: polygon });
-        } catch(e) {
-          console.log('Lasso conversion error:', e);
-        }
-      })();
-    `;
-    mapRef.current.injectJS(script);
-  }, []);
+
+    // Convert screen points to map coordinates using MapLibre's unproject
+    const polygon = screenPoints.map(p => {
+      const lngLat = map.unproject([p.x, p.y]);
+      return { lng: lngLat.lng, lat: lngLat.lat };
+    });
+
+    completeLassoDrawing(polygon);
+  }, [completeLassoDrawing]);
 
   return (
     <View style={styles.container}>
-      <MapContainer
-        mapboxToken={mapboxToken}
-        mapHtml={viewMode === 'navigating' ? navigationMapHtml : planningMapHtml}
-        isRefineMode={isRefineMode}
-        isActivelyDrawing={isActivelyDrawing}
-        mapRef={mapRef}
-        onLayout={(e) => {
-          mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
-        }}
-        onMapReady={() => setIsMapReady(true)}
-        onMessage={(message) => {
-          if (message.type === 'MARKER_CLICKED') {
-            const navStops = (navigationData?.stops || []).filter((s: any) => !s.is_current_location);
-            const clickedStopById = [...navStops, ...stops].find((s: any) => s?.id === message.stopId);
-            const clickedStop = clickedStopById;
-
-            if (clickedStop) {
-              setSelectedStopModal(clickedStop);
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            }
-          } else if (message.type === 'HUB_ADDED') {
-            const newHub: OptimizationHub = {
-              id: `hub-${Date.now()}`,
-              latitude: message.latitude,
-              longitude: message.longitude,
-              order: optimizationHubs.length + 1,
-            };
-            setOptimizationHubs(prev => [...prev, newHub]);
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          } else if (message.type === 'LASSO_COMPLETE' || message.type === 'NATIVE_LASSO_COMPLETE') {
-            completeLassoDrawing(message.polygon);
-          }
-        }}
-        onDrawComplete={handleNativeDrawComplete}
-      />
+      {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
+      <View style={styles.mapContainer} onLayout={(e) => {
+        mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
+      }}>
+        <DeliveryMap
+          ref={mapRef}
+          stops={mapStops}
+          routeCoordinates={mapRouteCoordinates}
+          driverLocation={mapDriverLocation}
+          traveledPath={mapTraveledPath}
+          followDriver={mapFollowDriver}
+          onStopClick={handleMapStopClick}
+          onMapReady={() => setIsMapReady(true)}
+        />
+        {/* Native Drawing Overlay - only rendered in refine mode */}
+        {isRefineMode && (
+          <DrawingOverlay
+            isActive={isActivelyDrawing}
+            onDrawComplete={handleNativeDrawComplete}
+          />
+        )}
+      </View>
 
       {/* IMMERSIVE Full-Screen Navigation UI */}
       {viewMode === 'navigating' && (
