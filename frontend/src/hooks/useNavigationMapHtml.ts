@@ -319,32 +319,24 @@ export function useNavigationMapHtml({
         });
       }
       
-      // ── Camera: spring-damped ease-in-out ──
-      // Always follow driver (touch-based pause via overview mode button only)
-      {
-        var cLng = springStep(camLng, targetLng, camVelLng, SPRING_STIFFNESS, SPRING_DAMPING, dt);
-        camLng = cLng[0]; camVelLng = cLng[1];
-        var cLat = springStep(camLat, targetLat, camVelLat, SPRING_STIFFNESS, SPRING_DAMPING, dt);
-        camLat = cLat[0]; camVelLat = cLat[1];
-        var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
-        var cBrg = springStep(0, bearingDelta, camVelBearing, BEARING_STIFFNESS, BEARING_DAMPING, dt);
-        camBearing += cBrg[0]; camVelBearing = cBrg[1];
-        
-        var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
-        var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
-        
-        if (map) {
-          map.jumpTo({
-            center: [centerLng, centerLat],
-            bearing: camBearing,
-            pitch: 65,
-          });
-        }
-      } else {
-        // Bleed off velocity when paused so resume is smooth
-        camVelLng *= 0.95;
-        camVelLat *= 0.95;
-        camVelBearing *= 0.95;
+      // ── Camera: spring-damped follow ──
+      var cLng = springStep(camLng, targetLng, camVelLng, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+      camLng = cLng[0]; camVelLng = cLng[1];
+      var cLat = springStep(camLat, targetLat, camVelLat, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+      camLat = cLat[0]; camVelLat = cLat[1];
+      var bearingDelta = shortestAngleDelta(camBearing, targetBearing);
+      var cBrg = springStep(0, bearingDelta, camVelBearing, BEARING_STIFFNESS, BEARING_DAMPING, dt);
+      camBearing += cBrg[0]; camVelBearing = cBrg[1];
+      
+      var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
+      var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
+      
+      if (map) {
+        map.jumpTo({
+          center: [centerLng, centerLat],
+          bearing: camBearing,
+          pitch: 65,
+        });
       }
       
       requestAnimationFrame(velocityTick);
