@@ -1131,7 +1131,12 @@ export default function RouteScreen() {
             const lastPoint = prev[prev.length - 1];
             const dist = calculateDistance(lastPoint.lat, lastPoint.lng, newPoint.lat, newPoint.lng);
             if (dist > 10) {
-              return [...prev, newPoint];
+              // Direct WebView injection for traveled path
+              const updated = [...prev, newPoint];
+              if (mapRef.current) {
+                mapRef.current.updateTraveledPath(updated);
+              }
+              return updated;
             }
             return prev;
           });
@@ -1227,6 +1232,11 @@ export default function RouteScreen() {
         // Keep exactly one visible segment: current position -> active waypoint
         
         setLiveRoute(data);
+        
+        // Direct WebView injection — bypasses React state chain for immediate update
+        if (mapRef.current && data.geometry) {
+          mapRef.current.updateLiveRoute(data.geometry);
+        }
         
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
           const nextStep = data.steps[0];
