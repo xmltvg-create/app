@@ -148,14 +148,21 @@ const stopLabelLayer: LayerProps = {
   },
 };
 
-const driverCircleLayer: LayerProps = {
-  id: 'driver-circle',
-  type: 'circle',
+const driverArrowLayer: LayerProps = {
+  id: 'driver-arrow',
+  type: 'fill',
   paint: {
-    'circle-radius': 10,
-    'circle-color': '#3b82f6',
-    'circle-stroke-width': 3,
-    'circle-stroke-color': '#ffffff',
+    'fill-color': '#3b82f6',
+    'fill-opacity': 1,
+  },
+};
+
+const driverArrowOutlineLayer: LayerProps = {
+  id: 'driver-arrow-outline',
+  type: 'line',
+  paint: {
+    'line-color': '#ffffff',
+    'line-width': 2,
   },
 };
 
@@ -215,16 +222,29 @@ function buildDriverGeoJSON(loc: DriverLocation | null): GeoJSON.FeatureCollecti
   if (!loc) {
     return { type: 'FeatureCollection', features: [] };
   }
+  // Build a triangle polygon oriented by heading
+  const hdg = (loc.heading ?? 0) * Math.PI / 180;
+  const lng = loc.longitude;
+  const lat = loc.latitude;
+  // Triangle size in degrees (~30m)
+  const S = 0.0003;
+  // Tip (forward), left-rear, right-rear
+  const tip = [lng + Math.sin(hdg) * S, lat + Math.cos(hdg) * S];
+  const left = [lng + Math.sin(hdg - 2.4) * S * 0.6, lat + Math.cos(hdg - 2.4) * S * 0.6];
+  const right = [lng + Math.sin(hdg + 2.4) * S * 0.6, lat + Math.cos(hdg + 2.4) * S * 0.6];
+
   return {
     type: 'FeatureCollection',
-    features: [{
-      type: 'Feature',
-      properties: { bearing: loc.heading },
-      geometry: {
-        type: 'Point',
-        coordinates: [loc.longitude, loc.latitude],
+    features: [
+      {
+        type: 'Feature',
+        properties: { bearing: loc.heading },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[tip, right, left, tip]],
+        },
       },
-    }],
+    ],
   };
 }
 
@@ -339,7 +359,43 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     bearing: 0,
   }), []); // intentionally empty — only read on mount
 
-  const handleLoad = useCallback(() => {
+  const handleLoad = useCallback((evt: MapLibreEvent) => {
+    // Register triangle icon using the react-map-gl ref
+    const map = mapRef.current?.getMap();
+    if (map && !map.hasImage('driver-triangle')) {
+      const size = 48;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        // White border triangle
+        ctx.beginPath();
+        ctx.moveTo(size / 2, 2);
+        ctx.lineTo(size - 4, size - 4);
+        ctx.lineTo(4, size - 4);
+        ctx.closePath();
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+        // Blue filled triangle
+        ctx.beginPath();
+        ctx.moveTo(size / 2, 7);
+        ctx.lineTo(size - 9, size - 8);
+        ctx.lineTo(9, size - 8);
+        ctx.closePath();
+        ctx.fillStyle = '#3b82f6';
+        ctx.fill();
+
+        const imageData = ctx.getImageData(0, 0, size, size);
+        map.addImage('driver-triangle', {
+          width: size,
+          height: size,
+          data: new Uint8Array(imageData.data.buffer),
+        });
+        console.log('[DeliveryMap] driver-triangle image registered');
+      }
+    }
     onMapReady?.();
   }, [onMapReady]);
 
@@ -378,10 +434,10 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         <Layer {...stopLabelLayer} />
       </Source>
 
-      {/* Driver location puck */}
+      {/* Driver location puck — triangle arrow rotated by heading */}
       <Source id="driver" type="geojson" data={driverGeoJSON}>
         <Layer {...driverPulseLayer} />
-        <Layer {...driverCircleLayer} />
+        <Layer {...driverArrowLayer} />
       </Source>
     </Map>
   );
