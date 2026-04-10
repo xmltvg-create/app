@@ -279,66 +279,10 @@ export function useNavigationMapHtml({
       return [newValue, newVelocity];
     }
     
-    function startVelocityLoop() {
-      if (velocityLoopRunning) return;
-      velocityLoopRunning = true;
-      lastFrameTime = performance.now();
-      requestAnimationFrame(velocityTick);
-    }
+    // No velocity loop — all updates driven by React Native injection via updateDriverLocation.
+    // This avoids requestAnimationFrame reliability issues in React Native WebView.
     
-    function velocityTick(now) {
-      if (!velocityLoopRunning) return;
-      var dt = Math.min((now - lastFrameTime) / 1000, 0.1);
-      lastFrameTime = now;
-      
-      // ── Driver: spring-damped interpolation ──
-      var dLng = springStep(driverLng, targetLng, driverVelLng, DRIVER_SPRING_STIFFNESS, DRIVER_SPRING_DAMPING, dt);
-      driverLng = dLng[0]; driverVelLng = dLng[1];
-      var dLat = springStep(driverLat, targetLat, driverVelLat, DRIVER_SPRING_STIFFNESS, DRIVER_SPRING_DAMPING, dt);
-      driverLat = dLat[0]; driverVelLat = dLat[1];
-      var dBearingDelta = shortestAngleDelta(driverBearing, targetBearing);
-      var dBrg = springStep(0, dBearingDelta, driverVelBearing, DRIVER_BEARING_STIFFNESS, DRIVER_BEARING_DAMPING, dt);
-      driverBearing += dBrg[0]; driverVelBearing = dBrg[1];
-      
-      // Coalesced driver source update (once per frame via dirty flag)
-      var driverSource = map.getSource('driver');
-      if (driverSource) {
-        driverSource.setData({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
-          properties: { bearing: driverBearing }
-        });
-      }
-      // Keep pulsing ring in sync with driver
-      var ringSource = map.getSource('driver-ring');
-      if (ringSource) {
-        ringSource.setData({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
-          properties: {}
-        });
-      }
-      
-      // ── Camera: direct follow (bypassing spring for debugging) ──
-      camLng = targetLng;
-      camLat = targetLat;
-      camBearing = targetBearing;
-      
-      var centerLng = camLng + Math.sin(camBearing * Math.PI / 180) * LOOK_AHEAD;
-      var centerLat = camLat + Math.cos(camBearing * Math.PI / 180) * LOOK_AHEAD;
-      
-      if (map) {
-        map.jumpTo({
-          center: [centerLng, centerLat],
-          bearing: camBearing,
-          pitch: 65,
-        });
-      }
-      
-      requestAnimationFrame(velocityTick);
-    }
-    
-    // Recenter camera — reset spring velocity for instant snap, then loop resumes smoothly
+    // Recenter camera — called from React Native
     function forcePanTo(lng, lat, bearing) {
       isOverviewMode = false;
       followModePauseUntil = 0;
@@ -375,12 +319,11 @@ export function useNavigationMapHtml({
     var gpsLat = currentLoc.latitude;
     var gpsHeading = ${bearing};
     
-    // Initialize velocity system
+    // Initialize state on map load
     map.on('load', function() {
       camLng = gpsLng; camLat = gpsLat; camBearing = gpsHeading;
       driverLng = gpsLng; driverLat = gpsLat; driverBearing = gpsHeading;
       targetLng = gpsLng; targetLat = gpsLat; targetBearing = gpsHeading;
-      startVelocityLoop();
     });
     
     // 3D buildings and parcels on style load (MapLibre + OpenFreeMap)
