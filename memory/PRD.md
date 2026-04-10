@@ -1,80 +1,64 @@
-# Route Delivery Optimizer - Product Requirements
+# PathPilot — Product Requirements Document
 
 ## Problem Statement
-Build a delivery route optimization app (React Native/Expo + FastAPI) that produces efficient, non-overlapping routes comparable to commercial tools like Circuit.
+Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manual), optimize routes (VROOM/OSRM/OR-Tools), and navigate turn-by-turn on a MapLibre-powered map.
 
 ## Architecture
-- **Frontend**: React Native Expo (TypeScript) with MapLibre GL JS via WebView (OpenFreeMap tiles)
+- **Frontend**: React Native / Expo (file-based routing via expo-router)
 - **Backend**: FastAPI + Motor (async MongoDB)
-- **Primary Solver**: VROOM (pyvroom v1.15.0) + LKH-3 post-processing + Or-opt polish
-- **Duration Matrix**: Self-hosted OSRM (MLD, Queensland OSM, port 5000)
-- **Distance Matrix**: OSRM Table API with annotations=distance
-- **Route Geometry**: OSRM Route API (local, zero-cost)
-- **Reverse Geocoding**: Nominatim (OpenStreetMap, free)
-- **Map Tiles**: OpenFreeMap Liberty (streets), ESRI World Imagery (satellite)
-
-## Optimization Pipeline
-1. OSRM Table API -> full NxN duration + distance matrices
-2. (Optional) Traffic multiplier applied to duration matrix
-3. VROOM solve (exploration_level=5)
-4. LKH-3 refinement (fallback: 3-opt)
-5. Or-opt polish (relocate 1-3 stop sequences)
-6. OSRM Route API for total road distance
+- **Map**: MapLibre GL JS — two implementations:
+  - Legacy: WebView-injected raw JS (`useNavigationMapHtml.ts`, `MapView.tsx`)
+  - **New (recommended)**: `react-map-gl` v8.1 + `maplibre-gl` v5.22 (`DeliveryMap.tsx`)
+- **Routing**: OSRM (local), VROOM (local), OR-Tools, Mapbox Directions (fallback)
+- **DB**: MongoDB (`stops`, `route_history`)
 
 ## Completed Features
-- [x] VROOM VRP solver + LKH-3 + Or-opt post-processing
-- [x] Self-hosted OSRM (duration + distance matrices, route geometry)
-- [x] MapLibre GL JS (replaced Mapbox GL JS entirely)
-- [x] OpenFreeMap tiles (streets) + ESRI satellite tiles
-- [x] Nominatim reverse geocoding (replaced Mapbox Geocoding)
-- [x] OSRM Matrix Cache (TTL 10min, 50 entries, order-independent key)
-- [x] OSRM Distance Cache (TTL 10min, 50 entries)
-- [x] Directions Cache (TTL 30s, 200 entries)
-- [x] **Traffic-aware routing** — time-of-day multipliers (AM peak 1.35x, PM peak 1.40x, etc.)
-- [x] **Route Line Mode Toggle** — full/leg/remaining display modes in navigation WebView
-- [x] **Offline Mode** — stops + route geometry cached in AsyncStorage with fallback loading
-- [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
-- [x] `GET /api/traffic/info` endpoint with schedule
-- [x] `GET /api/cache/stats` endpoint (3 caches: osrm_matrix, osrm_distance, directions)
-- [x] XLS Import, geocoding, stop editing, deletion
-- [x] Route overview, Kubernetes health probes
-- [x] OR-Tools fallback solver, 3-opt, 2-opt chain
-- [x] **Route History & Stats** — auto-archive on New Route, history list/detail/delete, aggregate lifetime stats, **resume route from history**
-- [x] **Auto-collapsed navigation bar** — bottom panel starts minimized in driving mode
-- [x] **Grouped stop cards** — sidebar consolidates same-building stops into single cards with multiplier badge and sub-stop list
+- [x] Stop management (CRUD, XLS import, address preservation)
+- [x] Route optimization (VROOM, OSRM, OR-Tools, LKH-3)
+- [x] Navigation mode with turn-by-turn directions
+- [x] Route History & Stats (archive/resume)
+- [x] Grouped stop cards with multiplier badges (x5)
+- [x] GPS puck animation with pulsing ring
+- [x] Route overview / fit bounds
+- [x] Stop details modal (edit address, re-geocode, delete)
+- [x] Deployment health probes (/ready, /live)
+- [x] **DeliveryMap component (react-map-gl)** — WebGL-only layers, uncontrolled camera, fixed stop IDs, single route LineString (2026-04-10)
 
-## Mapbox Dependency Status
-**FULLY ELIMINATED** — Zero Mapbox API calls in entire pipeline.
+## Key Files
+| File | Purpose |
+|------|---------|
+| `/app/frontend/src/components/DeliveryMap.tsx` | **NEW** react-map-gl map component |
+| `/app/frontend/app/map-demo.tsx` | Demo page for DeliveryMap with GPS sim |
+| `/app/frontend/app/(tabs)/index.tsx` | Main app (monolithic, ~3800 lines) |
+| `/app/frontend/src/hooks/useNavigationMapHtml.ts` | Legacy WebView map HTML |
+| `/app/backend/server.py` | Backend API (~6300 lines) |
 
-## Key API Endpoints
-- `POST /api/optimize` — Main optimization (supports `traffic_aware`, `departure_hour`)
-- `GET /api/directions` — Route geometry (OSRM primary, Mapbox fallback)
-- `GET /api/traffic/info` — Current traffic multiplier and schedule
-- `GET /api/cache/stats` — Cache hit/miss stats (3 caches)
-- `POST /api/stops/{id}/regeocode` — Re-geocode a stop
-- `DELETE /api/stops/{id}` — Delete a stop
-- `POST /api/routes/archive` — Snapshot current stops to route history
-- `GET /api/routes/history` — List all archived routes (summary only)
-- `GET /api/routes/history/{id}` — Full detail of a specific archived route
-- `DELETE /api/routes/history/{id}` — Delete a route from history
-- `GET /api/routes/stats` — Aggregate lifetime delivery stats
+## In Progress
+- Camera follow bug in legacy navigation WebView (P0) — DeliveryMap component is the architectural fix
 
-## Traffic Multiplier Schedule
-| Period | Hours | Multiplier |
-|--------|-------|------------|
-| Night (free flow) | 20:00-05:00 | 1.00x |
-| Early morning | 05:00-07:00 | 1.10x |
-| AM peak | 07:00-09:00 | 1.35x |
-| Post-AM peak | 09:00-10:00 | 1.15x |
-| Midday | 10:00-15:00 | 1.05x |
-| School run | 15:00-16:00 | 1.20x |
-| PM peak | 16:00-18:00 | 1.40x |
-| Post-PM peak | 18:00-20:00 | 1.15x |
+## Upcoming Tasks (Prioritized)
+- P1: Wire DeliveryMap into main app navigation mode (replace WebView approach)
+- P2: Customer ETA Link
+- P2: Refactor `server.py` (~6300 lines) and `index.tsx` (~3800 lines)
+- P3: Delivery Proof Photos
+- P3: Offline Mode
+- P3: Route Line Mode Toggle
 
-## P2 - Future Features
-- Customer ETA Link
-- Route History & Stats
+## API Endpoints
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | /api/stops | List all stops |
+| POST | /api/stops | Create stop |
+| DELETE | /api/stops/{id} | Delete stop |
+| POST | /api/stops/{id}/regeocode | Re-geocode address |
+| GET | /api/directions | Get route geometry |
+| POST | /api/optimize | Optimize route |
+| POST | /api/routes/history | Archive route |
+| POST | /api/routes/history/{id}/resume | Resume route |
+| GET | /api/map-test | Standalone MapLibre test page |
+| GET | /api/ready, /api/live | Health probes |
 
-## Refactoring Backlog
-- server.py (~6,100 lines) decomposition
-- index.tsx (~3,800 lines) component extraction
+## Tech Stack Notes
+- `ortools` pinned to `9.10.4067` (protobuf conflicts)
+- DEV_MODE=true uses `dev-user-123` (no auth required)
+- Expo tunnel mode (`--tunnel`) for mobile testing
