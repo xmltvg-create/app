@@ -22,6 +22,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] Deployment health probes (/ready, /live)
 - [x] **DeliveryMap component (react-map-gl)** — WebGL-only layers, uncontrolled camera, fixed stop IDs, single route LineString (2026-04-10)
 - [x] **DeliveryMap integrated into main app** — Replaces legacy WebView/iframe MapContainer. All data flows via props (stops, routeCoordinates, driverLocation, traveledPath). Camera controlled via mapRef imperative API (2026-04-10)
+- [x] **Driver triangle marker** — Changed from circle dot to ▲ triangle symbol layer with heading-based rotation via `text-rotate` + `coalesce` null guard (2026-04-10)
 
 ## Key Files
 | File | Purpose |
@@ -35,8 +36,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - `useNavigationMapHtml.ts`, `usePlanningMapHtml.ts`, `MapView.tsx`, `MapContainer.tsx` — all removed
 
 ## Upcoming Tasks (Prioritized)
-- P1: ~~Delete legacy map files~~ DONE (2026-04-10)
-- P2: Customer ETA Link
+- P1: Customer ETA Link
 - P2: Refactor `server.py` (~6300 lines) and `index.tsx` (~3600 lines)
 - P3: Delivery Proof Photos
 - P3: Offline Mode

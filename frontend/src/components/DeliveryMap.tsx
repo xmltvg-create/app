@@ -152,19 +152,18 @@ const driverArrowLayer: LayerProps = {
   id: 'driver-arrow',
   type: 'symbol',
   layout: {
-    'text-field': 'A',
-    'text-size': 32,
-    'text-font': ['Open Sans Bold'],
-    'text-rotate': ['get', 'bearing'],
+    'text-field': '▲',
+    'text-size': 24,
+    'text-rotate': ['coalesce', ['to-number', ['get', 'bearing']], 0],
     'text-rotation-alignment': 'map',
     'text-allow-overlap': true,
     'text-ignore-placement': true,
     'text-anchor': 'center',
   },
   paint: {
-    'text-color': '#ff0000',
+    'text-color': '#3b82f6',
     'text-halo-color': '#ffffff',
-    'text-halo-width': 3,
+    'text-halo-width': 2.5,
   },
 };
 
@@ -172,7 +171,7 @@ const driverPulseLayer: LayerProps = {
   id: 'driver-pulse',
   type: 'circle',
   paint: {
-    'circle-radius': 24,
+    'circle-radius': 20,
     'circle-color': 'rgba(59, 130, 246, 0.15)',
     'circle-stroke-width': 0,
   },
@@ -373,6 +372,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       interactiveLayerIds={interactiveLayerIds}
       cursor="auto"
       attributionControl={false}
+      reuseMaps
     >
       {/* Route driving line — stable source, only data prop swaps */}
       <Source id="route" type="geojson" data={routeGeoJSON}>
@@ -392,6 +392,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
 
       {/* Driver location puck — triangle icon rotated by heading */}
       <Source id="driver" type="geojson" data={driverGeoJSON}>
+        <Layer {...driverPulseLayer} />
         <Layer {...driverArrowLayer} />
       </Source>
     </Map>
