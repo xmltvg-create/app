@@ -6260,6 +6260,14 @@ async def test_clusters_page():
     with open(html_path) as f:
         return HTMLResponse(content=f.read())
 
+@app.get("/api/map-test")
+async def map_test_page():
+    """Standalone MapLibre camera follow test — verifies jumpTo works outside RN WebView."""
+    import os
+    html_path = os.path.join(os.path.dirname(__file__), "map-test.html")
+    with open(html_path) as f:
+        return HTMLResponse(content=f.read())
+
 
 @app.get("/")
 async def root_probe():

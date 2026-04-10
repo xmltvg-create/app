@@ -136,10 +136,18 @@ export function useNavigationMapHtml({
     .parcel-popup-addr { color: #93c5fd; font-size: 12px; }
     .parcel-popup-coords { color: #64748b; font-size: 11px; margin-top: 6px; }
     .parcel-popup-loading { font-style: italic; }
+    #gps-debug {
+      position: fixed; top: 8px; left: 8px; z-index: 9999;
+      background: rgba(0,0,0,0.75); color: #4ade80; font: 11px/1.4 monospace;
+      padding: 6px 10px; border-radius: 6px; pointer-events: none;
+      max-width: 220px; backdrop-filter: blur(4px);
+    }
+    #gps-debug.hidden { display: none; }
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <div id="gps-debug">GPS: waiting...</div>
   <script>
     maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js', null, true);
     
@@ -153,6 +161,21 @@ export function useNavigationMapHtml({
     var clusterLabelsGeoJSON = ${clusterLabelsGeoJSON};
     var routeLineMode = '${routeLineModeJs}';
     var currentLegIdx = ${currentLegIndex};
+    
+    // ── Debug telemetry ──
+    var _dbgCount = 0;
+    var _dbgJumpCount = 0;
+    var _dbgEl = document.getElementById('gps-debug');
+    function _dbgUpdate(lat, lng, hdg) {
+      if (_dbgEl) {
+        _dbgEl.textContent =
+          'GPS #' + _dbgCount +
+          ' | Jump #' + _dbgJumpCount +
+          '\\nPos: ' + lat.toFixed(5) + ', ' + lng.toFixed(5) +
+          '\\nHdg: ' + (hdg||0).toFixed(0) +
+          ' | OV: ' + (isOverviewMode ? 'Y' : 'N');
+      }
+    }
     
     var SATELLITE_STYLE = {
       version: 8,
@@ -189,115 +212,29 @@ export function useNavigationMapHtml({
       trackResize: false
     });
     
-    // ═══════════════════════════════════════════════════════════════════
-    // ██  HIGH-PERFORMANCE VELOCITY & ANIMATION SYSTEM (60 FPS+)    ██
-    // ═══════════════════════════════════════════════════════════════════
-    
-    // Spring-damped interpolation constants (critically-damped spring)
-    // These produce smooth ease-in-out without overshoot
-    var SPRING_STIFFNESS = 12.0;
-    var SPRING_DAMPING   = 2.0 * Math.sqrt(SPRING_STIFFNESS);
-    var BEARING_STIFFNESS = 8.0;
-    var BEARING_DAMPING   = 2.0 * Math.sqrt(BEARING_STIFFNESS);
-    
-    // Driver spring (faster response than camera)
-    var DRIVER_SPRING_STIFFNESS = 16.0;
-    var DRIVER_SPRING_DAMPING   = 2.0 * Math.sqrt(DRIVER_SPRING_STIFFNESS);
-    var DRIVER_BEARING_STIFFNESS = 10.0;
-    var DRIVER_BEARING_DAMPING   = 2.0 * Math.sqrt(DRIVER_BEARING_STIFFNESS);
-
-    // Speed-adaptive spring: tighter at high speed, softer when slow
-    var currentSpeedMps = 0; // metres per second from GPS
-    var lastGpsTime = 0;
-    var lastGpsLng = 0, lastGpsLat = 0;
-    function adaptSpring() {
-      var spdKmh = currentSpeedMps * 3.6;
-      // High speed (>60km/h): stiffness 28, Low/stopped: 12
-      var factor = Math.min(spdKmh / 80, 1);
-      DRIVER_SPRING_STIFFNESS = 12 + factor * 16;
-      DRIVER_SPRING_DAMPING   = 2.0 * Math.sqrt(DRIVER_SPRING_STIFFNESS);
-      DRIVER_BEARING_STIFFNESS = 8 + factor * 8;
-      DRIVER_BEARING_DAMPING   = 2.0 * Math.sqrt(DRIVER_BEARING_STIFFNESS);
-    }
-
-    // Predictive extrapolation state
-    var predictionEnabled = true;
-    var predictedLng = 0, predictedLat = 0;
-    
+    // ── Minimal camera state ──
     var LOOK_AHEAD = 0.0004;
-
-    var targetLng = currentLoc.longitude, targetLat = currentLoc.latitude, targetBearing = ${bearing};
-    var camLng = targetLng, camLat = targetLat, camBearing = targetBearing;
-    var driverLng = targetLng, driverLat = targetLat, driverBearing = targetBearing;
-    
-    // Velocity state for spring system
-    var camVelLng = 0, camVelLat = 0, camVelBearing = 0;
-    var driverVelLng = 0, driverVelLat = 0, driverVelBearing = 0;
-    
-    var velocityLoopRunning = false;
-    var lastFrameTime = 0;
-    var isProgrammaticMove = 0; // Counter-based guard (handles async event firing)
+    var isProgrammaticMove = 0;
     var isUserInteracting = false;
     var userInteractionTimeout = null;
-    var followModePauseUntil = 0;
-    var OVERVIEW_FOLLOW_PAUSE_MS = 8000;
     var isOverviewMode = false;
+    var _mapLoaded = false;
     
-    // Dirty-flag system: coalesce setData calls to once per frame
-    var _driverDirty = false;
+    // Queue for GPS updates arriving before map.on('load')
+    var _pendingGps = null;
 
-    function setFollowModePausedFor(ms) {
-      followModePauseUntil = Date.now() + Math.max(ms || 0, 0);
-      isUserInteracting = true;
-      clearTimeout(userInteractionTimeout);
-      userInteractionTimeout = setTimeout(function() {
-        isUserInteracting = false;
-      }, Math.max(ms || 0, 0));
-    }
-
-    function isFollowModePaused() {
-      return isOverviewMode || Date.now() < followModePauseUntil;
-    }
-    
-    function shortestAngleDelta(from, to) {
-      var d = ((to - from) % 360 + 540) % 360 - 180;
-      return d;
-    }
-    
-    // Critically-damped spring step: smooth ease-in-out, no overshoot
-    function springStep(current, target, velocity, stiffness, damping, dt) {
-      var displacement = current - target;
-      var springForce  = -stiffness * displacement;
-      var dampingForce = -damping * velocity;
-      var acceleration = springForce + dampingForce;
-      var newVelocity  = velocity + acceleration * dt;
-      var newValue     = current + newVelocity * dt;
-      // Snap to eliminate micro-jitter at rest
-      if (Math.abs(displacement) < 0.0000001 && Math.abs(newVelocity) < 0.0000001) {
-        return [target, 0];
-      }
-      return [newValue, newVelocity];
-    }
-    
-    // No velocity loop — all updates driven by React Native injection via updateDriverLocation.
-    // This avoids requestAnimationFrame reliability issues in React Native WebView.
-    
     // Recenter camera — called from React Native
     function forcePanTo(lng, lat, bearing) {
       isOverviewMode = false;
-      followModePauseUntil = 0;
       isUserInteracting = false;
       clearTimeout(userInteractionTimeout);
-      camLng = lng; camLat = lat; camBearing = bearing;
-      targetLng = lng; targetLat = lat; targetBearing = bearing;
-      // Zero out spring velocities for clean start
-      camVelLng = 0; camVelLat = 0; camVelBearing = 0;
+      if (_mapLoaded) {
+        map.jumpTo({ center: [lng, lat], bearing: bearing, pitch: 65 });
+      }
     }
     window.forcePanTo = forcePanTo;
 
     // Track user interactions via raw touch/mouse events on the canvas.
-    // This is immune to programmatic jumpTo/flyTo triggering MapLibre's
-    // pitchstart/rotatestart events that poison the isUserInteracting flag.
     var canvas = map.getCanvas();
     canvas.addEventListener('touchstart', function() {
       isUserInteracting = true;
@@ -314,19 +251,54 @@ export function useNavigationMapHtml({
       userInteractionTimeout = setTimeout(function() { isUserInteracting = false; }, 1500);
     });
     
-    // GPS values
-    var gpsLng = currentLoc.longitude;
-    var gpsLat = currentLoc.latitude;
-    var gpsHeading = ${bearing};
+    // ── updateDriverLocation — available IMMEDIATELY (before map load) ──
+    // If map hasn't loaded yet, we queue the latest GPS and replay it on load.
+    window.updateDriverLocation = function(lat, lng, heading) {
+      _dbgCount++;
+      
+      if (!_mapLoaded) {
+        _pendingGps = { lat: lat, lng: lng, heading: heading };
+        _dbgUpdate(lat, lng, heading);
+        return;
+      }
+      
+      _applyGps(lat, lng, heading);
+    };
     
-    // Initialize state on map load
-    map.on('load', function() {
-      camLng = gpsLng; camLat = gpsLat; camBearing = gpsHeading;
-      driverLng = gpsLng; driverLat = gpsLat; driverBearing = gpsHeading;
-      targetLng = gpsLng; targetLat = gpsLat; targetBearing = gpsHeading;
-    });
+    function _applyGps(lat, lng, heading) {
+      // Update driver marker
+      var driverSrc = map.getSource('driver');
+      if (driverSrc) {
+        driverSrc.setData({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [lng, lat] },
+          properties: { bearing: heading }
+        });
+      }
+      var ringSrc = map.getSource('driver-ring');
+      if (ringSrc) {
+        ringSrc.setData({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [lng, lat] },
+          properties: {}
+        });
+      }
+
+      // Move camera to follow driver (unless in overview or user is interacting)
+      if (!isOverviewMode && !isUserInteracting) {
+        var cLng = lng + Math.sin(heading * Math.PI / 180) * LOOK_AHEAD;
+        var cLat = lat + Math.cos(heading * Math.PI / 180) * LOOK_AHEAD;
+        map.jumpTo({ center: [cLng, cLat], bearing: heading, pitch: 65 });
+        _dbgJumpCount++;
+      }
+      
+      _dbgUpdate(lat, lng, heading);
+      
+      // Send confirmation back to RN
+      window.safePostMessage({ type: 'GPS_ACK', count: _dbgCount });
+    };
     
-    // 3D buildings and parcels on style load (MapLibre + OpenFreeMap)
+    // 3D buildings and parcels on style load
     map.on('style.load', function() {
       // Find the first vector tile source from the style
       var sources = map.getStyle().sources;
@@ -899,74 +871,14 @@ export function useNavigationMapHtml({
         isOverviewMode = false;
         isUserInteracting = false;
         clearTimeout(userInteractionTimeout);
-        followModePauseUntil = 0;
-        // Snap camera back to driver
-        camLng = targetLng;
-        camLat = targetLat;
-        camBearing = targetBearing;
       };
 
-      // --- Global update functions (JS injection from React Native) ---
-      window.updateDriverLocation = function(lat, lng, heading) {
-        // Compute speed from GPS deltas
-        var now = performance.now();
-        if (lastGpsTime > 0) {
-          var dtSec = (now - lastGpsTime) / 1000;
-          if (dtSec > 0.05 && dtSec < 10) {
-            var dlng = lng - lastGpsLng;
-            var dlat = lat - lastGpsLat;
-            var dx = dlng * 111320 * Math.cos(lat * Math.PI / 180);
-            var dy = dlat * 111320;
-            currentSpeedMps = Math.sqrt(dx*dx + dy*dy) / dtSec;
-            adaptSpring();
-          }
-        }
-        lastGpsTime = now;
-        lastGpsLng = lng;
-        lastGpsLat = lat;
-
-        // Snap to route for smooth on-road positioning
-        var snapped = snapToLiveRoute(lng, lat);
-        gpsLng = snapped.lng;
-        gpsLat = snapped.lat;
-        gpsHeading = heading;
-        targetLng = snapped.lng;
-        targetLat = snapped.lat;
-        targetBearing = heading;
-
-        // ── Update driver marker ──
-        driverLng = targetLng;
-        driverLat = targetLat;
-        driverBearing = targetBearing;
-
-        var driverSource = map.getSource('driver');
-        if (driverSource) {
-          driverSource.setData({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
-            properties: { bearing: driverBearing }
-          });
-        }
-        var ringSource = map.getSource('driver-ring');
-        if (ringSource) {
-          ringSource.setData({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [driverLng, driverLat] },
-            properties: {}
-          });
-        }
-
-        // ── Move camera to follow driver ──
-        if (!isOverviewMode) {
-          var centerLng = targetLng + Math.sin(targetBearing * Math.PI / 180) * LOOK_AHEAD;
-          var centerLat = targetLat + Math.cos(targetBearing * Math.PI / 180) * LOOK_AHEAD;
-          map.jumpTo({
-            center: [centerLng, centerLat],
-            bearing: targetBearing,
-            pitch: 65,
-          });
-        }
-      };
+      // ── Mark map as loaded, replay any queued GPS ──
+      _mapLoaded = true;
+      if (_pendingGps) {
+        _applyGps(_pendingGps.lat, _pendingGps.lng, _pendingGps.heading);
+        _pendingGps = null;
+      }
       
       window.updateLiveRoute = function(geometry) {
         if (!geometry || !geometry.coordinates || !map) return;
@@ -1023,24 +935,11 @@ export function useNavigationMapHtml({
           }
         }
         
-        // 4. Reset NavigationCamera to Following — snap velocity state only.
-        // The velocity loop's own interpolation provides the smooth transition.
-        // Using flyTo here would FIGHT with the velocity loop's jumpTo every frame.
+        // 4. Reset NavigationCamera to Following
         if (cameraTarget) {
           isUserInteracting = false;
+          isOverviewMode = false;
           clearTimeout(userInteractionTimeout);
-          
-          // Snap both camera AND target, zero spring velocities for clean handoff
-          camLng = cameraTarget.lng;
-          camLat = cameraTarget.lat;
-          targetLng = cameraTarget.lng;
-          targetLat = cameraTarget.lat;
-          camVelLng = 0; camVelLat = 0;
-          if (cameraTarget.bearing !== undefined) {
-            camBearing = cameraTarget.bearing;
-            targetBearing = cameraTarget.bearing;
-            camVelBearing = 0;
-          }
         }
       };
       

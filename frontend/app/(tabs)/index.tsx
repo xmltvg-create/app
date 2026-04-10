@@ -1109,20 +1109,13 @@ export default function RouteScreen() {
           };
 
           // Inject directly into the navigation map — bypasses the entire
-          // React state chain (useCallback/useEffect/isMapReady) which has
-          // multiple cancellation points and timing gaps.
-          // The window.updateDriverLocation guard handles the case where
-          // the map hasn't finished loading yet.
+          // React state chain for immediate response.
           if (mapRef.current) {
             const lat = newLocation.latitude;
             const lng = newLocation.longitude;
             const hdg = newLocation.heading || 0;
-            const LOOK = 0.001;
-            const cLng = lng + Math.sin(hdg * Math.PI / 180) * LOOK;
-            const cLat = lat + Math.cos(hdg * Math.PI / 180) * LOOK;
             mapRef.current.injectJS(
-              `try { if (window.updateDriverLocation) { window.updateDriverLocation(${lat}, ${lng}, ${hdg}); } } catch(e) { console.error('UDL error:', e); }` +
-              `try { if (map) { map.jumpTo({ center: [${cLng}, ${cLat}], bearing: ${hdg}, pitch: 65 }); } } catch(e) {}`
+              `try { if (window.updateDriverLocation) { window.updateDriverLocation(${lat}, ${lng}, ${hdg}); } } catch(e) { console.error('UDL error:', e); }`
             );
           }
 
