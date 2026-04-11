@@ -7,6 +7,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Frontend**: React Native / Expo (file-based routing via expo-router)
 - **Backend**: FastAPI + Motor (async MongoDB)
 - **Map**: `react-map-gl` v8.1 + `maplibre-gl` v5.22 (`DeliveryMap.tsx`) — WebGL-only rendering
+- **Native Map**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS (CDN) for Android/iOS
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
@@ -26,11 +27,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] **Driving mode enhancements** — 3D extruded buildings at zoom 14+, smooth flyTo camera, speed/ETA/distance HUD, next-turn instruction HUD, animated route pulse (2026-04-10)
 - [x] **HUD wired to live data** — Speed/ETA/distance/turn instructions now sourced from real `liveRoute` and `currentStep` navigation API data during active driving (2026-04-10)
 - [x] **OpenAI TTS voice navigation** — Turn-by-turn voice announcements using OpenAI TTS (tts-1, nova voice). Backend `/api/tts` with server+client caching. Controlled by existing voiceEnabled toggle (2026-04-10)
+- [x] **Deployment build fixes** — Removed eslint devDeps blocking `expo install`, created `DeliveryMap.native.tsx` for Android/iOS WebView map, added OSRM files to .gitignore, cleaned up package.json (2026-04-11)
 
 ## Key Files
 | File | Purpose |
 |------|---------|
-| `/app/frontend/src/components/DeliveryMap.tsx` | react-map-gl map component (WebGL layers) |
+| `/app/frontend/src/components/DeliveryMap.tsx` | react-map-gl map component (WebGL layers, web) |
+| `/app/frontend/src/components/DeliveryMap.native.tsx` | WebView-based map for Android/iOS |
 | `/app/frontend/app/map-demo.tsx` | Demo page for DeliveryMap with GPS sim |
 | `/app/frontend/app/(tabs)/index.tsx` | Main app (~3600 lines, uses DeliveryMap directly) |
 | `/app/backend/server.py` | Backend API (~6300 lines) |
@@ -57,6 +60,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 | POST | /api/optimize | Optimize route |
 | POST | /api/routes/history | Archive route |
 | POST | /api/routes/history/{id}/resume | Resume route |
+| POST | /api/tts | OpenAI TTS voice generation |
 | GET | /api/map-test | Standalone MapLibre test page |
 | GET | /api/ready, /api/live | Health probes |
 
@@ -73,3 +77,10 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 3. **Fixed stop IDs** — `feature.id === stop.id` (string), never mutated.
 4. **Decoupled UI multiplier** — x5 grouping lives only in sidebar stop cards, never on the map.
 5. **Single route LineString** — One stable `<Source>/<Layer type="line">`. Updates swap data, never remount.
+
+## Deployment Notes (2026-04-11)
+- Removed `eslint` + `eslint-config-expo` from devDependencies (was blocking `expo install` during build)
+- Deleted `eslint.config.js` and `package-lock.json` (npm/yarn lock file conflict)
+- Created `DeliveryMap.native.tsx` — Metro uses this for Android builds instead of web-only `DeliveryMap.tsx`
+- Added `queensland.osrm*` and `osrm-backend/` to `.gitignore` to exclude ~700MB from deployment zip
+- `@react-native-async-storage/async-storage` kept at `^2.2.0` (build system auto-downgrades to 1.x during deploy)

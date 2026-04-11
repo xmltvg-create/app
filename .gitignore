@@ -82,3 +82,5 @@ android-sdk/
 model.patch
 -e 
 queensland.osm.pbf
+queensland.osrm*
+osrm-backend/
