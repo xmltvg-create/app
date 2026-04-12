@@ -47,7 +47,8 @@
           "backgroundColor": "#000"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "./plugins/withHardwareAcceleration.js"
     ],
     "experiments": {
       "typedRoutes": true
