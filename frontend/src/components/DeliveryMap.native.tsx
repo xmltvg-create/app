@@ -226,18 +226,43 @@ function initLayers() {
   // (4) Navigation puck icon
   map.addImage('nav-puck', makeNavPuck(64), {pixelRatio: 2});
 
-  // ── (3) 3D Buildings — fill-extrusion, zoom 15+, semi-transparent ────────
+  // ── (3) 3D Buildings — fill-extrusion with height-based color gradient ────
+  // Uses render_height/render_min_height from OpenMapTiles vector tiles
+  // Progressive extrusion: buildings grow from flat→full as zoom 13→16
+  // Height-based color: warm gray (low) → cool steel blue (high-rise)
   map.addLayer({
     id: 'buildings-3d',
     type: 'fill-extrusion',
     source: 'openmaptiles',
     'source-layer': 'building',
-    minzoom: 15,
+    minzoom: 13,
+    filter: ['!=', ['get', 'hide_3d'], true],
     paint: {
-      'fill-extrusion-color': '#c8ccd0',
-      'fill-extrusion-height': ['coalesce', ['to-number', ['get', 'render_height']], 8],
-      'fill-extrusion-base': ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
-      'fill-extrusion-opacity': 0.55
+      'fill-extrusion-color': [
+        'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'render_height']], 8],
+        0, '#d4d4d8',
+        15, '#a1a1aa',
+        40, '#78716c',
+        100, '#64748b'
+      ],
+      'fill-extrusion-height': [
+        'interpolate', ['linear'], ['zoom'],
+        13, 0,
+        15, ['*', 0.5, ['coalesce', ['to-number', ['get', 'render_height']], 8]],
+        16, ['coalesce', ['to-number', ['get', 'render_height']], 8]
+      ],
+      'fill-extrusion-base': [
+        'case',
+        ['>=', ['zoom'], 15],
+        ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
+        0
+      ],
+      'fill-extrusion-opacity': [
+        'interpolate', ['linear'], ['zoom'],
+        13, 0.3,
+        15, 0.55,
+        17, 0.7
+      ]
     },
     layout: { 'visibility': 'none' }
   });

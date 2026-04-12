@@ -196,17 +196,43 @@ const driverPulseLayer: LayerProps = {
 };
 
 // 3D Building extrusion layer (targets OpenMapTiles building source-layer)
+// Uses render_height / render_min_height from vector tiles with:
+//  - Height-based color gradient (low=warm gray, tall=cool steel blue)
+//  - Progressive extrusion: buildings grow from flat to full height as you zoom 13→16
+//  - Filters out hide_3d features (building outlines not meant for 3D)
 const building3dLayer: LayerProps = {
   id: 'building-3d',
   type: 'fill-extrusion',
   source: 'openmaptiles',
   'source-layer': 'building',
-  minzoom: 14,
+  minzoom: 13,
+  filter: ['!=', ['get', 'hide_3d'], true],
   paint: {
-    'fill-extrusion-color': '#c8ccd0',
-    'fill-extrusion-height': ['coalesce', ['to-number', ['get', 'render_height']], 8],
-    'fill-extrusion-base': ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
-    'fill-extrusion-opacity': 0.7,
+    'fill-extrusion-color': [
+      'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'render_height']], 8],
+      0, '#d4d4d8',   // zinc-300 — low buildings
+      15, '#a1a1aa',  // zinc-400 — mid-rise
+      40, '#78716c',  // stone-500 — tall
+      100, '#64748b', // slate-500 — high-rise
+    ],
+    'fill-extrusion-height': [
+      'interpolate', ['linear'], ['zoom'],
+      13, 0,
+      15, ['*', 0.5, ['coalesce', ['to-number', ['get', 'render_height']], 8]],
+      16, ['coalesce', ['to-number', ['get', 'render_height']], 8],
+    ],
+    'fill-extrusion-base': [
+      'case',
+      ['>=', ['zoom'], 15],
+      ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
+      0,
+    ],
+    'fill-extrusion-opacity': [
+      'interpolate', ['linear'], ['zoom'],
+      13, 0.3,
+      15, 0.6,
+      17, 0.75,
+    ],
   },
 };
 
