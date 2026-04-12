@@ -341,12 +341,6 @@ function initLayers() {
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
 
-  // Debug red circle layer
-  map.addLayer({
-    id: 'stops-debug-circle', type: 'circle', source: 'stops',
-    paint: {'circle-radius':14,'circle-color':'#ef4444','circle-stroke-width':3,'circle-stroke-color':'#ffffff','circle-opacity':0.9}
-  });
-
   // Primary symbol layer — uses pre-loaded canvas images
   map.addLayer({
     id: 'stops-icon', type: 'symbol', source: 'stops',
@@ -391,7 +385,6 @@ function initLayers() {
 
   // ── Interaction handlers ─────────────────────────────────────────────────
   map.on('click','stops-icon',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
-  map.on('click','stops-debug-circle',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
 
   post({type:'ready'});
 
@@ -494,7 +487,6 @@ function processMessage(d) {
     if (d.type === 'flyTo') map.flyTo({center:d.center,zoom:d.zoom||14,bearing:d.bearing||0,pitch:d.pitch||0,duration:d.duration||1000});
     if (d.type === 'jumpTo') map.jumpTo({center:d.center,bearing:d.bearing||0,pitch:d.pitch||0});
     if (d.type === 'fitBounds') map.fitBounds(d.bounds,{padding:d.padding||60});
-    if (d.type === 'hideDebug') { if(map.getLayer('stops-debug-circle'))map.setLayoutProperty('stops-debug-circle','visibility','none'); }
     if (d.type === 'updateHUD') {
       var hud=document.getElementById('hud');
       if(d.speed!=null){hud.style.display='block';document.getElementById('hud-speed').textContent=Math.round(d.speed);}
@@ -534,7 +526,6 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
 
   const webViewRef = useRef<WebView>(null);
   const [mapReady, setMapReady] = useState(false);
-  const debugHiddenRef = useRef(false);
   const prevFollowRef = useRef(false);
 
   const html = React.useMemo(() => buildHtml(initialCenter, initialZoom), []);
@@ -571,11 +562,6 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       properties: { id: s.id, order: s.order, completed: !!s.completed, name: s.name || '' },
     }));
     sendMsg({ type: 'updateStops', features });
-
-    if (!debugHiddenRef.current && features.length > 0) {
-      debugHiddenRef.current = true;
-      setTimeout(() => sendMsg({ type: 'hideDebug' }), 3000);
-    }
   }, [stops, mapReady, sendMsg]);
 
   // ── Sync route ────────────────────────────────────────────────────────────
