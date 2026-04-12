@@ -219,6 +219,47 @@ var _tileCache = {};
 var _tileLoading = false;
 var _backendUrl = '';
 
+// ── Tile-loading helpers (global scope for access from processMessage) ────
+function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
+function latToTileY(lat,z){var r=Math.PI/180*lat;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*(1<<z));}
+
+function loadBuildingTiles(){
+  if(!_drivingMode||!_backendUrl||_tileLoading||!map||!map.getZoom||map.getZoom()<13) return;
+  var b=map.getBounds();
+  var z=14;
+  var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
+  var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
+  var allFeatures=[];
+  var pending=[];
+  for(var x=xMin;x<=xMax;x++){
+    for(var y=yMin;y<=yMax;y++){
+      var key=z+'/'+x+'/'+y;
+      if(_tileCache[key]){allFeatures=allFeatures.concat(_tileCache[key]);continue;}
+      pending.push(key);
+    }
+  }
+  if(pending.length===0){
+    if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
+    return;
+  }
+  _tileLoading=true;
+  var done=0;
+  pending.forEach(function(key){
+    fetch(_backendUrl+'/api/tiles/buildings/'+key+'.json')
+      .then(function(r){return r.json();})
+      .then(function(fc){_tileCache[key]=fc.features||[];allFeatures=allFeatures.concat(_tileCache[key]);})
+      .catch(function(){_tileCache[key]=[];})
+      .finally(function(){
+        done++;
+        if(done===pending.length){
+          _tileLoading=false;
+          if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
+          post({type:'log',msg:'buildingTiles loaded: '+allFeatures.length+' features from '+(pending.length)+' tiles'});
+        }
+      });
+  });
+}
+
 function post(obj) {
   try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
 }
@@ -315,47 +356,6 @@ function initLayers() {
     },
     layout:{'visibility':'none'}
   });
-
-  // ── Tile-loading function ────────────────────────────────────────────────
-  function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
-  function latToTileY(lat,z){var r=Math.PI/180*lat;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*(1<<z));}
-
-  function loadBuildingTiles(){
-    if(!_drivingMode||!_backendUrl||_tileLoading||map.getZoom()<13) return;
-    var b=map.getBounds();
-    var z=14;
-    var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
-    var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
-    var allFeatures=[];
-    var pending=[];
-    for(var x=xMin;x<=xMax;x++){
-      for(var y=yMin;y<=yMax;y++){
-        var key=z+'/'+x+'/'+y;
-        if(_tileCache[key]){allFeatures=allFeatures.concat(_tileCache[key]);continue;}
-        pending.push(key);
-      }
-    }
-    if(pending.length===0){
-      if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
-      return;
-    }
-    _tileLoading=true;
-    var done=0;
-    pending.forEach(function(key){
-      fetch(_backendUrl+'/api/tiles/buildings/'+key+'.json')
-        .then(function(r){return r.json();})
-        .then(function(fc){_tileCache[key]=fc.features||[];allFeatures=allFeatures.concat(_tileCache[key]);})
-        .catch(function(){_tileCache[key]=[];})
-        .finally(function(){
-          done++;
-          if(done===pending.length){
-            _tileLoading=false;
-            if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
-            post({type:'log',msg:'buildingTiles loaded: '+allFeatures.length+' features from '+(pending.length)+' tiles'});
-          }
-        });
-    });
-  }
 
   // Auto-load building tiles on camera move
   map.on('moveend',function(){
