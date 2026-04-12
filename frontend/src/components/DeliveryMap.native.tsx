@@ -184,6 +184,9 @@ var _drivingMode = false;
 var _userInteracting = false;
 var _interactionTimer = null;
 var _easeInFlight = false;
+var _tileCache = {};
+var _tileLoading = false;
+var _backendUrl = '';
 
 function post(obj) {
   try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
@@ -268,6 +271,68 @@ function initLayers() {
   });
 
   // ── Stops source ─────────────────────────────────────────────────────────
+  // Self-hosted building tiles (richer height data from Queensland OSM extract)
+  map.addSource('buildings-self',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({
+    id:'buildings-self-3d', type:'fill-extrusion', source:'buildings-self',
+    minzoom:13,
+    paint:{
+      'fill-extrusion-color':['interpolate',['linear'],['coalesce',['to-number',['get','render_height']],8],0,'#d4d4d8',6,'#c4b5a0',15,'#a1a1aa',40,'#78716c',100,'#64748b'],
+      'fill-extrusion-height':['interpolate',['linear'],['zoom'],13,0,15,['*',0.5,['coalesce',['to-number',['get','render_height']],8]],16,['coalesce',['to-number',['get','render_height']],8]],
+      'fill-extrusion-base':['coalesce',['to-number',['get','render_min_height']],0],
+      'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13,0.35,15,0.65,17,0.8]
+    },
+    layout:{'visibility':'none'}
+  });
+
+  // ── Tile-loading function ────────────────────────────────────────────────
+  function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
+  function latToTileY(lat,z){var r=Math.PI/180*lat;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*(1<<z));}
+
+  function loadBuildingTiles(){
+    if(!_drivingMode||!_backendUrl||_tileLoading||map.getZoom()<13) return;
+    var b=map.getBounds();
+    var z=14;
+    var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
+    var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
+    var allFeatures=[];
+    var pending=[];
+    for(var x=xMin;x<=xMax;x++){
+      for(var y=yMin;y<=yMax;y++){
+        var key=z+'/'+x+'/'+y;
+        if(_tileCache[key]){allFeatures=allFeatures.concat(_tileCache[key]);continue;}
+        pending.push(key);
+      }
+    }
+    if(pending.length===0){
+      if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
+      return;
+    }
+    _tileLoading=true;
+    var done=0;
+    pending.forEach(function(key){
+      fetch(_backendUrl+'/api/tiles/buildings/'+key+'.json')
+        .then(function(r){return r.json();})
+        .then(function(fc){_tileCache[key]=fc.features||[];allFeatures=allFeatures.concat(_tileCache[key]);})
+        .catch(function(){_tileCache[key]=[];})
+        .finally(function(){
+          done++;
+          if(done===pending.length){
+            _tileLoading=false;
+            if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
+            post({type:'log',msg:'buildingTiles loaded: '+allFeatures.length+' features from '+(pending.length)+' tiles'});
+          }
+        });
+    });
+  }
+
+  // Auto-load building tiles on camera move
+  map.on('moveend',function(){
+    var c=map.getCenter();
+    post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});
+    loadBuildingTiles();
+  });
+
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
 
   // Debug red circle layer
@@ -321,7 +386,6 @@ function initLayers() {
   // ── Interaction handlers ─────────────────────────────────────────────────
   map.on('click','stops-icon',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
   map.on('click','stops-debug-circle',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
-  map.on('moveend',function(){var c=map.getCenter();post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});});
 
   post({type:'ready'});
 
@@ -406,11 +470,15 @@ function processMessage(d) {
     // Enter/exit driving mode — toggles 3D buildings + route pulse
     if (d.type === 'setDrivingMode') {
       _drivingMode = !!d.enabled;
+      if(d.backendUrl) _backendUrl = d.backendUrl;
       if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
       // Start/stop pulse animation
       if (_drivingMode && !_pulseRAF) { _pulseRAF = requestAnimationFrame(animatePulse); }
       if (!_drivingMode && _pulseRAF) { cancelAnimationFrame(_pulseRAF); _pulseRAF = null; }
+      // Load building tiles immediately when entering driving mode
+      if (_drivingMode) loadBuildingTiles();
       // Reset camera to 2D when exiting
       if (!_drivingMode) {
         map.easeTo({pitch:0,bearing:0,duration:600});
@@ -484,7 +552,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     if (!mapReady) return;
     if (followDriver !== prevFollowRef.current) {
       prevFollowRef.current = !!followDriver;
-      sendMsg({ type: 'setDrivingMode', enabled: !!followDriver });
+      sendMsg({ type: 'setDrivingMode', enabled: !!followDriver, backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL || '' });
     }
   }, [followDriver, mapReady, sendMsg]);
 
