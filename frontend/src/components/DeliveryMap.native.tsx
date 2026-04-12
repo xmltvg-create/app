@@ -105,10 +105,10 @@ map.on('load', function(){
   // Stops
   map.addSource('stops',{type:'geojson',data:stopsData});
   map.addLayer({id:'stops-circle',type:'circle',source:'stops',
-    paint:{'circle-radius':10,'circle-color':['case',['get','completed'],'#22c55e','#6366f1'],
+    paint:{'circle-radius':10,'circle-color':['case',['==',['get','completed'],true],'#22c55e','#6366f1'],
       'circle-stroke-width':2,'circle-stroke-color':'#fff'}});
   map.addLayer({id:'stops-label',type:'symbol',source:'stops',
-    layout:{'text-field':['get','order'],'text-size':11,'text-allow-overlap':true},
+    layout:{'text-field':['to-string',['get','order']],'text-size':11,'text-allow-overlap':true,'text-ignore-placement':true},
     paint:{'text-color':'#fff'}});
 
   // Route
@@ -150,22 +150,26 @@ window.handleMessage = function(msg){
   try{
     var d = JSON.parse(msg);
     if(d.type==='updateStops'&&map.getSource('stops')){
-      stopsData.features = d.features;
-      map.getSource('stops').setData(stopsData);
+      map.getSource('stops').setData({type:'FeatureCollection',features:d.features||[]});
+      // Auto-fit to stops bounds if we have features
+      if(d.features&&d.features.length>0){
+        var bounds = new maplibregl.LngLatBounds();
+        d.features.forEach(function(f){
+          if(f.geometry&&f.geometry.coordinates){bounds.extend(f.geometry.coordinates);}
+        });
+        if(!bounds.isEmpty()){map.fitBounds(bounds,{padding:60,maxZoom:15});}
+      }
     }
     if(d.type==='updateRoute'&&map.getSource('route')){
-      routeData.geometry.coordinates = d.coordinates||[];
-      map.getSource('route').setData(routeData);
+      map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
     }
     if(d.type==='updateTraveled'&&map.getSource('traveled')){
-      traveledData.geometry.coordinates = d.coordinates||[];
-      map.getSource('traveled').setData(traveledData);
+      map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
     }
     if(d.type==='updateDriver'&&map.getSource('driver')){
-      if(d.location){
-        driverData.features=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{heading:d.location.heading}}];
-      }else{driverData.features=[];}
-      map.getSource('driver').setData(driverData);
+      var feats=[];
+      if(d.location){feats=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{heading:d.location.heading}}];}
+      map.getSource('driver').setData({type:'FeatureCollection',features:feats});
     }
     if(d.type==='flyTo'){map.flyTo({center:d.center,zoom:d.zoom||14,bearing:d.bearing||0,pitch:d.pitch||0,duration:d.duration||1000});}
     if(d.type==='jumpTo'){map.jumpTo({center:d.center,bearing:d.bearing||0,pitch:d.pitch||0});}
@@ -179,7 +183,9 @@ window.handleMessage = function(msg){
       else{document.getElementById('hud-turn').style.display='none';}
       if(d.speed==null&&d.eta==null){hud.style.display='none';}
     }
-  }catch(e){}
+  }catch(e){
+    window.ReactNativeWebView.postMessage(JSON.stringify({type:'error',message:e.toString()}));
+  }
 };
 <\/script>
 </body></html>`;
@@ -200,9 +206,10 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
 
   const html = React.useMemo(() => buildHtml(initialCenter, initialZoom), []);
 
-  // Send message to WebView
+  // Send message to WebView (double-stringify for safe JS embedding)
   const sendMsg = (msg: object) => {
-    webViewRef.current?.injectJavaScript(`window.handleMessage('${JSON.stringify(msg).replace(/'/g, "\\'")}');true;`);
+    const escaped = JSON.stringify(JSON.stringify(msg));
+    webViewRef.current?.injectJavaScript(`window.handleMessage(${escaped});true;`);
   };
 
   // Imperative ref
