@@ -111,28 +111,28 @@ function buildHtml(center: [number, number], zoom: number): string {
 // ────────────────────────────────────────────────────────────────────────────
 
 function makeStopIcon(label, color, size) {
-  size = size || 56;
+  size = size || 76;
   var w = size;
   var h = Math.round(size * 1.35);
   var c = document.createElement('canvas');
   c.width = w; c.height = h;
   var ctx = c.getContext('2d');
   var cx = w / 2;
-  var r = w * 0.42;
-  var tipY = h - 4;
+  var r = w * 0.44;
+  var tipY = h - 3;
 
   // Drop shadow
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+  ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 3;
   ctx.beginPath();
-  ctx.arc(cx, r + 3, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
   ctx.quadraticCurveTo(cx, tipY + 2, cx, tipY);
-  ctx.quadraticCurveTo(cx, tipY + 2, cx + r * Math.cos(Math.PI * 0.15), r + 3 + r * Math.sin(Math.PI * 0.15));
+  ctx.quadraticCurveTo(cx, tipY + 2, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
   ctx.closePath();
-  ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fill();
   ctx.restore();
 
-  // Main pin body — teardrop shape
+  // Outer red pin body
   ctx.beginPath();
   ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
   ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
@@ -140,28 +140,23 @@ function makeStopIcon(label, color, size) {
   ctx.closePath();
   ctx.fillStyle = color; ctx.fill();
 
-  // 3D highlight — lighter gradient on left side
-  var grad = ctx.createLinearGradient(cx - r, 0, cx + r, 0);
-  grad.addColorStop(0, 'rgba(255,255,255,0.30)');
-  grad.addColorStop(0.45, 'rgba(255,255,255,0.08)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.15)');
-  ctx.beginPath();
-  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
-  ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
-  ctx.quadraticCurveTo(cx, tipY, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
-  ctx.closePath();
-  ctx.fillStyle = grad; ctx.fill();
-
-  // White inner circle (the hole in the pin)
-  var innerR = r * 0.42;
+  // White inner circle — large, takes up most of the pin head
+  var innerR = r * 0.62;
   ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
 
-  // Number label inside the white circle
+  // Red ring border inside white circle
+  ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
+  ctx.strokeStyle = color; ctx.lineWidth = r * 0.08;
+  ctx.stroke();
+
+  // Number label — large, bold, colored to match pin
+  var labelStr = String(label);
+  var fontSize = labelStr.length <= 1 ? innerR * 1.4 : labelStr.length === 2 ? innerR * 1.1 : innerR * 0.85;
   ctx.fillStyle = color;
-  ctx.font = 'bold ' + Math.round(innerR * 1.8) + 'px -apple-system, system-ui, sans-serif';
+  ctx.font = 'bold ' + Math.round(fontSize) + 'px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(label), cx, r + 3);
+  ctx.fillText(labelStr, cx, r + 3);
 
   return ctx.getImageData(0, 0, w, h);
 }
