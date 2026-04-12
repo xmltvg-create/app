@@ -218,8 +218,8 @@ function initLayers() {
   _layersReady = true;
   post({type:'log',msg:'initLayers — adding sources and layers'});
 
-  // Pre-generate stop icons (0–30 + done variants) via canvas
-  for (var i = 0; i <= 30; i++) {
+  // Pre-generate common stop icons (0–9) at init; rest created on-demand
+  for (var i = 0; i <= 9; i++) {
     map.addImage('stop-' + i, makeStopIcon(i, '#6366f1', 44), {pixelRatio: 2});
     map.addImage('stop-done-' + i, makeStopIcon(i, '#22c55e', 36), {pixelRatio: 2});
   }
@@ -333,6 +333,15 @@ function animatePulse(time) {
 function processMessage(d) {
   try {
     if (d.type === 'updateStops' && map.getSource('stops')) {
+      // On-demand icon generation for any order number not yet in the image catalog
+      (d.features||[]).forEach(function(f) {
+        var order = f.properties && f.properties.order;
+        if (order == null) return;
+        var key = 'stop-' + order;
+        var keyDone = 'stop-done-' + order;
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#6366f1', 44), {pixelRatio: 2});
+        if (!map.hasImage(keyDone)) map.addImage(keyDone, makeStopIcon(order, '#22c55e', 36), {pixelRatio: 2});
+      });
       var fc = {type:'FeatureCollection',features:d.features||[]};
       map.getSource('stops').setData(fc);
       post({type:'log',msg:'updateStops: '+fc.features.length+' features'});
