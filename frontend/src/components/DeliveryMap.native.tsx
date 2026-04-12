@@ -669,6 +669,11 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         mixedContentMode="always"
         allowFileAccess
         webviewDebuggingEnabled={__DEV__}
+        cacheEnabled
+        cacheMode="LOAD_DEFAULT"
+        setSupportMultipleWindows={false}
+        startInLoadingState={false}
+        renderToHardwareTextureAndroid
       />
     </View>
   );

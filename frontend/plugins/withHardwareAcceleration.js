@@ -1,23 +1,34 @@
 /**
  * withHardwareAcceleration.js — Expo config plugin
- * Ensures Android WebView has hardware acceleration enabled for WebGL/MapLibre.
+ * Full Android hardware acceleration for WebGL/MapLibre in WebView.
  *
- * Checklist this plugin enforces:
+ * Enforces:
  *  - android:hardwareAccelerated="true" on <application>
- *  - android:usesCleartextTraffic="true" (for tile CDNs on older devices)
+ *  - android:largeHeap="true" for WebGL memory (tile textures, building extrusions)
+ *  - android:usesCleartextTraffic="true" (tile CDN fallbacks)
+ *  - android:hardwareAccelerated="true" on the main <activity>
  */
 const { withAndroidManifest, createRunOncePlugin } = require('@expo/config-plugins');
 
 const withHardwareAcceleration = (config) => {
   return withAndroidManifest(config, (cfg) => {
-    const app = cfg.modResults.manifest.application?.[0];
+    const manifest = cfg.modResults.manifest;
+    const app = manifest.application?.[0];
     if (!app) return cfg;
 
-    // Ensure hardware acceleration at app level
+    // Application-level flags
     app.$['android:hardwareAccelerated'] = 'true';
-
-    // Allow cleartext for tile CDN fallbacks (e.g. non-HTTPS OSRM on local network)
+    app.$['android:largeHeap'] = 'true';
     app.$['android:usesCleartextTraffic'] = 'true';
+
+    // Activity-level: ensure main activity has HW accel
+    const activities = app.activity || [];
+    for (const activity of activities) {
+      if (activity.$?.['android:name'] === '.MainActivity') {
+        activity.$['android:hardwareAccelerated'] = 'true';
+        activity.$['android:windowSoftInputMode'] = 'adjustResize';
+      }
+    }
 
     return cfg;
   });
