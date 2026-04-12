@@ -116,15 +116,21 @@ function makeStopIcon(label, color, size) {
   var c = document.createElement('canvas');
   c.width = size; c.height = size;
   var ctx = c.getContext('2d');
+  // Drop shadow
+  ctx.beginPath(); ctx.arc(r, r + 1, r - 1, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
   // White stroke ring
   ctx.beginPath(); ctx.arc(r, r, r - 1, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
-  // Filled circle
+  // Filled outer circle
   ctx.beginPath(); ctx.arc(r, r, r - 3, 0, Math.PI * 2);
   ctx.fillStyle = color; ctx.fill();
-  // Number label
+  // White inner dot
+  ctx.beginPath(); ctx.arc(r, r, size * 0.14, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  // Number label on top
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold ' + Math.round(size * 0.38) + 'px -apple-system, system-ui, sans-serif';
+  ctx.font = 'bold ' + Math.round(size * 0.36) + 'px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(label), r, r + 1);
   return ctx.getImageData(0, 0, size, size);
@@ -223,7 +229,7 @@ function initLayers() {
 
   // Pre-generate common stop icons (0–9) at init; rest created on-demand
   for (var i = 0; i <= 9; i++) {
-    map.addImage('stop-' + i, makeStopIcon(i, '#6366f1', 44), {pixelRatio: 2});
+    map.addImage('stop-' + i, makeStopIcon(i, '#e53e31', 44), {pixelRatio: 2});
     map.addImage('stop-done-' + i, makeStopIcon(i, '#22c55e', 36), {pixelRatio: 2});
   }
   // (4) Navigation puck icon
@@ -428,7 +434,7 @@ function processMessage(d) {
         if (order == null) return;
         var key = 'stop-' + order;
         var keyDone = 'stop-done-' + order;
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#6366f1', 44), {pixelRatio: 2});
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 44), {pixelRatio: 2});
         if (!map.hasImage(keyDone)) map.addImage(keyDone, makeStopIcon(order, '#22c55e', 36), {pixelRatio: 2});
       });
       var fc = {type:'FeatureCollection',features:d.features||[]};
