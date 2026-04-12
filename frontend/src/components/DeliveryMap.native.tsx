@@ -7,6 +7,8 @@
  *   2. Strict style-load gating — layers mount only after style.load + idle
  *   3. Red debug circle layer on the same source for isolation testing
  *   4. Hardware-accelerated WebView layer type
+ *   5. 3D Driving Mode: pitch-60 camera, look-ahead offset, smooth easeTo bearing,
+ *      fill-extrusion buildings, directional navigation puck
  *
  * Exports the same interface as DeliveryMap.tsx (web).
  */
@@ -63,6 +65,11 @@ interface DeliveryMapProps {
   nextTurn?: NextTurnInfo | null;
 }
 
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+// Look-ahead offset in degrees (~44m at equator) — places driver in bottom third
+const LOOK_AHEAD = 0.0004;
+
 // ─── Inline HTML Builder ─────────────────────────────────────────────────────
 
 const MAPLIBRE_CDN = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
@@ -100,7 +107,7 @@ function buildHtml(center: [number, number], zoom: number): string {
 </div>
 <script>
 // ────────────────────────────────────────────────────────────────────────────
-// (1) Canvas-based icon generator — avoids all asset-path/sprite issues
+// (1) Canvas-based icon generators — zero asset paths, zero glyph deps
 // ────────────────────────────────────────────────────────────────────────────
 
 function makeStopIcon(label, color, size) {
@@ -109,56 +116,60 @@ function makeStopIcon(label, color, size) {
   var c = document.createElement('canvas');
   c.width = size; c.height = size;
   var ctx = c.getContext('2d');
-
   // White stroke ring
   ctx.beginPath(); ctx.arc(r, r, r - 1, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-
+  ctx.fillStyle = '#ffffff'; ctx.fill();
   // Filled circle
   ctx.beginPath(); ctx.arc(r, r, r - 3, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-
+  ctx.fillStyle = color; ctx.fill();
   // Number label
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold ' + Math.round(size * 0.38) + 'px -apple-system, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(label), r, r + 1);
-
   return ctx.getImageData(0, 0, size, size);
 }
 
-function makeDriverIcon(size) {
-  size = size || 48;
+// (4) Custom Navigation Puck — directional SVG-style arrow drawn on canvas
+//     Rotates via icon-rotate property bound to the GeoJSON bearing property
+function makeNavPuck(size) {
+  size = size || 64;
   var c = document.createElement('canvas');
   c.width = size; c.height = size;
   var ctx = c.getContext('2d');
   var cx = size / 2, cy = size / 2;
 
-  // Pulse ring
+  // Outer glow ring
   ctx.beginPath(); ctx.arc(cx, cy, size / 2 - 2, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
-  ctx.fill();
+  var glow = ctx.createRadialGradient(cx, cy, size * 0.15, cx, cy, size * 0.48);
+  glow.addColorStop(0, 'rgba(59, 130, 246, 0.30)');
+  glow.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
+  ctx.fillStyle = glow; ctx.fill();
 
-  // White halo
+  // White shadow behind arrow
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 12);
-  ctx.lineTo(cx + 9, cy + 8);
-  ctx.lineTo(cx - 9, cy + 8);
+  ctx.moveTo(cx, cy - 16);
+  ctx.lineTo(cx + 12, cy + 10);
+  ctx.lineTo(cx, cy + 4);
+  ctx.lineTo(cx - 12, cy + 10);
   ctx.closePath();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.restore();
 
-  // Blue triangle
+  // Blue directional arrow (SVG-style chevron)
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 9);
-  ctx.lineTo(cx + 7, cy + 6);
-  ctx.lineTo(cx - 7, cy + 6);
+  ctx.moveTo(cx, cy - 13);
+  ctx.lineTo(cx + 10, cy + 8);
+  ctx.lineTo(cx, cy + 2);
+  ctx.lineTo(cx - 10, cy + 8);
   ctx.closePath();
-  ctx.fillStyle = '#3b82f6';
-  ctx.fill();
+  ctx.fillStyle = '#3b82f6'; ctx.fill();
+
+  // White inner dot
+  ctx.beginPath(); ctx.arc(cx, cy - 1, 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
 
   return ctx.getImageData(0, 0, size, size);
 }
@@ -169,6 +180,10 @@ function makeDriverIcon(size) {
 
 var _layersReady = false;
 var _pendingMessages = [];
+var _drivingMode = false;
+var _userInteracting = false;
+var _interactionTimer = null;
+var _easeInFlight = false;
 
 function post(obj) {
   try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
@@ -180,7 +195,18 @@ var map = new maplibregl.Map({
   center: [${center[0]}, ${center[1]}],
   zoom: ${zoom},
   attributionControl: false,
-  failIfMajorPerformanceCaveat: false
+  failIfMajorPerformanceCaveat: false,
+  maxPitch: 70
+});
+
+// Track user touch to pause driving camera
+map.on('touchstart', function() { _userInteracting = true; clearTimeout(_interactionTimer); });
+map.on('touchend', function() {
+  _interactionTimer = setTimeout(function() { _userInteracting = false; }, 3000);
+});
+map.on('mousedown', function() { _userInteracting = true; clearTimeout(_interactionTimer); });
+map.on('mouseup', function() {
+  _interactionTimer = setTimeout(function() { _userInteracting = false; }, 3000);
 });
 
 function initLayers() {
@@ -192,141 +218,128 @@ function initLayers() {
   _layersReady = true;
   post({type:'log',msg:'initLayers — adding sources and layers'});
 
-  // Pre-generate stop icons (0–99) and add to map image catalog
+  // Pre-generate stop icons (0–30 + done variants) via canvas
   for (var i = 0; i <= 30; i++) {
     map.addImage('stop-' + i, makeStopIcon(i, '#6366f1', 44), {pixelRatio: 2});
     map.addImage('stop-done-' + i, makeStopIcon(i, '#22c55e', 36), {pixelRatio: 2});
   }
-  map.addImage('driver-icon', makeDriverIcon(48), {pixelRatio: 2});
+  // (4) Navigation puck icon
+  map.addImage('nav-puck', makeNavPuck(64), {pixelRatio: 2});
+
+  // ── (3) 3D Buildings — fill-extrusion, zoom 15+, semi-transparent ────────
+  map.addLayer({
+    id: 'buildings-3d',
+    type: 'fill-extrusion',
+    source: 'openmaptiles',
+    'source-layer': 'building',
+    minzoom: 15,
+    paint: {
+      'fill-extrusion-color': '#c8ccd0',
+      'fill-extrusion-height': ['coalesce', ['to-number', ['get', 'render_height']], 8],
+      'fill-extrusion-base': ['coalesce', ['to-number', ['get', 'render_min_height']], 0],
+      'fill-extrusion-opacity': 0.55
+    },
+    layout: { 'visibility': 'none' }
+  });
 
   // ── Stops source ─────────────────────────────────────────────────────────
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
 
-  // (3) Debug red circle layer — renders from the SAME source to isolate data vs icon issues
+  // Debug red circle layer
   map.addLayer({
-    id: 'stops-debug-circle',
-    type: 'circle',
-    source: 'stops',
-    paint: {
-      'circle-radius': 14,
-      'circle-color': '#ef4444',
-      'circle-stroke-width': 3,
-      'circle-stroke-color': '#ffffff',
-      'circle-opacity': 0.9
-    }
+    id: 'stops-debug-circle', type: 'circle', source: 'stops',
+    paint: {'circle-radius':14,'circle-color':'#ef4444','circle-stroke-width':3,'circle-stroke-color':'#ffffff','circle-opacity':0.9}
   });
 
   // Primary symbol layer — uses pre-loaded canvas images
   map.addLayer({
-    id: 'stops-icon',
-    type: 'symbol',
-    source: 'stops',
+    id: 'stops-icon', type: 'symbol', source: 'stops',
     layout: {
-      'icon-image': [
-        'case',
-        ['==', ['get', 'completed'], true],
-        ['concat', 'stop-done-', ['to-string', ['get', 'order']]],
-        ['concat', 'stop-', ['to-string', ['get', 'order']]]
-      ],
-      'icon-size': 1,
-      'icon-allow-overlap': true,
-      'icon-ignore-placement': true,
-      'icon-anchor': 'center'
+      'icon-image': ['case',['==',['get','completed'],true],['concat','stop-done-',['to-string',['get','order']]],['concat','stop-',['to-string',['get','order']]]],
+      'icon-size': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'center'
     }
   });
 
   // ── Route source ─────────────────────────────────────────────────────────
-  map.addSource('route', {type: 'geojson', data: {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  map.addSource('route', {type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#6366f1','line-width':5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
+  // Animated pulse overlay for driving mode
   map.addLayer({
-    id: 'route-line', type: 'line', source: 'route',
-    paint: {'line-color':'#6366f1','line-width':5,'line-opacity':0.85},
-    layout: {'line-join':'round','line-cap':'round'}
+    id: 'route-pulse', type: 'line', source: 'route',
+    paint: {'line-color':'#a5b4fc','line-width':3,'line-opacity':0.6,'line-dasharray':[0,4,3]},
+    layout: {'line-join':'round','line-cap':'round','visibility':'none'}
   });
 
-  // ── Traveled path source ─────────────────────────────────────────────────
-  map.addSource('traveled', {type: 'geojson', data: {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
-  map.addLayer({
-    id: 'traveled-line', type: 'line', source: 'traveled',
-    paint: {'line-color':'#22c55e','line-width':4,'line-opacity':0.7},
-    layout: {'line-join':'round','line-cap':'round'}
-  });
+  // ── Traveled path ────────────────────────────────────────────────────────
+  map.addSource('traveled',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  map.addLayer({id:'traveled-line',type:'line',source:'traveled',paint:{'line-color':'#22c55e','line-width':4,'line-opacity':0.7},layout:{'line-join':'round','line-cap':'round'}});
 
-  // ── Driver source ────────────────────────────────────────────────────────
-  map.addSource('driver', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
+  // ── Driver source + (4) Navigation puck layer ───────────────────────────
+  map.addSource('driver',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
     id: 'driver-pulse', type: 'circle', source: 'driver',
-    paint: {'circle-radius':20,'circle-color':'rgba(59,130,246,0.15)','circle-stroke-width':0}
+    paint: {'circle-radius':22,'circle-color':'rgba(59,130,246,0.12)','circle-stroke-width':0}
   });
   map.addLayer({
-    id: 'driver-icon-layer', type: 'symbol', source: 'driver',
+    id: 'driver-puck', type: 'symbol', source: 'driver',
     layout: {
-      'icon-image': 'driver-icon',
+      'icon-image': 'nav-puck',
       'icon-size': 1,
       'icon-rotate': ['coalesce', ['to-number', ['get', 'bearing']], 0],
       'icon-rotation-alignment': 'map',
+      'icon-pitch-alignment': 'map',
       'icon-allow-overlap': true,
       'icon-ignore-placement': true
     }
   });
 
   // ── Interaction handlers ─────────────────────────────────────────────────
-  map.on('click', 'stops-icon', function(e) {
-    if (e.features && e.features[0]) {
-      post({type:'stopClick', id: e.features[0].properties.id});
-    }
-  });
-  map.on('click', 'stops-debug-circle', function(e) {
-    if (e.features && e.features[0]) {
-      post({type:'stopClick', id: e.features[0].properties.id});
-    }
-  });
-
-  map.on('moveend', function() {
-    var c = map.getCenter();
-    post({type:'cameraIdle', lng:c.lng, lat:c.lat, zoom:map.getZoom()});
-  });
+  map.on('click','stops-icon',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
+  map.on('click','stops-debug-circle',function(e){if(e.features&&e.features[0])post({type:'stopClick',id:e.features[0].properties.id});});
+  map.on('moveend',function(){var c=map.getCenter();post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});});
 
   post({type:'ready'});
 
-  // Flush any messages that arrived before layers were ready
-  for (var m = 0; m < _pendingMessages.length; m++) {
-    processMessage(_pendingMessages[m]);
-  }
-  _pendingMessages = [];
+  // Flush pending
+  for(var m=0;m<_pendingMessages.length;m++) processMessage(_pendingMessages[m]);
+  _pendingMessages=[];
 }
 
-// Double-gate: wait for BOTH 'load' and first 'idle' event
-map.on('load', function() {
-  post({type:'log',msg:'map.on(load) fired'});
-  initLayers();
-});
+// Double-gate: load + idle
+map.on('load',function(){post({type:'log',msg:'map.on(load) fired'});initLayers();});
+map.on('idle',function(){if(!_layersReady){post({type:'log',msg:'map.on(idle) — retry initLayers'});initLayers();}});
 
-// Android fallback: if load fires but style isn't ready, idle catches it
-map.on('idle', function() {
-  if (!_layersReady) {
-    post({type:'log',msg:'map.on(idle) fired — retrying initLayers'});
-    initLayers();
+// ── Route pulse animation (runs continuously when driving mode is on) ────
+var _pulseFrame = 0;
+var _pulseRAF = null;
+var _pulseLastTime = 0;
+var _dashSeq = [
+  [0,4,3],[0.5,4,2.5],[1,4,2],[1.5,4,1.5],[2,4,1],[2.5,4,0.5],[3,4,0],
+  [0,0.5,3,3.5],[0,1,3,3],[0,1.5,3,2.5],[0,2,3,2],[0,2.5,3,1.5],[0,3,3,1],[0,3.5,3,0.5]
+];
+function animatePulse(time) {
+  if (time - _pulseLastTime > 80) {
+    _pulseLastTime = time;
+    _pulseFrame = (_pulseFrame + 1) % _dashSeq.length;
+    if (map.getLayer('route-pulse')) map.setPaintProperty('route-pulse','line-dasharray',_dashSeq[_pulseFrame]);
   }
-});
+  _pulseRAF = requestAnimationFrame(animatePulse);
+}
 
 // ────────────────────────────────────────────────────────────────────────────
-// Message handler from React Native
+// Message handler
 // ────────────────────────────────────────────────────────────────────────────
 
 function processMessage(d) {
   try {
     if (d.type === 'updateStops' && map.getSource('stops')) {
-      var fc = {type:'FeatureCollection', features: d.features || []};
+      var fc = {type:'FeatureCollection',features:d.features||[]};
       map.getSource('stops').setData(fc);
-      post({type:'log',msg:'updateStops: ' + fc.features.length + ' features'});
-
-      // Auto-fit bounds
+      post({type:'log',msg:'updateStops: '+fc.features.length+' features'});
       if (fc.features.length > 0) {
         var bounds = new maplibregl.LngLatBounds();
-        fc.features.forEach(function(f) {
-          if (f.geometry && f.geometry.coordinates) bounds.extend(f.geometry.coordinates);
-        });
-        if (!bounds.isEmpty()) map.fitBounds(bounds, {padding: 60, maxZoom: 15});
+        fc.features.forEach(function(f){if(f.geometry&&f.geometry.coordinates)bounds.extend(f.geometry.coordinates);});
+        if (!bounds.isEmpty()) map.fitBounds(bounds,{padding:60,maxZoom:15});
       }
     }
     if (d.type === 'updateRoute' && map.getSource('route')) {
@@ -337,42 +350,64 @@ function processMessage(d) {
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
       var feats = [];
-      if (d.location) {
-        feats = [{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{heading:d.location.heading}}];
-      }
+      if (d.location) feats=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{heading:d.location.heading||0}}];
       map.getSource('driver').setData({type:'FeatureCollection',features:feats});
     }
+
+    // ── (1) Navigation Camera POV + (2) Dynamic Bearing ──────────────────
+    if (d.type === 'drivingCamera') {
+      if (_userInteracting || _easeInFlight) return;
+      _easeInFlight = true;
+      map.easeTo({
+        center: d.center,
+        bearing: d.bearing || 0,
+        pitch: 60,
+        zoom: d.zoom || 16.5,
+        duration: 400,
+        easing: function(t) { return t * (2 - t); }  // ease-out quadratic
+      });
+      setTimeout(function() { _easeInFlight = false; }, 420);
+    }
+
+    // Enter/exit driving mode — toggles 3D buildings + route pulse
+    if (d.type === 'setDrivingMode') {
+      _drivingMode = !!d.enabled;
+      if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
+      // Start/stop pulse animation
+      if (_drivingMode && !_pulseRAF) { _pulseRAF = requestAnimationFrame(animatePulse); }
+      if (!_drivingMode && _pulseRAF) { cancelAnimationFrame(_pulseRAF); _pulseRAF = null; }
+      // Reset camera to 2D when exiting
+      if (!_drivingMode) {
+        map.easeTo({pitch:0,bearing:0,duration:600});
+      }
+    }
+
     if (d.type === 'flyTo') map.flyTo({center:d.center,zoom:d.zoom||14,bearing:d.bearing||0,pitch:d.pitch||0,duration:d.duration||1000});
     if (d.type === 'jumpTo') map.jumpTo({center:d.center,bearing:d.bearing||0,pitch:d.pitch||0});
     if (d.type === 'fitBounds') map.fitBounds(d.bounds,{padding:d.padding||60});
-    if (d.type === 'hideDebug') {
-      if (map.getLayer('stops-debug-circle')) map.setLayoutProperty('stops-debug-circle','visibility','none');
-    }
+    if (d.type === 'hideDebug') { if(map.getLayer('stops-debug-circle'))map.setLayoutProperty('stops-debug-circle','visibility','none'); }
     if (d.type === 'updateHUD') {
-      var hud = document.getElementById('hud');
-      if (d.speed != null) { hud.style.display='block'; document.getElementById('hud-speed').textContent = Math.round(d.speed); }
-      if (d.eta != null) { document.getElementById('hud-eta').textContent = d.eta < 1 ? '< 1 min' : Math.round(d.eta) + ' min'; }
-      if (d.distance) { document.getElementById('hud-dist').textContent = d.distance; }
-      if (d.turn) { document.getElementById('hud-turn').style.display='block'; document.getElementById('hud-turn').textContent = d.turn; }
-      else { document.getElementById('hud-turn').style.display='none'; }
-      if (d.speed == null && d.eta == null) { hud.style.display='none'; }
+      var hud=document.getElementById('hud');
+      if(d.speed!=null){hud.style.display='block';document.getElementById('hud-speed').textContent=Math.round(d.speed);}
+      if(d.eta!=null){document.getElementById('hud-eta').textContent=d.eta<1?'< 1 min':Math.round(d.eta)+' min';}
+      if(d.distance){document.getElementById('hud-dist').textContent=d.distance;}
+      if(d.turn){document.getElementById('hud-turn').style.display='block';document.getElementById('hud-turn').textContent=d.turn;}
+      else{document.getElementById('hud-turn').style.display='none';}
+      if(d.speed==null&&d.eta==null){hud.style.display='none';}
     }
   } catch(e) {
-    post({type:'error', message: e.toString()});
+    post({type:'error',message:e.toString()});
   }
 }
 
 window.handleMessage = function(msg) {
   try {
     var d = JSON.parse(msg);
-    if (!_layersReady) {
-      _pendingMessages.push(d);
-      post({type:'log',msg:'queued message (layers not ready): ' + d.type});
-      return;
-    }
+    if (!_layersReady) { _pendingMessages.push(d); return; }
     processMessage(d);
   } catch(e) {
-    post({type:'error', message:'handleMessage parse error: ' + e.toString()});
+    post({type:'error',message:'parse error: '+e.toString()});
   }
 };
 <\/script>
@@ -392,6 +427,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   const webViewRef = useRef<WebView>(null);
   const [mapReady, setMapReady] = useState(false);
   const debugHiddenRef = useRef(false);
+  const prevFollowRef = useRef(false);
 
   const html = React.useMemo(() => buildHtml(initialCenter, initialZoom), []);
 
@@ -409,7 +445,16 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     getMap: () => null,
   }), [sendMsg]);
 
-  // Sync stops
+  // ── Toggle driving mode (3D buildings + pulse) when followDriver changes ──
+  useEffect(() => {
+    if (!mapReady) return;
+    if (followDriver !== prevFollowRef.current) {
+      prevFollowRef.current = !!followDriver;
+      sendMsg({ type: 'setDrivingMode', enabled: !!followDriver });
+    }
+  }, [followDriver, mapReady, sendMsg]);
+
+  // ── Sync stops ────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!mapReady) return;
     const features = stops.map(s => ({
@@ -419,42 +464,48 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     }));
     sendMsg({ type: 'updateStops', features });
 
-    // Hide debug circles once symbol icons successfully render (after first data push)
     if (!debugHiddenRef.current && features.length > 0) {
       debugHiddenRef.current = true;
       setTimeout(() => sendMsg({ type: 'hideDebug' }), 3000);
     }
   }, [stops, mapReady, sendMsg]);
 
-  // Sync route
+  // ── Sync route ────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!mapReady) return;
     sendMsg({ type: 'updateRoute', coordinates: routeCoordinates || [] });
   }, [routeCoordinates, mapReady, sendMsg]);
 
-  // Sync traveled path
+  // ── Sync traveled path ────────────────────────────────────────────────────
   useEffect(() => {
     if (!mapReady) return;
     sendMsg({ type: 'updateTraveled', coordinates: traveledPath || [] });
   }, [traveledPath, mapReady, sendMsg]);
 
-  // Sync driver location
+  // ── Sync driver location + (1)(2) driving camera with look-ahead ─────────
   useEffect(() => {
     if (!mapReady) return;
+    // Always update the driver GeoJSON marker position
     sendMsg({ type: 'updateDriver', location: driverLocation });
+
+    // In driving mode: use easeTo with look-ahead offset for Google-Maps-style POV
     if (driverLocation && followDriver) {
+      const hdg = driverLocation.heading ?? 0;
+      const rad = hdg * Math.PI / 180;
+      // Offset center in the direction of travel so driver sits in bottom third
+      const lng = driverLocation.longitude + Math.sin(rad) * LOOK_AHEAD;
+      const lat = driverLocation.latitude + Math.cos(rad) * LOOK_AHEAD;
+
       sendMsg({
-        type: 'flyTo',
-        center: [driverLocation.longitude, driverLocation.latitude],
-        bearing: driverLocation.heading,
-        pitch: 45,
-        zoom: 16,
-        duration: 1000,
+        type: 'drivingCamera',
+        center: [lng, lat],
+        bearing: hdg,
+        zoom: 16.5,
       });
     }
   }, [driverLocation, followDriver, mapReady, sendMsg]);
 
-  // Sync HUD
+  // ── Sync HUD ──────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!mapReady) return;
     sendMsg({
@@ -466,7 +517,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     });
   }, [speed, etaMinutes, distanceRemaining, nextTurn, mapReady, sendMsg]);
 
-  // Handle messages from WebView
+  // ── Handle messages from WebView ──────────────────────────────────────────
   const onMessage = useCallback((event: { nativeEvent: { data: string } }) => {
     try {
       const msg = JSON.parse(event.nativeEvent.data);

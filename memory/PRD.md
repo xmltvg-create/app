@@ -7,7 +7,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Frontend**: React Native / Expo (file-based routing via expo-router)
 - **Backend**: FastAPI + Motor (async MongoDB)
 - **Map (Web)**: `react-map-gl` v8.1 + `maplibre-gl` v5.22 (`DeliveryMap.tsx`) — WebGL-only rendering
-- **Map (Android/iOS)**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS v4.7.1 (CDN), canvas-generated icons, hardware-accelerated
+- **Map (Android/iOS)**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS v4.7.1 (CDN), canvas icons, 3D driving mode
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
@@ -21,22 +21,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] Route overview / fit bounds
 - [x] Stop details modal (edit address, re-geocode, delete)
 - [x] Deployment health probes (/ready, /live)
-- [x] DeliveryMap component (react-map-gl) — WebGL-only layers, uncontrolled camera (2026-04-10)
-- [x] DeliveryMap integrated into main app — Replaces legacy WebView/iframe (2026-04-10)
-- [x] Driver triangle marker — Symbol layer with heading rotation (2026-04-10)
-- [x] Driving mode enhancements — 3D buildings, smooth flyTo, speed/ETA HUD, animated route pulse (2026-04-10)
-- [x] HUD wired to live data — Speed/ETA/distance/turn from navigation API (2026-04-10)
+- [x] DeliveryMap component (react-map-gl) — WebGL-only layers (2026-04-10)
+- [x] Driving mode enhancements (web) — 3D buildings, smooth flyTo, HUD, pulse (2026-04-10)
 - [x] OpenAI TTS voice navigation — Backend `/api/tts` with Emergent LLM Key (2026-04-10)
-- [x] Deployment build fixes — Removed eslint devDeps, created native map stub, OSRM .gitignore (2026-04-11)
-- [x] **Android native map overhaul** (2026-04-12):
-  - Canvas-generated stop icons via `map.addImage()` — no asset paths, no glyph dependencies
-  - Strict style-load double-gating (`load` + `idle` + `isStyleLoaded()` check)
-  - Red debug circle layer (`stops-debug-circle`) on same source for isolation testing
-  - Message queue for data arriving before layers are ready
-  - Hardware acceleration plugin (`withHardwareAcceleration.js`) + `androidLayerType="hardware"` WebView prop
-  - Driver icon drawn as canvas triangle (no Unicode font dependency)
-  - Double JSON.stringify for safe `injectJavaScript` escaping
-  - `mixedContentMode="always"` for CDN tile/script loading
+- [x] Deployment build fixes — eslint, native stub, OSRM .gitignore (2026-04-11)
+- [x] Android native map — canvas icons, style-load gating, debug circles, HW accel (2026-04-12)
+- [x] **3D Driving Mode (native)** (2026-04-12):
+  - Navigation Camera POV: pitch 60, look-ahead offset (LOOK_AHEAD=0.0004) placing driver in bottom third
+  - Dynamic Bearing: smooth `map.easeTo()` with 400ms ease-out-quad, user interaction pauses auto-follow for 3s
+  - 3D Buildings: fill-extrusion layer at zoom 15+, opacity 0.55, toggled via `setDrivingMode` message
+  - Custom Navigation Puck: canvas-drawn directional chevron arrow with glow ring, rotates via `icon-rotate` bound to heading
+  - Animated route pulse overlay (line-dasharray cycling at ~12fps)
+  - `maxPitch: 70` enabled on the MapLibre instance
 
 ## Key Files
 | File | Purpose |
