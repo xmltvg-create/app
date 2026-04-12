@@ -82,6 +82,7 @@ interface DeliveryMapProps {
 // ─── Map Styles ───────────────────────────────────────────────────────────────
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
 // ─── Layer Styles (static objects — never recreated) ──────────────────────────
 
@@ -232,6 +233,83 @@ const building3dLayer: LayerProps = {
       13, 0.3,
       15, 0.6,
       17, 0.75,
+    ],
+  },
+};
+
+// ─── Self-hosted building tile loader ──────────────────────────────────────────
+// Fetches GeoJSON tiles from /api/tiles/buildings/{z}/{x}/{y}.json based on viewport
+
+const BUILDING_TILE_ZOOM = 14;
+const _tileCache = new Map<string, GeoJSON.Feature[]>();
+
+function lngToTileX(lng: number, z: number): number {
+  return Math.floor((lng + 180) / 360 * (1 << z));
+}
+function latToTileY(lat: number, z: number): number {
+  const r = Math.PI / 180 * lat;
+  return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * (1 << z));
+}
+
+async function fetchBuildingTiles(bounds: { west: number; south: number; east: number; north: number }): Promise<GeoJSON.FeatureCollection> {
+  const z = BUILDING_TILE_ZOOM;
+  const xMin = lngToTileX(bounds.west, z);
+  const xMax = lngToTileX(bounds.east, z);
+  const yMin = latToTileY(bounds.north, z);
+  const yMax = latToTileY(bounds.south, z);
+
+  const features: GeoJSON.Feature[] = [];
+  const fetches: Promise<void>[] = [];
+
+  for (let x = xMin; x <= xMax; x++) {
+    for (let y = yMin; y <= yMax; y++) {
+      const key = `${z}/${x}/${y}`;
+      if (_tileCache.has(key)) {
+        features.push(..._tileCache.get(key)!);
+        continue;
+      }
+      fetches.push(
+        fetch(`${BACKEND_URL}/api/tiles/buildings/${key}.json`)
+          .then(r => r.json())
+          .then((fc: GeoJSON.FeatureCollection) => {
+            _tileCache.set(key, fc.features);
+            features.push(...fc.features);
+          })
+          .catch(() => { _tileCache.set(key, []); })
+      );
+    }
+  }
+  await Promise.all(fetches);
+  return { type: 'FeatureCollection', features };
+}
+
+// Self-hosted building extrusion layer (reads from the 'buildings-self' GeoJSON source)
+const selfHostedBuildingLayer: LayerProps = {
+  id: 'buildings-self-3d',
+  type: 'fill-extrusion',
+  paint: {
+    'fill-extrusion-color': [
+      'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'render_height']], 8],
+      0, '#d4d4d8',
+      6, '#c4b5a0',   // warm — houses
+      15, '#a1a1aa',   // mid-rise
+      40, '#78716c',   // tall
+      100, '#64748b',  // high-rise
+    ],
+    'fill-extrusion-height': [
+      'interpolate', ['linear'], ['zoom'],
+      13, 0,
+      15, ['*', 0.5, ['coalesce', ['to-number', ['get', 'render_height']], 8]],
+      16, ['coalesce', ['to-number', ['get', 'render_height']], 8],
+    ],
+    'fill-extrusion-base': [
+      'coalesce', ['to-number', ['get', 'render_min_height']], 0,
+    ],
+    'fill-extrusion-opacity': [
+      'interpolate', ['linear'], ['zoom'],
+      13, 0.35,
+      15, 0.65,
+      17, 0.8,
     ],
   },
 };
@@ -421,6 +499,8 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   const interactionTimer = useRef<ReturnType<typeof setTimeout>>();
   const isFlyingRef = useRef(false);
   const [buildings3d, setBuildings3d] = useState(false);
+  const [selfHostedBuildings, setSelfHostedBuildings] = useState<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
+  const loadingTilesRef = useRef(false);
 
   // Enable 3D buildings automatically when following driver
   useEffect(() => {
@@ -535,7 +615,24 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     }
     const center = evt.viewState;
     onCameraIdle?.({ lng: center.longitude, lat: center.latitude }, center.zoom);
-  }, [onCameraIdle]);
+
+    // Load self-hosted building tiles for the visible viewport
+    if (buildings3d && center.zoom >= 13 && !loadingTilesRef.current) {
+      const map = mapRef.current?.getMap();
+      if (map) {
+        const bounds = map.getBounds();
+        loadingTilesRef.current = true;
+        fetchBuildingTiles({
+          west: bounds.getWest(),
+          south: bounds.getSouth(),
+          east: bounds.getEast(),
+          north: bounds.getNorth(),
+        }).then(fc => {
+          setSelfHostedBuildings(fc);
+        }).finally(() => { loadingTilesRef.current = false; });
+      }
+    }
+  }, [onCameraIdle, buildings3d]);
 
   // ── Stop click handler ─────────────────────────────────────────────────────
 
@@ -585,9 +682,16 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         attributionControl={false}
         reuseMaps
       >
-        {/* (a) 3D Buildings — only rendered during navigation follow mode */}
+        {/* (a) 3D Buildings — base map (openmaptiles) as fallback */}
         {buildings3d && (
           <Layer {...building3dLayer} />
+        )}
+
+        {/* Self-hosted building tiles — richer height data from Queensland OSM */}
+        {buildings3d && selfHostedBuildings.features.length > 0 && (
+          <Source id="buildings-self" type="geojson" data={selfHostedBuildings}>
+            <Layer {...selfHostedBuildingLayer} />
+          </Source>
         )}
 
         {/* Route driving line */}
