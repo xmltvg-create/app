@@ -3,8 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
-// DEV MODE: Skip authentication for development
-const DEV_MODE = true;
+// DEV MODE: Read from env, defaults to false for production builds
+const DEV_MODE = (process.env.EXPO_PUBLIC_DEV_MODE || 'false').toLowerCase() === 'true';
 const DEV_USER = {
   user_id: 'dev-user-123',
   email: 'dev@example.com',
