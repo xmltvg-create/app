@@ -111,29 +111,59 @@ function buildHtml(center: [number, number], zoom: number): string {
 // ────────────────────────────────────────────────────────────────────────────
 
 function makeStopIcon(label, color, size) {
-  size = size || 44;
-  var r = size / 2;
+  size = size || 56;
+  var w = size;
+  var h = Math.round(size * 1.35);
   var c = document.createElement('canvas');
-  c.width = size; c.height = size;
+  c.width = w; c.height = h;
   var ctx = c.getContext('2d');
+  var cx = w / 2;
+  var r = w * 0.42;
+  var tipY = h - 4;
+
   // Drop shadow
-  ctx.beginPath(); ctx.arc(r, r + 1, r - 1, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
-  // White stroke ring
-  ctx.beginPath(); ctx.arc(r, r, r - 1, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff'; ctx.fill();
-  // Filled outer circle
-  ctx.beginPath(); ctx.arc(r, r, r - 3, 0, Math.PI * 2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+  ctx.beginPath();
+  ctx.arc(cx, r + 3, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.quadraticCurveTo(cx, tipY + 2, cx, tipY);
+  ctx.quadraticCurveTo(cx, tipY + 2, cx + r * Math.cos(Math.PI * 0.15), r + 3 + r * Math.sin(Math.PI * 0.15));
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fill();
+  ctx.restore();
+
+  // Main pin body — teardrop shape
+  ctx.beginPath();
+  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
+  ctx.quadraticCurveTo(cx, tipY, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
+  ctx.closePath();
   ctx.fillStyle = color; ctx.fill();
-  // White inner dot
-  ctx.beginPath(); ctx.arc(r, r, size * 0.14, 0, Math.PI * 2);
+
+  // 3D highlight — lighter gradient on left side
+  var grad = ctx.createLinearGradient(cx - r, 0, cx + r, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0.30)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.08)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.15)');
+  ctx.beginPath();
+  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
+  ctx.quadraticCurveTo(cx, tipY, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
+  ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+
+  // White inner circle (the hole in the pin)
+  var innerR = r * 0.42;
+  ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
-  // Number label on top
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold ' + Math.round(size * 0.36) + 'px -apple-system, system-ui, sans-serif';
+
+  // Number label inside the white circle
+  ctx.fillStyle = color;
+  ctx.font = 'bold ' + Math.round(innerR * 1.3) + 'px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(label), r, r + 1);
-  return ctx.getImageData(0, 0, size, size);
+  ctx.fillText(String(label), cx, r + 3);
+
+  return ctx.getImageData(0, 0, w, h);
 }
 
 // (4) Custom Navigation Puck — directional SVG-style arrow drawn on canvas
