@@ -130,22 +130,56 @@ const traveledLineLayer: LayerProps = {
   },
 };
 
-const stopCircleLayer: LayerProps = {
-  id: 'stops-circle',
+// ─── Stop pin layers (Method A: stacked circles for classic red pin) ──────────
+// Bottom: red outer pin (#e53e31), Top: white inner dot — pure WebGL, zero DOM markers
+
+const stopPinShadowLayer: LayerProps = {
+  id: 'stops-shadow',
   type: 'circle',
   paint: {
     'circle-radius': [
-      'case',
-      ['==', ['get', 'completed'], true], 8,
-      10,
+      'interpolate', ['linear'], ['zoom'],
+      10, 8,
+      14, 12,
+      18, 16,
+    ],
+    'circle-color': 'rgba(0, 0, 0, 0.25)',
+    'circle-blur': 0.6,
+    'circle-translate': [0, 2],
+  },
+};
+
+const stopPinOuterLayer: LayerProps = {
+  id: 'stops-pin-outer',
+  type: 'circle',
+  paint: {
+    'circle-radius': [
+      'interpolate', ['linear'], ['zoom'],
+      10, 7,
+      14, 11,
+      18, 15,
     ],
     'circle-color': [
       'case',
       ['==', ['get', 'completed'], true], '#22c55e',
-      '#6366f1',
+      '#e53e31',
     ],
     'circle-stroke-width': 2,
     'circle-stroke-color': '#ffffff',
+  },
+};
+
+const stopPinInnerLayer: LayerProps = {
+  id: 'stops-pin-inner',
+  type: 'circle',
+  paint: {
+    'circle-radius': [
+      'interpolate', ['linear'], ['zoom'],
+      10, 2.5,
+      14, 4,
+      18, 5.5,
+    ],
+    'circle-color': '#ffffff',
   },
 };
 
@@ -154,16 +188,22 @@ const stopLabelLayer: LayerProps = {
   type: 'symbol',
   layout: {
     'text-field': ['to-string', ['get', 'order']],
-    'text-size': 11,
+    'text-size': [
+      'interpolate', ['linear'], ['zoom'],
+      10, 8,
+      14, 11,
+      18, 14,
+    ],
     'text-font': ['Open Sans Bold'],
     'text-allow-overlap': true,
     'text-ignore-placement': true,
     'text-anchor': 'center',
+    'text-offset': [0, -0.05],
   },
   paint: {
     'text-color': '#ffffff',
-    'text-halo-color': 'rgba(0,0,0,0.5)',
-    'text-halo-width': 1,
+    'text-halo-color': 'rgba(0,0,0,0.4)',
+    'text-halo-width': 0.8,
   },
 };
 
@@ -499,6 +539,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   const interactionTimer = useRef<ReturnType<typeof setTimeout>>();
   const isFlyingRef = useRef(false);
   const [buildings3d, setBuildings3d] = useState(false);
+  const [styleLoaded, setStyleLoaded] = useState(false);
   const [selfHostedBuildings, setSelfHostedBuildings] = useState<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
   const loadingTilesRef = useRef(false);
 
@@ -661,10 +702,11 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }), []); // intentionally empty — only read on mount
 
   const handleLoad = useCallback((_evt: MapLibreEvent) => {
+    setStyleLoaded(true);
     onMapReady?.();
   }, [onMapReady]);
 
-  const interactiveLayerIds = useMemo(() => ['stops-circle', 'stops-label'], []);
+  const interactiveLayerIds = useMemo(() => ['stops-pin-outer', 'stops-pin-inner', 'stops-label'], []);
 
   return (
     <View style={{ flex: 1 }}>
@@ -706,11 +748,15 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           <Layer {...traveledLineLayer} />
         </Source>
 
-        {/* Delivery stops */}
-        <Source id="stops" type="geojson" data={stopsGeoJSON}>
-          <Layer {...stopCircleLayer} />
-          <Layer {...stopLabelLayer} />
-        </Source>
+        {/* Delivery stops — stacked WebGL circles (Method A: red pin + white inner) */}
+        {styleLoaded && (
+          <Source id="stops" type="geojson" data={stopsGeoJSON}>
+            <Layer {...stopPinShadowLayer} />
+            <Layer {...stopPinOuterLayer} />
+            <Layer {...stopPinInnerLayer} />
+            <Layer {...stopLabelLayer} />
+          </Source>
+        )}
 
         {/* Driver location puck */}
         <Source id="driver" type="geojson" data={driverGeoJSON}>
