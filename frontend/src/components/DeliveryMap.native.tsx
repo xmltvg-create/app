@@ -159,7 +159,7 @@ function makeStopIcon(label, color, size) {
 
   // Number label inside the white circle
   ctx.fillStyle = color;
-  ctx.font = 'bold ' + Math.round(innerR * 1.3) + 'px -apple-system, system-ui, sans-serif';
+  ctx.font = 'bold ' + Math.round(innerR * 1.8) + 'px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(label), cx, r + 3);
 
