@@ -1,37 +1,26 @@
-import React, { useRef } from 'react';
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Tabs, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, PanResponder, View } from 'react-native';
-
-const TAB_ROUTES = ['/(tabs)', '/(tabs)/stops', '/(tabs)/profile'];
-const TAB_NAMES = ['index', 'stops', 'profile'];
+import { Platform, StatusBar } from 'react-native';
+import * as NavigationBar from 'expo-navigation-bar';
 
 export default function TabLayout() {
-  const router = useRouter();
   const pathname = usePathname();
-  const swipeStartX = useRef(0);
+  const isMapTab = pathname === '/' || pathname === '';
 
-  // Determine current tab index from pathname
-  const currentIndex = pathname === '/stops' ? 1 : pathname === '/profile' ? 2 : 0;
+  // Immersive mode: hide system bars on map tab, show on other tabs
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_evt, gestureState) => {
-        return Math.abs(gestureState.dx) > 30 && Math.abs(gestureState.dy) < 40;
-      },
-      onPanResponderRelease: (_evt, gestureState) => {
-        if (gestureState.dx < -80) {
-          // Swipe left → next tab
-          const next = Math.min(currentIndex + 1, TAB_ROUTES.length - 1);
-          if (next !== currentIndex) router.replace(TAB_ROUTES[next] as any);
-        } else if (gestureState.dx > 80) {
-          // Swipe right → previous tab
-          const prev = Math.max(currentIndex - 1, 0);
-          if (prev !== currentIndex) router.replace(TAB_ROUTES[prev] as any);
-        }
-      },
-    })
-  ).current;
+    if (isMapTab) {
+      StatusBar.setHidden(true, 'fade');
+      NavigationBar.setVisibilityAsync('hidden');
+      NavigationBar.setBehaviorAsync('overlay-swipe');
+    } else {
+      StatusBar.setHidden(false, 'fade');
+      NavigationBar.setVisibilityAsync('visible');
+    }
+  }, [isMapTab]);
 
   return (
     <Tabs
