@@ -110,6 +110,56 @@ function buildHtml(center: [number, number], zoom: number): string {
 // (1) Canvas-based icon generators — zero asset paths, zero glyph deps
 // ────────────────────────────────────────────────────────────────────────────
 
+// Completed stop icon — grey pin with white checkmark tick
+function makeCompletedIcon(size) {
+  size = size || 64;
+  var w = size;
+  var h = Math.round(size * 1.35);
+  var c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  var ctx = c.getContext('2d');
+  var cx = w / 2;
+  var r = w * 0.44;
+  var tipY = h - 3;
+
+  // Drop shadow
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.2)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+  ctx.beginPath();
+  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.quadraticCurveTo(cx, tipY + 2, cx, tipY);
+  ctx.quadraticCurveTo(cx, tipY + 2, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,0,0,0.1)'; ctx.fill();
+  ctx.restore();
+
+  // Grey pin body
+  ctx.beginPath();
+  ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
+  ctx.quadraticCurveTo(cx, tipY, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
+  ctx.closePath();
+  ctx.fillStyle = '#9ca3af'; ctx.fill();
+
+  // White inner circle
+  var innerR = r * 0.62;
+  ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+
+  // Green checkmark tick
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = size * 0.07;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - innerR * 0.45, r + 2);
+  ctx.lineTo(cx - innerR * 0.05, r + 2 + innerR * 0.35);
+  ctx.lineTo(cx + innerR * 0.5, r + 2 - innerR * 0.35);
+  ctx.stroke();
+
+  return ctx.getImageData(0, 0, w, h);
+}
+
 function makeStopIcon(label, color, size) {
   size = size || 76;
   var w = size;
@@ -296,7 +346,7 @@ function initLayers() {
   // Pre-generate common stop icons (0–9) at init; rest created on-demand
   for (var i = 0; i <= 9; i++) {
     map.addImage('stop-' + i, makeStopIcon(i, '#e53e31', 44), {pixelRatio: 2});
-    map.addImage('stop-done-' + i, makeStopIcon(i, '#22c55e', 36), {pixelRatio: 2});
+    map.addImage('stop-done-' + i, makeCompletedIcon(64), {pixelRatio: 2});
   }
   // (4) Navigation puck icon
   map.addImage('nav-puck', makeNavPuck(64), {pixelRatio: 2});
@@ -453,7 +503,7 @@ function processMessage(d) {
         var key = 'stop-' + order;
         var keyDone = 'stop-done-' + order;
         if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 44), {pixelRatio: 2});
-        if (!map.hasImage(keyDone)) map.addImage(keyDone, makeStopIcon(order, '#22c55e', 36), {pixelRatio: 2});
+        if (!map.hasImage(keyDone)) map.addImage(keyDone, makeCompletedIcon(64), {pixelRatio: 2});
       });
       var fc = {type:'FeatureCollection',features:d.features||[]};
       map.getSource('stops').setData(fc);
