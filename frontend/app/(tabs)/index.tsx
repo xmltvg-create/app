@@ -654,6 +654,7 @@ export default function RouteScreen() {
   
   // Start freehand drawing
   const startFreehandDrawing = () => {
+    console.log('[Lasso] startFreehandDrawing called, setting isActivelyDrawing=true');
     setIsActivelyDrawing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
