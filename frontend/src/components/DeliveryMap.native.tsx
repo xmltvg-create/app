@@ -491,18 +491,18 @@ function initLayers() {
     map.getSource('lasso').setData({type:'Feature',properties:{},geometry:geom});
   }
 
+  var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
+
   function finishLasso(){
-    if(_drawCoords.length<5)return;
+    if(_drawCoords.length<3)return;
     var poly=_drawCoords.concat([_drawCoords[0]]);
-    var src=map.getSource('stops');
     var stopIds=[];
-    if(src&&src._data&&src._data.features){
-      src._data.features.forEach(function(f){
-        if(f.geometry&&f.geometry.coordinates&&!f.properties.completed){
-          if(pointInPoly(f.geometry.coordinates,poly))stopIds.push(f.properties.id);
-        }
-      });
-    }
+    _stopsFeatures.forEach(function(f){
+      if(f.geometry&&f.geometry.coordinates&&!f.properties.completed){
+        if(pointInPoly(f.geometry.coordinates,poly))stopIds.push(f.properties.id);
+      }
+    });
+    post({type:'log',msg:'finishLasso: '+_drawCoords.length+' pts, checked '+_stopsFeatures.length+' stops, found '+stopIds.length});
     post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length});
     setTimeout(function(){
       _drawCoords=[];
@@ -576,6 +576,8 @@ function animatePulse(time) {
 function processMessage(d) {
   try {
     if (d.type === 'updateStops' && map.getSource('stops')) {
+      // Store features for lasso point-in-polygon
+      _stopsFeatures = (d.features || []).slice();
       // On-demand icon generation for any order number not yet in the image catalog
       (d.features||[]).forEach(function(f) {
         var order = f.properties && f.properties.order;
