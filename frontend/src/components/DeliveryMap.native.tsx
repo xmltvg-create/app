@@ -44,6 +44,7 @@ export interface DeliveryMapRef {
   flyTo: (center: [number, number], opts?: { zoom?: number; bearing?: number; pitch?: number; duration?: number }) => void;
   jumpTo: (center: [number, number], opts?: { bearing?: number; pitch?: number }) => void;
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
+  setDrawingMode: (enabled: boolean) => void;
   getMap: () => null;
 }
 
@@ -731,6 +732,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     flyTo: (center, opts) => sendMsg({ type: 'flyTo', center, ...opts }),
     jumpTo: (center, opts) => sendMsg({ type: 'jumpTo', center, ...opts }),
     fitBounds: (bounds, padding) => sendMsg({ type: 'fitBounds', bounds, padding }),
+    setDrawingMode: (enabled: boolean) => sendMsg({ type: 'setDrawingMode', enabled }),
     getMap: () => null,
   }), [sendMsg]);
 

@@ -655,8 +655,9 @@ export default function RouteScreen() {
   
   // Start freehand drawing
   const startFreehandDrawing = () => {
-    console.log('[Lasso] startFreehandDrawing called, setting isActivelyDrawing=true');
+    console.log('[Lasso] startFreehandDrawing called — imperative setDrawingMode(true)');
     setIsActivelyDrawing(true);
+    mapRef.current?.setDrawingMode(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
   
@@ -664,6 +665,7 @@ export default function RouteScreen() {
   const stopFreehandDrawing = () => {
     console.log('[Lasso] stopFreehandDrawing: setting isActivelyDrawing=false');
     setIsActivelyDrawing(false);
+    mapRef.current?.setDrawingMode(false);
   };
   
   // Handle completing a lasso drawing
@@ -672,6 +674,7 @@ export default function RouteScreen() {
     
     console.log('[Lasso] completeLassoDrawing: setting isActivelyDrawing=false');
     setIsActivelyDrawing(false);
+    mapRef.current?.setDrawingMode(false);
     
     // Find stops inside the polygon
     const stopsInside = stops.filter(stop => 
@@ -1724,7 +1727,6 @@ export default function RouteScreen() {
           followDriver={mapFollowDriver}
           onStopClick={handleMapStopClick}
           onMapReady={() => setIsMapReady(true)}
-          drawingMode={isActivelyDrawing}
           onLassoComplete={(stopIds: string[]) => {
             if (stopIds.length > 0) {
               const polygon = stopIds.map(() => ({ lat: 0, lng: 0 }));
@@ -1740,6 +1742,7 @@ export default function RouteScreen() {
                 }]);
                 setIsDrawing(false);
                 setIsActivelyDrawing(false);
+                mapRef.current?.setDrawingMode(false);
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               }
             }
