@@ -508,52 +508,39 @@ function initLayers() {
     },600);
   }
 
-  var _mapCanvas=map.getCanvas();
-  var _mapContainer=map.getContainer();
-  _mapContainer.addEventListener('touchstart',function(e){
+  // ── Lasso drawing via MapLibre events (works reliably on Android WebView) ──
+  map.on('touchstart',function(e){
     if(!_drawActive)return;
-    e.preventDefault();e.stopPropagation();
-    var t=e.touches[0];var rect=_mapContainer.getBoundingClientRect();
-    var pt=map.unproject([t.clientX-rect.left,t.clientY-rect.top]);
-    _drawCoords=[[ pt.lng,pt.lat ]];
+    _drawCoords=[[e.lngLat.lng,e.lngLat.lat]];
     _drawThrottle=0;
     updateLasso();
-    post({type:'log',msg:'lasso touchstart: '+pt.lng.toFixed(4)+','+pt.lat.toFixed(4)});
-  },{passive:false,capture:true});
-
-  _mapContainer.addEventListener('touchmove',function(e){
+    post({type:'log',msg:'lasso touchstart: '+e.lngLat.lng.toFixed(4)+','+e.lngLat.lat.toFixed(4)});
+  });
+  map.on('touchmove',function(e){
     if(!_drawActive||_drawCoords.length===0)return;
-    e.preventDefault();e.stopPropagation();
     _drawThrottle++;
-    if(_drawThrottle%3!==0)return;
-    var t=e.touches[0];var rect=_mapContainer.getBoundingClientRect();
-    var pt=map.unproject([t.clientX-rect.left,t.clientY-rect.top]);
-    _drawCoords.push([pt.lng,pt.lat]);
+    if(_drawThrottle%2!==0)return;
+    _drawCoords.push([e.lngLat.lng,e.lngLat.lat]);
     updateLasso();
-  },{passive:false,capture:true});
-
-  _mapContainer.addEventListener('touchend',function(e){
+  });
+  map.on('touchend',function(e){
     if(!_drawActive||_drawCoords.length<3)return;
-    e.preventDefault();
     post({type:'log',msg:'lasso touchend: '+_drawCoords.length+' points'});
     finishLasso();
-  },{passive:false,capture:true});
-
-  _mapContainer.addEventListener('mousedown',function(e){
+  });
+  map.on('mousedown',function(e){
     if(!_drawActive)return;
-    var pt=map.unproject([e.offsetX,e.offsetY]);
-    _drawCoords=[[pt.lng,pt.lat]];
+    _drawCoords=[[e.lngLat.lng,e.lngLat.lat]];
     _drawThrottle=0;
     updateLasso();
   });
-  _mapContainer.addEventListener('mousemove',function(e){
-    if(!_drawActive||_drawCoords.length===0||!(e.buttons&1))return;
-    _drawThrottle++;if(_drawThrottle%3!==0)return;
-    var pt=map.unproject([e.offsetX,e.offsetY]);
-    _drawCoords.push([pt.lng,pt.lat]);
+  map.on('mousemove',function(e){
+    if(!_drawActive||_drawCoords.length===0||!e.originalEvent.buttons)return;
+    _drawThrottle++;if(_drawThrottle%2!==0)return;
+    _drawCoords.push([e.lngLat.lng,e.lngLat.lat]);
     updateLasso();
   });
-  _mapContainer.addEventListener('mouseup',function(e){
+  map.on('mouseup',function(e){
     if(!_drawActive||_drawCoords.length<3)return;
     finishLasso();
   });
