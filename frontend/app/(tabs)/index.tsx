@@ -649,9 +649,10 @@ export default function RouteScreen() {
     setIsDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
-    // Clear lasso polygon from map when exiting refine mode
+    // Clear all section polygons + lasso from map when exiting refine mode
     mapRef.current?.setDrawingMode(false);
     mapRef.current?.clearLasso();
+    mapRef.current?.clearAllSectionPolygons();
     // Ensure sidebar is expanded when it reappears
     setSidebarExpanded(true);
     sidebarAnim.setValue(1);
@@ -843,6 +844,8 @@ export default function RouteScreen() {
   // Undo last section
   const undoLastSection = () => {
     if (drawnSections.length === 0) return;
+    const lastSection = drawnSections[drawnSections.length - 1];
+    mapRef.current?.removeSectionPolygon(lastSection.id);
     setDrawnSections(prev => prev.slice(0, -1));
     mapRef.current?.clearLasso();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -852,6 +855,7 @@ export default function RouteScreen() {
   const clearAllSections = () => {
     setDrawnSections([]);
     setCurrentDrawPath([]);
+    mapRef.current?.clearAllSectionPolygons();
     mapRef.current?.clearLasso();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
@@ -1733,19 +1737,23 @@ export default function RouteScreen() {
           followDriver={mapFollowDriver}
           onStopClick={handleMapStopClick}
           onMapReady={() => setIsMapReady(true)}
-          onLassoComplete={(stopIds: string[]) => {
+          onLassoComplete={(stopIds: string[], polygon: number[][]) => {
             if (stopIds.length > 0) {
-              const polygon = stopIds.map(() => ({ lat: 0, lng: 0 }));
               const alreadySelectedIds = new Set(drawnSections.flatMap(s => s.stopIds));
               const newStopIds = stopIds.filter(id => !alreadySelectedIds.has(id));
               if (newStopIds.length > 0) {
                 const sectionNumber = drawnSections.length + 1;
+                const color = SECTION_COLORS[(sectionNumber - 1) % SECTION_COLORS.length];
+                const label = 'Section ' + sectionNumber;
                 setDrawnSections(prev => [...prev, {
                   id: sectionNumber,
                   stopIds: newStopIds,
-                  color: SECTION_COLORS[(sectionNumber - 1) % SECTION_COLORS.length],
-                  polygon: [],
+                  color,
+                  polygon: polygon || [],
                 }]);
+                // Persist section polygon on map with color + label
+                mapRef.current?.clearLasso();
+                mapRef.current?.addSectionPolygon(sectionNumber, polygon, color, label);
                 setIsDrawing(false);
                 setIsActivelyDrawing(false);
                 mapRef.current?.setDrawingMode(false);

@@ -304,7 +304,37 @@ function finishLasso(){
     }
   });
   post({type:'log',msg:'finishLasso: '+_drawCoords.length+' pts, checked '+_stopsFeatures.length+' stops, found '+stopIds.length});
-  post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length});
+  post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length,polygon:poly});
+}
+
+var _sectionIds=[];
+function addSectionPoly(id,coords,color,label){
+  var sid='section-'+id;
+  removeSectionPoly(id);
+  var feat={type:'Feature',properties:{label:label||''},geometry:{type:'Polygon',coordinates:[coords]}};
+  map.addSource(sid,{type:'geojson',data:feat});
+  map.addLayer({id:sid+'-fill',type:'fill',source:sid,paint:{'fill-color':color,'fill-opacity':0.18}});
+  map.addLayer({id:sid+'-line',type:'line',source:sid,paint:{'line-color':color,'line-width':2.5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
+  // Centroid for label
+  var cx=0,cy=0;for(var i=0;i<coords.length-1;i++){cx+=coords[i][0];cy+=coords[i][1];}
+  cx/=(coords.length-1);cy/=(coords.length-1);
+  var lsid=sid+'-lbl';
+  map.addSource(lsid,{type:'geojson',data:{type:'Feature',properties:{label:label},geometry:{type:'Point',coordinates:[cx,cy]}}});
+  map.addLayer({id:lsid,type:'symbol',source:lsid,layout:{'text-field':['get','label'],'text-size':13,'text-font':['Open Sans Bold','Arial Unicode MS Bold'],'text-allow-overlap':true},paint:{'text-color':color,'text-halo-color':'#ffffff','text-halo-width':2}});
+  _sectionIds.push(id);
+  post({type:'log',msg:'addSectionPoly: '+sid+' ('+label+')'});
+}
+function removeSectionPoly(id){
+  var sid='section-'+id;
+  [sid+'-lbl',sid+'-line',sid+'-fill'].forEach(function(lid){if(map.getLayer(lid))map.removeLayer(lid);});
+  [sid+'-lbl',sid].forEach(function(s){if(map.getSource(s))map.removeSource(s);});
+  _sectionIds=_sectionIds.filter(function(x){return x!==id;});
+}
+function clearAllSectionPolys(){
+  var ids=_sectionIds.slice();
+  ids.forEach(function(id){removeSectionPoly(id);});
+  _sectionIds=[];
+  post({type:'log',msg:'clearAllSectionPolys'});
 }
 
 // ── Tile-loading helpers (global scope for access from processMessage) ────
@@ -661,6 +691,9 @@ function processMessage(d) {
       if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
       post({type:'log',msg:'clearLasso via message'});
     }
+    if (d.type === 'addSectionPolygon') addSectionPoly(d.id, d.coords, d.color, d.label);
+    if (d.type === 'removeSectionPolygon') removeSectionPoly(d.id);
+    if (d.type === 'clearAllSectionPolygons') clearAllSectionPolys();
 
     if (d.type === 'updateHUD') {
       var hud=document.getElementById('hud');
@@ -752,6 +785,22 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
           window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'clearLasso (injected)'}));
         })();true;
+      `);
+    },
+    addSectionPolygon: (id: number, coords: number[][], color: string, label: string) => {
+      const escaped = JSON.stringify({ id, coords, color, label });
+      webViewRef.current?.injectJavaScript(`
+        (function(){addSectionPoly(${id},${JSON.stringify(coords)},'${color}','${label}');})();true;
+      `);
+    },
+    removeSectionPolygon: (id: number) => {
+      webViewRef.current?.injectJavaScript(`
+        (function(){removeSectionPoly(${id});})();true;
+      `);
+    },
+    clearAllSectionPolygons: () => {
+      webViewRef.current?.injectJavaScript(`
+        (function(){clearAllSectionPolys();})();true;
       `);
     },
     getMap: () => null,
@@ -848,7 +897,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           onStopClick?.(msg.id);
           break;
         case 'lassoComplete':
-          onLassoComplete?.(msg.stopIds || []);
+          onLassoComplete?.(msg.stopIds || [], msg.polygon || []);
           break;
         case 'cameraIdle':
           onCameraIdle?.({ lng: msg.lng, lat: msg.lat }, msg.zoom);

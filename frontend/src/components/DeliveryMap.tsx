@@ -56,6 +56,9 @@ export interface DeliveryMapRef {
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
   setDrawingMode?: (enabled: boolean) => void;
   clearLasso?: () => void;
+  addSectionPolygon?: (id: number, coords: number[][], color: string, label: string) => void;
+  removeSectionPolygon?: (id: number) => void;
+  clearAllSectionPolygons?: () => void;
   getMap: () => maplibregl.Map | null;
 }
 
