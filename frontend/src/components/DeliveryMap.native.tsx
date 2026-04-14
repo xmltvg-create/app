@@ -508,48 +508,51 @@ function initLayers() {
   }
 
   var _mapCanvas=map.getCanvas();
-  _mapCanvas.addEventListener('touchstart',function(e){
+  var _mapContainer=map.getContainer();
+  _mapContainer.addEventListener('touchstart',function(e){
     if(!_drawActive)return;
     e.preventDefault();e.stopPropagation();
-    var t=e.touches[0];var rect=_mapCanvas.getBoundingClientRect();
+    var t=e.touches[0];var rect=_mapContainer.getBoundingClientRect();
     var pt=map.unproject([t.clientX-rect.left,t.clientY-rect.top]);
     _drawCoords=[[ pt.lng,pt.lat ]];
     _drawThrottle=0;
     updateLasso();
-  },{passive:false});
+    post({type:'log',msg:'lasso touchstart: '+pt.lng.toFixed(4)+','+pt.lat.toFixed(4)});
+  },{passive:false,capture:true});
 
-  _mapCanvas.addEventListener('touchmove',function(e){
+  _mapContainer.addEventListener('touchmove',function(e){
     if(!_drawActive||_drawCoords.length===0)return;
     e.preventDefault();e.stopPropagation();
     _drawThrottle++;
     if(_drawThrottle%3!==0)return;
-    var t=e.touches[0];var rect=_mapCanvas.getBoundingClientRect();
+    var t=e.touches[0];var rect=_mapContainer.getBoundingClientRect();
     var pt=map.unproject([t.clientX-rect.left,t.clientY-rect.top]);
     _drawCoords.push([pt.lng,pt.lat]);
     updateLasso();
-  },{passive:false});
+  },{passive:false,capture:true});
 
-  _mapCanvas.addEventListener('touchend',function(e){
+  _mapContainer.addEventListener('touchend',function(e){
     if(!_drawActive||_drawCoords.length<3)return;
     e.preventDefault();
+    post({type:'log',msg:'lasso touchend: '+_drawCoords.length+' points'});
     finishLasso();
-  },{passive:false});
+  },{passive:false,capture:true});
 
-  _mapCanvas.addEventListener('mousedown',function(e){
+  _mapContainer.addEventListener('mousedown',function(e){
     if(!_drawActive)return;
     var pt=map.unproject([e.offsetX,e.offsetY]);
     _drawCoords=[[pt.lng,pt.lat]];
     _drawThrottle=0;
     updateLasso();
   });
-  _mapCanvas.addEventListener('mousemove',function(e){
+  _mapContainer.addEventListener('mousemove',function(e){
     if(!_drawActive||_drawCoords.length===0||!(e.buttons&1))return;
     _drawThrottle++;if(_drawThrottle%3!==0)return;
     var pt=map.unproject([e.offsetX,e.offsetY]);
     _drawCoords.push([pt.lng,pt.lat]);
     updateLasso();
   });
-  _mapCanvas.addEventListener('mouseup',function(e){
+  _mapContainer.addEventListener('mouseup',function(e){
     if(!_drawActive||_drawCoords.length<3)return;
     finishLasso();
   });
@@ -658,6 +661,7 @@ function processMessage(d) {
     if (d.type === 'setDrawingMode') {
       _drawActive = !!d.enabled;
       _drawCoords = [];
+      post({type:'log',msg:'setDrawingMode: '+_drawActive});
       if (_drawActive) {
         map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.doubleClickZoom.disable();
         if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','visible');
