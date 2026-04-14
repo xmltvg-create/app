@@ -1,23 +1,22 @@
 import React, { useEffect } from 'react';
 import { Tabs, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, StatusBar } from 'react-native';
+import { Platform } from 'react-native';
 import * as NavigationBar from 'expo-navigation-bar';
 
 export default function TabLayout() {
   const pathname = usePathname();
   const isMapTab = pathname === '/' || pathname === '';
 
-  // Immersive mode: hide system bars on map tab, show on other tabs
+  // Immersive mode: only hide Android nav bar on map tab, keep status bar
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
     if (isMapTab) {
-      StatusBar.setHidden(true, 'fade');
       NavigationBar.setVisibilityAsync('hidden');
       NavigationBar.setBehaviorAsync('overlay-swipe');
+      NavigationBar.setBackgroundColorAsync('#00000000');
     } else {
-      StatusBar.setHidden(false, 'fade');
       NavigationBar.setVisibilityAsync('visible');
     }
   }, [isMapTab]);

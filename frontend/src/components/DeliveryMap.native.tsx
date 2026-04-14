@@ -345,9 +345,10 @@ function initLayers() {
 
   // Pre-generate common stop icons (0–9) at init; rest created on-demand
   for (var i = 0; i <= 9; i++) {
-    map.addImage('stop-' + i, makeStopIcon(i, '#e53e31', 44), {pixelRatio: 2});
-    map.addImage('stop-done-' + i, makeCompletedIcon(64), {pixelRatio: 2});
+    map.addImage('stop-' + i, makeStopIcon(i, '#e53e31', 76), {pixelRatio: 2});
   }
+  // Single completed icon (grey pin + green checkmark) for ALL completed stops
+  map.addImage('stop-done', makeCompletedIcon(64), {pixelRatio: 2});
   // (4) Navigation puck icon
   map.addImage('nav-puck', makeNavPuck(64), {pixelRatio: 2});
 
@@ -420,7 +421,7 @@ function initLayers() {
   map.addLayer({
     id: 'stops-icon', type: 'symbol', source: 'stops',
     layout: {
-      'icon-image': ['case',['==',['get','completed'],true],['concat','stop-done-',['to-string',['get','order']]],['concat','stop-',['to-string',['get','order']]]],
+      'icon-image': ['case',['==',['get','completed'],true],'stop-done',['concat','stop-',['to-string',['get','order']]]],
       'icon-size': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'center'
     }
   });
@@ -501,9 +502,7 @@ function processMessage(d) {
         var order = f.properties && f.properties.order;
         if (order == null) return;
         var key = 'stop-' + order;
-        var keyDone = 'stop-done-' + order;
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 44), {pixelRatio: 2});
-        if (!map.hasImage(keyDone)) map.addImage(keyDone, makeCompletedIcon(64), {pixelRatio: 2});
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 76), {pixelRatio: 2});
       });
       var fc = {type:'FeatureCollection',features:d.features||[]};
       map.getSource('stops').setData(fc);
