@@ -304,10 +304,6 @@ function finishLasso(){
   });
   post({type:'log',msg:'finishLasso: '+_drawCoords.length+' pts, checked '+_stopsFeatures.length+' stops, found '+stopIds.length});
   post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length});
-  setTimeout(function(){
-    _drawCoords=[];
-    if(map&&map.getSource&&map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
-  },600);
 }
 
 // ── Tile-loading helpers (global scope for access from processMessage) ────
