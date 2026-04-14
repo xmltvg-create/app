@@ -714,7 +714,33 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     flyTo: (center, opts) => sendMsg({ type: 'flyTo', center, ...opts }),
     jumpTo: (center, opts) => sendMsg({ type: 'jumpTo', center, ...opts }),
     fitBounds: (bounds, padding) => sendMsg({ type: 'fitBounds', bounds, padding }),
-    setDrawingMode: (enabled: boolean) => sendMsg({ type: 'setDrawingMode', enabled }),
+    setDrawingMode: (enabled: boolean) => {
+      if (enabled) {
+        // Inject the drawing activation + overlay listeners directly
+        webViewRef.current?.injectJavaScript(`
+          (function(){
+            var ov=document.getElementById('draw-overlay');
+            ov.style.display='block';
+            if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','visible');
+            if(map.getLayer('lasso-fill'))map.setLayoutProperty('lasso-fill','visibility','visible');
+            _drawActive=true;_drawCoords=[];
+            window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'setDrawingMode: true (injected)'}));
+          })();true;
+        `);
+      } else {
+        webViewRef.current?.injectJavaScript(`
+          (function(){
+            var ov=document.getElementById('draw-overlay');
+            ov.style.display='none';
+            if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','none');
+            if(map.getLayer('lasso-fill'))map.setLayoutProperty('lasso-fill','visibility','none');
+            if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+            _drawActive=false;_drawCoords=[];
+            window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'setDrawingMode: false (injected)'}));
+          })();true;
+        `);
+      }
+    },
     getMap: () => null,
   }), [sendMsg]);
 
