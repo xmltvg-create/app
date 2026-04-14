@@ -31,6 +31,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
+import { DrawingOverlay } from '../../src/components/DrawingOverlay';
 import { NavigationPanel } from '../../src/components/route/NavigationPanel';
 import { Sidebar } from '../../src/components/route/Sidebar';
 import { RefinePanel, RefineEntryButton } from '../../src/components/route/RefinePanel';
