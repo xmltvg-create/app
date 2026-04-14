@@ -634,6 +634,7 @@ export default function RouteScreen() {
       return;
     }
     setIsRefineMode(true);
+    console.log('[Lasso] enterRefineMode: setting isActivelyDrawing=false');
     setIsActivelyDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
@@ -661,6 +662,7 @@ export default function RouteScreen() {
   
   // Stop freehand drawing (when section is complete or cancelled)
   const stopFreehandDrawing = () => {
+    console.log('[Lasso] stopFreehandDrawing: setting isActivelyDrawing=false');
     setIsActivelyDrawing(false);
   };
   
@@ -668,7 +670,7 @@ export default function RouteScreen() {
   const completeLassoDrawing = (polygon: { lat: number; lng: number }[]) => {
     if (polygon.length < 3) return;
     
-    // Stop drawing mode after completing
+    console.log('[Lasso] completeLassoDrawing: setting isActivelyDrawing=false');
     setIsActivelyDrawing(false);
     
     // Find stops inside the polygon

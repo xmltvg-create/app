@@ -735,8 +735,12 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }), [sendMsg]);
 
   // ── Toggle drawing mode on the WebView map ─────────────────────────────
+  const drawingModeRef = useRef(false);
   useEffect(() => {
     if (!mapReady) return;
+    // Guard: only send if actually changed (prevents rapid true→false flicker)
+    if (drawingModeRef.current === !!drawingMode) return;
+    drawingModeRef.current = !!drawingMode;
     if (__DEV__) console.log('[DrawingMode] sending to WebView:', !!drawingMode);
     sendMsg({ type: 'setDrawingMode', enabled: !!drawingMode });
   }, [drawingMode, mapReady, sendMsg]);
