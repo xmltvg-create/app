@@ -45,6 +45,7 @@ export interface DeliveryMapRef {
   jumpTo: (center: [number, number], opts?: { bearing?: number; pitch?: number }) => void;
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
   setDrawingMode: (enabled: boolean) => void;
+  clearLasso: () => void;
   getMap: () => null;
 }
 
@@ -644,15 +645,21 @@ function processMessage(d) {
       post({type:'log',msg:'setDrawingMode: '+_drawActive});
       var overlay = document.getElementById('draw-overlay');
       if (_drawActive) {
+        // Clear previous lasso before starting new draw
+        if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
         overlay.style.display = 'block';
         if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','visible');
         if(map.getLayer('lasso-fill')) map.setLayoutProperty('lasso-fill','visibility','visible');
       } else {
+        // Hide overlay but keep lasso polygon visible (sticky)
         overlay.style.display = 'none';
-        if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','none');
-        if(map.getLayer('lasso-fill')) map.setLayoutProperty('lasso-fill','visibility','none');
-        map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
       }
+    }
+    if (d.type === 'clearLasso') {
+      if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','none');
+      if(map.getLayer('lasso-fill')) map.setLayoutProperty('lasso-fill','visibility','none');
+      if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+      post({type:'log',msg:'clearLasso via message'});
     }
 
     if (d.type === 'updateHUD') {
@@ -713,9 +720,10 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     setDrawingMode: (enabled: boolean) => {
       drawingActiveRef.current = enabled;
       if (enabled) {
-        // Inject the drawing activation + overlay listeners directly
+        // Clear previous lasso before starting new draw
         webViewRef.current?.injectJavaScript(`
           (function(){
+            if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
             var ov=document.getElementById('draw-overlay');
             ov.style.display='block';
             if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','visible');
@@ -725,18 +733,26 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           })();true;
         `);
       } else {
+        // Hide overlay but KEEP lasso polygon visible on map (sticky)
         webViewRef.current?.injectJavaScript(`
           (function(){
             var ov=document.getElementById('draw-overlay');
             ov.style.display='none';
-            if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','none');
-            if(map.getLayer('lasso-fill'))map.setLayoutProperty('lasso-fill','visibility','none');
-            if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
             _drawActive=false;_drawCoords=[];
-            window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'setDrawingMode: false (injected)'}));
+            window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'setDrawingMode: false (injected, lasso kept)'}));
           })();true;
         `);
       }
+    },
+    clearLasso: () => {
+      webViewRef.current?.injectJavaScript(`
+        (function(){
+          if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','none');
+          if(map.getLayer('lasso-fill'))map.setLayoutProperty('lasso-fill','visibility','none');
+          if(map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+          window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'clearLasso (injected)'}));
+        })();true;
+      `);
     },
     getMap: () => null,
   }), [sendMsg]);

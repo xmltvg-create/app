@@ -649,6 +649,9 @@ export default function RouteScreen() {
     setIsDrawing(false);
     setDrawnSections([]);
     setCurrentDrawPath([]);
+    // Clear lasso polygon from map when exiting refine mode
+    mapRef.current?.setDrawingMode(false);
+    mapRef.current?.clearLasso();
     // Ensure sidebar is expanded when it reappears
     setSidebarExpanded(true);
     sidebarAnim.setValue(1);
@@ -841,6 +844,7 @@ export default function RouteScreen() {
   const undoLastSection = () => {
     if (drawnSections.length === 0) return;
     setDrawnSections(prev => prev.slice(0, -1));
+    mapRef.current?.clearLasso();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
   
@@ -848,6 +852,7 @@ export default function RouteScreen() {
   const clearAllSections = () => {
     setDrawnSections([]);
     setCurrentDrawPath([]);
+    mapRef.current?.clearLasso();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
   

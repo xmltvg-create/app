@@ -54,6 +54,8 @@ export interface DeliveryMapRef {
   flyTo: (center: [number, number], opts?: { zoom?: number; bearing?: number; pitch?: number; duration?: number }) => void;
   jumpTo: (center: [number, number], opts?: { bearing?: number; pitch?: number }) => void;
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
+  setDrawingMode?: (enabled: boolean) => void;
+  clearLasso?: () => void;
   getMap: () => maplibregl.Map | null;
 }
 

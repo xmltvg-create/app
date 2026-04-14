@@ -21,13 +21,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] 3D Driving Mode — pitch 60, look-ahead, smooth easeTo, nav puck
 - [x] On-demand stop icon generation (no 30-stop cap)
 - [x] Enhanced 3D buildings — height-based color gradient, progressive extrusion
-- [x] **Self-hosted building tiles** (2026-04-12):
-  - Extracted 564,624 buildings from `queensland.osm.pbf` via pyosmium
-  - Rich metadata: `render_height`, `render_min_height`, `building` type, `levels`, `roof_shape`, `material`, `colour`, `name`
-  - Type-aware height estimation (apartments=15m, house=6m, garage=3m, etc.)
-  - 12,808 tile bins (z13-z14), gzipped GeoJSON in SQLite
-  - Backend endpoint: `GET /api/tiles/buildings/{z}/{x}/{y}.json` with 24h cache headers
-  - Metadata endpoint: `GET /api/tiles/buildings/metadata`
+- [x] Self-hosted building tiles (2026-04-12)
+- [x] Lasso Drawing Tool — HTML overlay, Turf.js point-in-polygon, imperative setDrawingMode
+- [x] Backend section-optimization upgraded (VROOM → LKH-3 → 3-opt)
+- [x] Bottom Tab Bar with swipe navigation
+- [x] Immersive Mode (Android status/navigation bars hidden on map tab)
+- [x] Google Auth (Emergent-managed OAuth)
+- [x] **Lasso sticky polygon fix (2026-04-14)**: Orange outline now persists on map after drawing; added `clearLasso()` imperative method
 
 ## Key Files
 | File | Purpose |
@@ -36,11 +36,16 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 | `/app/frontend/src/components/DeliveryMap.native.tsx` | WebView map (Android/iOS) |
 | `/app/tiles/generate_building_tiles.py` | OSM PBF → SQLite tile generator |
 | `/app/tiles/buildings.db` | 64MB SQLite tile cache (564K buildings) |
-| `/app/tiles/process.lua` | Tilemaker Lua profile (for future use) |
 | `/app/backend/server.py` | Backend API (~6400 lines, includes tile endpoint) |
+| `/app/frontend/app/(tabs)/index.tsx` | Main Navigation UI (~3700 lines) |
 
 ## Upcoming Tasks
-- Wire self-hosted tiles into both map components as a GeoJSON source overlay
+- P0: EAS production build deployment verification (user must trigger)
 - P1: Customer ETA Link
-- P2: Refactor `server.py` + `index.tsx`
-- P3: Night mode, Route Line Toggle, Delivery Proof Photos, Offline Mode
+- P2: Refactor `server.py` + `index.tsx` (massive files need decomposition)
+- P3: Night mode / satellite map style toggle
+- P3: Night mode for 3D buildings (dark extrusions + lit windows)
+- P3: Route Line Mode Toggle
+- P3: Delivery Proof Photos
+- P3: Offline Mode
+- P3: Re-generate building tiles with tilemaker (ARM64 bug pending)
