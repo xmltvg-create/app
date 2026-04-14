@@ -88,6 +88,7 @@ function buildHtml(center: [number, number], zoom: number): string {
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   body,html,#map{width:100%;height:100%;overflow:hidden}
+  #draw-overlay{position:absolute;top:0;left:0;right:0;bottom:0;z-index:999;display:none;touch-action:none}
   .hud{position:absolute;bottom:16px;left:16px;right:16px;background:rgba(0,0,0,0.78);
     color:#fff;border-radius:12px;padding:10px 14px;font-family:-apple-system,system-ui,sans-serif;
     font-size:14px;display:none;z-index:10;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
@@ -98,6 +99,7 @@ function buildHtml(center: [number, number], zoom: number): string {
 </style>
 </head><body>
 <div id="map"></div>
+<div id="draw-overlay"></div>
 <div id="hud" class="hud">
   <div class="row">
     <div><span id="hud-speed" class="speed">0</span><span class="unit"> km/h</span></div>
@@ -508,42 +510,36 @@ function initLayers() {
     },600);
   }
 
-  // ── Lasso drawing via MapLibre events (works reliably on Android WebView) ──
-  map.on('touchstart',function(e){
-    if(!_drawActive)return;
-    _drawCoords=[[e.lngLat.lng,e.lngLat.lat]];
-    _drawThrottle=0;
+  // ── Lasso drawing via HTML overlay (reliable on Android WebView) ──────────
+  var _overlay = document.getElementById('draw-overlay');
+  _overlay.addEventListener('touchstart', function(e) {
+    if (!_drawActive) return;
+    e.preventDefault(); e.stopPropagation();
+    var t = e.touches[0];
+    var rect = map.getContainer().getBoundingClientRect();
+    var pt = map.unproject([t.clientX - rect.left, t.clientY - rect.top]);
+    _drawCoords = [[pt.lng, pt.lat]];
+    _drawThrottle = 0;
     updateLasso();
-    post({type:'log',msg:'lasso touchstart: '+e.lngLat.lng.toFixed(4)+','+e.lngLat.lat.toFixed(4)});
-  });
-  map.on('touchmove',function(e){
-    if(!_drawActive||_drawCoords.length===0)return;
+    post({type:'log',msg:'lasso touchstart: '+pt.lng.toFixed(4)+','+pt.lat.toFixed(4)});
+  }, {passive: false});
+  _overlay.addEventListener('touchmove', function(e) {
+    if (!_drawActive || _drawCoords.length === 0) return;
+    e.preventDefault(); e.stopPropagation();
     _drawThrottle++;
-    if(_drawThrottle%2!==0)return;
-    _drawCoords.push([e.lngLat.lng,e.lngLat.lat]);
+    if (_drawThrottle % 2 !== 0) return;
+    var t = e.touches[0];
+    var rect = map.getContainer().getBoundingClientRect();
+    var pt = map.unproject([t.clientX - rect.left, t.clientY - rect.top]);
+    _drawCoords.push([pt.lng, pt.lat]);
     updateLasso();
-  });
-  map.on('touchend',function(e){
-    if(!_drawActive||_drawCoords.length<3)return;
+  }, {passive: false});
+  _overlay.addEventListener('touchend', function(e) {
+    if (!_drawActive || _drawCoords.length < 3) return;
+    e.preventDefault();
     post({type:'log',msg:'lasso touchend: '+_drawCoords.length+' points'});
     finishLasso();
-  });
-  map.on('mousedown',function(e){
-    if(!_drawActive)return;
-    _drawCoords=[[e.lngLat.lng,e.lngLat.lat]];
-    _drawThrottle=0;
-    updateLasso();
-  });
-  map.on('mousemove',function(e){
-    if(!_drawActive||_drawCoords.length===0||!e.originalEvent.buttons)return;
-    _drawThrottle++;if(_drawThrottle%2!==0)return;
-    _drawCoords.push([e.lngLat.lng,e.lngLat.lat]);
-    updateLasso();
-  });
-  map.on('mouseup',function(e){
-    if(!_drawActive||_drawCoords.length<3)return;
-    finishLasso();
-  });
+  }, {passive: false});
 
   post({type:'ready'});
 
@@ -650,17 +646,16 @@ function processMessage(d) {
       _drawActive = !!d.enabled;
       _drawCoords = [];
       post({type:'log',msg:'setDrawingMode: '+_drawActive});
+      var overlay = document.getElementById('draw-overlay');
       if (_drawActive) {
-        map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.doubleClickZoom.disable();
+        overlay.style.display = 'block';
         if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','visible');
         if(map.getLayer('lasso-fill')) map.setLayoutProperty('lasso-fill','visibility','visible');
-        map.getCanvas().style.cursor = 'crosshair';
       } else {
-        map.dragPan.enable(); map.scrollZoom.enable(); map.touchZoomRotate.enable(); map.doubleClickZoom.enable();
+        overlay.style.display = 'none';
         if(map.getLayer('lasso-line')) map.setLayoutProperty('lasso-line','visibility','none');
         if(map.getLayer('lasso-fill')) map.setLayoutProperty('lasso-fill','visibility','none');
         map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
-        map.getCanvas().style.cursor = '';
       }
     }
 
