@@ -10,7 +10,7 @@ import requests
 import os
 import time
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://gps-tracking-app-3.preview.emergentagent.com')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://vroom-navigator.preview.emergentagent.com')
 
 class TestORToolsOptimization:
     """Tests for OR-Tools algorithm feature"""

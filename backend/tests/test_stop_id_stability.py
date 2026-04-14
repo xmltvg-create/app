@@ -22,7 +22,7 @@ import uuid
 import time
 
 # Use the external URL for testing
-BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://gps-tracking-app-3.preview.emergentagent.com')
+BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://vroom-navigator.preview.emergentagent.com')
 
 
 class TestStopIDStability:
