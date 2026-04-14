@@ -715,6 +715,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     jumpTo: (center, opts) => sendMsg({ type: 'jumpTo', center, ...opts }),
     fitBounds: (bounds, padding) => sendMsg({ type: 'fitBounds', bounds, padding }),
     setDrawingMode: (enabled: boolean) => {
+      drawingActiveRef.current = enabled;
       if (enabled) {
         // Inject the drawing activation + overlay listeners directly
         webViewRef.current?.injectJavaScript(`
@@ -850,8 +851,59 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     } catch {}
   }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete]);
 
+  // RN-level touch capture for lasso drawing (bypasses WebView touch blocking)
+  const drawingActiveRef = useRef(false);
+  const handleTouchStart = useCallback((e: any) => {
+    if (!drawingActiveRef.current) return;
+    const touch = e.nativeEvent;
+    const x = touch.pageX || touch.locationX;
+    const y = touch.pageY || touch.locationY;
+    webViewRef.current?.injectJavaScript(`
+      (function(){
+        var pt=map.unproject([${x},${y}]);
+        _drawCoords=[[pt.lng,pt.lat]];_drawThrottle=0;
+        updateLasso();
+        window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'lasso touchstart: '+pt.lng.toFixed(4)+','+pt.lat.toFixed(4)}));
+      })();true;
+    `);
+  }, []);
+  const touchThrottleRef = useRef(0);
+  const handleTouchMove = useCallback((e: any) => {
+    if (!drawingActiveRef.current) return;
+    touchThrottleRef.current++;
+    if (touchThrottleRef.current % 2 !== 0) return;
+    const touch = e.nativeEvent;
+    const x = touch.pageX || touch.locationX;
+    const y = touch.pageY || touch.locationY;
+    webViewRef.current?.injectJavaScript(`
+      (function(){
+        if(_drawCoords.length===0)return;
+        var pt=map.unproject([${x},${y}]);
+        _drawCoords.push([pt.lng,pt.lat]);
+        updateLasso();
+      })();true;
+    `);
+  }, []);
+  const handleTouchEnd = useCallback(() => {
+    if (!drawingActiveRef.current) return;
+    touchThrottleRef.current = 0;
+    webViewRef.current?.injectJavaScript(`
+      (function(){
+        if(_drawCoords.length>=3){
+          window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'lasso touchend: '+_drawCoords.length+' points'}));
+          finishLasso();
+        }
+      })();true;
+    `);
+  }, []);
+
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
       <WebView
         ref={webViewRef}
         source={{ html }}
