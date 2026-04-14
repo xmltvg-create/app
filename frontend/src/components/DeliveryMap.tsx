@@ -281,7 +281,7 @@ const building3dLayer: LayerProps = {
 // Fetches GeoJSON tiles from /api/tiles/buildings/{z}/{x}/{y}.json based on viewport
 
 const BUILDING_TILE_ZOOM = 14;
-const _tileCache = new Map<string, GeoJSON.Feature[]>();
+const _tileCache: Record<string, GeoJSON.Feature[]> = {};
 
 function lngToTileX(lng: number, z: number): number {
   return Math.floor((lng + 180) / 360 * (1 << z));
@@ -304,18 +304,18 @@ async function fetchBuildingTiles(bounds: { west: number; south: number; east: n
   for (let x = xMin; x <= xMax; x++) {
     for (let y = yMin; y <= yMax; y++) {
       const key = `${z}/${x}/${y}`;
-      if (_tileCache.has(key)) {
-        features.push(..._tileCache.get(key)!);
+      if (_tileCache[key]) {
+        features.push(..._tileCache[key]);
         continue;
       }
       fetches.push(
         fetch(`${BACKEND_URL}/api/tiles/buildings/${key}.json`)
           .then(r => r.json())
           .then((fc: GeoJSON.FeatureCollection) => {
-            _tileCache.set(key, fc.features);
+            _tileCache[key] = fc.features;
             features.push(...fc.features);
           })
-          .catch(() => { _tileCache.set(key, []); })
+          .catch(() => { _tileCache[key] = []; })
       );
     }
   }

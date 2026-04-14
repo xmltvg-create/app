@@ -31,7 +31,6 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
-import { DrawingOverlay } from '../../src/components/DrawingOverlay';
 import { NavigationPanel } from '../../src/components/route/NavigationPanel';
 import { Sidebar } from '../../src/components/route/Sidebar';
 import { RefinePanel, RefineEntryButton } from '../../src/components/route/RefinePanel';
@@ -1713,7 +1712,6 @@ export default function RouteScreen() {
       <View style={styles.mapContainer} onLayout={(e) => {
         mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
       }}>
-        <View pointerEvents={isActivelyDrawing ? 'none' : 'auto'} style={{flex: 1}}>
         <DeliveryMap
           ref={mapRef}
           stops={mapStops}
@@ -1723,6 +1721,26 @@ export default function RouteScreen() {
           followDriver={mapFollowDriver}
           onStopClick={handleMapStopClick}
           onMapReady={() => setIsMapReady(true)}
+          drawingMode={isActivelyDrawing}
+          onLassoComplete={(stopIds: string[]) => {
+            if (stopIds.length > 0) {
+              const polygon = stopIds.map(() => ({ lat: 0, lng: 0 }));
+              const alreadySelectedIds = new Set(drawnSections.flatMap(s => s.stopIds));
+              const newStopIds = stopIds.filter(id => !alreadySelectedIds.has(id));
+              if (newStopIds.length > 0) {
+                const sectionNumber = drawnSections.length + 1;
+                setDrawnSections(prev => [...prev, {
+                  id: sectionNumber,
+                  stopIds: newStopIds,
+                  color: SECTION_COLORS[(sectionNumber - 1) % SECTION_COLORS.length],
+                  polygon: [],
+                }]);
+                setIsDrawing(false);
+                setIsActivelyDrawing(false);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              }
+            }
+          }}
           speed={viewMode === 'navigating' ? currentSpeed : null}
           etaMinutes={viewMode === 'navigating' && liveRoute ? Math.round(liveRoute.duration / 60) : null}
           distanceRemaining={viewMode === 'navigating' && liveRoute ? formatDistance(liveRoute.distance) : null}
@@ -1731,14 +1749,6 @@ export default function RouteScreen() {
             distance: currentStep.distance != null ? formatDistance(currentStep.distance) : '',
           } : null}
         />
-        </View>
-        {/* Native Drawing Overlay - only rendered in refine mode */}
-        {isRefineMode && (
-          <DrawingOverlay
-            isActive={isActivelyDrawing}
-            onDrawComplete={handleNativeDrawComplete}
-          />
-        )}
       </View>
 
       {/* IMMERSIVE Full-Screen Navigation UI */}
