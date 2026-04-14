@@ -273,6 +273,7 @@ var _easeInFlight = false;
 var _tileCache = {};
 var _tileLoading = false;
 var _backendUrl = '';
+var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 
 // ── Tile-loading helpers (global scope for access from processMessage) ────
 function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
@@ -490,8 +491,6 @@ function initLayers() {
     var geom=coords.length>=3?{type:'Polygon',coordinates:[coords]}:{type:'LineString',coordinates:_drawCoords};
     map.getSource('lasso').setData({type:'Feature',properties:{},geometry:geom});
   }
-
-  var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 
   function finishLasso(){
     if(_drawCoords.length<3)return;
