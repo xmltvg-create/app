@@ -1713,6 +1713,7 @@ export default function RouteScreen() {
       <View style={styles.mapContainer} onLayout={(e) => {
         mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
       }}>
+        <View pointerEvents={isActivelyDrawing ? 'none' : 'auto'} style={{flex: 1}}>
         <DeliveryMap
           ref={mapRef}
           stops={mapStops}
@@ -1730,6 +1731,7 @@ export default function RouteScreen() {
             distance: currentStep.distance != null ? formatDistance(currentStep.distance) : '',
           } : null}
         />
+        </View>
         {/* Native Drawing Overlay - only rendered in refine mode */}
         {isRefineMode && (
           <DrawingOverlay
