@@ -4605,10 +4605,10 @@ async def optimize_route(
                 # Single stop, no optimization needed
                 optimized_section = section_stops
             else:
-                # Calculate distance matrix for this section
+                # Use the best available solver chain: VROOM → LKH → 3-opt → 2-opt fallback
                 section_distance_matrix = calculate_distance_matrix(section_stops)
                 
-                # Find the best starting point - the stop closest to the previous end point
+                # Find the best starting point - closest to previous end point
                 start_idx = 0
                 if previous_end_point:
                     min_dist = float('inf')
@@ -4622,11 +4622,37 @@ async def optimize_route(
                             min_dist = dist
                             start_idx = idx
                 
-                # Use 2-opt for section optimization (good balance of speed and quality)
-                nn_result = nearest_neighbor_optimize(section_stops, section_distance_matrix, start_idx)
-                route_indices = [section_stops.index(s) for s in nn_result]
-                improved_indices = two_opt_improve(route_indices, section_distance_matrix)
-                optimized_section = [section_stops[i] for i in improved_indices]
+                # Try VROOM first (best quality + speed)
+                solver_used = "nearest_neighbor+2opt"
+                try:
+                    solver_matrix = _haversine_duration_matrix(section_stops)
+                    indices = vroom_tsp_solve(solver_matrix, depot=start_idx, exploration_level=5)
+                    solver_used = "VROOM"
+                    
+                    # LKH post-processing for gold-standard refinement
+                    pre_cost = calculate_route_distance(indices, solver_matrix)
+                    if LKH_AVAILABLE and len(section_stops) >= 4:
+                        try:
+                            lkh_indices = lkh_tsp_solve(solver_matrix, depot=start_idx, runs=3, time_limit_seconds=5)
+                            lkh_cost = calculate_route_distance(lkh_indices, solver_matrix)
+                            if lkh_cost < pre_cost:
+                                indices = lkh_indices
+                                solver_used = "VROOM+LKH"
+                        except Exception:
+                            pass
+                    elif len(section_stops) >= 4:
+                        indices = three_opt_improve(indices, solver_matrix, max_iterations=3)
+                        solver_used = "VROOM+3opt"
+                    
+                    optimized_section = [section_stops[i] for i in indices]
+                except Exception as vroom_err:
+                    logger.warning("VROOM section optimization failed, using 2-Opt: %s", vroom_err)
+                    nn_result = nearest_neighbor_optimize(section_stops, section_distance_matrix, start_idx)
+                    route_indices = [section_stops.index(s) for s in nn_result]
+                    improved_indices = two_opt_improve(route_indices, section_distance_matrix)
+                    optimized_section = [section_stops[i] for i in improved_indices]
+                
+                logger.info(f"Section {section_idx+1}: {len(section_stops)} stops optimized with {solver_used}")
             
             # Add optimized section to results
             optimized_stops.extend(optimized_section)
@@ -4644,10 +4670,8 @@ async def optimize_route(
             if len(unassigned_stops) == 1:
                 optimized_stops.extend(unassigned_stops)
             else:
-                # Optimize unassigned stops
+                # Use best available solver for unassigned stops too
                 unassigned_distance_matrix = calculate_distance_matrix(unassigned_stops)
-                
-                # Start from the closest to the last sectioned stop
                 start_idx = 0
                 if previous_end_point:
                     min_dist = float('inf')
@@ -4661,10 +4685,24 @@ async def optimize_route(
                             min_dist = dist
                             start_idx = idx
                 
-                nn_result = nearest_neighbor_optimize(unassigned_stops, unassigned_distance_matrix, start_idx)
-                route_indices = [unassigned_stops.index(s) for s in nn_result]
-                improved_indices = two_opt_improve(route_indices, unassigned_distance_matrix)
-                optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
+                try:
+                    solver_matrix = _haversine_duration_matrix(unassigned_stops)
+                    indices = vroom_tsp_solve(solver_matrix, depot=start_idx, exploration_level=5)
+                    if LKH_AVAILABLE and len(unassigned_stops) >= 4:
+                        try:
+                            lkh_indices = lkh_tsp_solve(solver_matrix, depot=start_idx, runs=3, time_limit_seconds=5)
+                            if calculate_route_distance(lkh_indices, solver_matrix) < calculate_route_distance(indices, solver_matrix):
+                                indices = lkh_indices
+                        except Exception:
+                            pass
+                    elif len(unassigned_stops) >= 4:
+                        indices = three_opt_improve(indices, solver_matrix, max_iterations=3)
+                    optimized_unassigned = [unassigned_stops[i] for i in indices]
+                except Exception:
+                    nn_result = nearest_neighbor_optimize(unassigned_stops, unassigned_distance_matrix, start_idx)
+                    route_indices = [unassigned_stops.index(s) for s in nn_result]
+                    improved_indices = two_opt_improve(route_indices, unassigned_distance_matrix)
+                    optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
                 optimized_stops.extend(optimized_unassigned)
         
         reasoning = f"Section-based route refinement with {len(request.sections)} sections"
