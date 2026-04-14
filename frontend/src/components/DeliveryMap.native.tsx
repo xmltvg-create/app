@@ -274,6 +274,41 @@ var _tileCache = {};
 var _tileLoading = false;
 var _backendUrl = '';
 var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
+var _drawCoords=[];
+var _drawActive=false;
+var _drawThrottle=0;
+
+function pointInPoly(pt,poly){
+  var x=pt[0],y=pt[1],inside=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+    if(((yi>y)!=(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))inside=!inside;
+  }
+  return inside;
+}
+
+function updateLasso(){
+  var coords=_drawCoords.length>0?_drawCoords.concat([_drawCoords[0]]):[];
+  var geom=coords.length>=3?{type:'Polygon',coordinates:[coords]}:{type:'LineString',coordinates:_drawCoords};
+  if(map&&map.getSource&&map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:geom});
+}
+
+function finishLasso(){
+  if(_drawCoords.length<3)return;
+  var poly=_drawCoords.concat([_drawCoords[0]]);
+  var stopIds=[];
+  _stopsFeatures.forEach(function(f){
+    if(f.geometry&&f.geometry.coordinates&&!f.properties.completed){
+      if(pointInPoly(f.geometry.coordinates,poly))stopIds.push(f.properties.id);
+    }
+  });
+  post({type:'log',msg:'finishLasso: '+_drawCoords.length+' pts, checked '+_stopsFeatures.length+' stops, found '+stopIds.length});
+  post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length});
+  setTimeout(function(){
+    _drawCoords=[];
+    if(map&&map.getSource&&map.getSource('lasso'))map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+  },600);
+}
 
 // ── Tile-loading helpers (global scope for access from processMessage) ────
 function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
@@ -472,42 +507,6 @@ function initLayers() {
   map.addSource('lasso',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({id:'lasso-line',type:'line',source:'lasso',paint:{'line-color':'#f97316','line-width':3,'line-dasharray':[4,3],'line-opacity':0.9},layout:{'line-join':'round','line-cap':'round','visibility':'none'}});
   map.addLayer({id:'lasso-fill',type:'fill',source:'lasso',paint:{'fill-color':'#f97316','fill-opacity':0.12},layout:{'visibility':'none'}});
-
-  var _drawCoords=[];
-  var _drawActive=false;
-  var _drawThrottle=0;
-
-  function pointInPoly(pt,poly){
-    var x=pt[0],y=pt[1],inside=false;
-    for(var i=0,j=poly.length-1;i<poly.length;j=i++){
-      var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
-      if(((yi>y)!=(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))inside=!inside;
-    }
-    return inside;
-  }
-
-  function updateLasso(){
-    var coords=_drawCoords.length>0?_drawCoords.concat([_drawCoords[0]]):[];
-    var geom=coords.length>=3?{type:'Polygon',coordinates:[coords]}:{type:'LineString',coordinates:_drawCoords};
-    map.getSource('lasso').setData({type:'Feature',properties:{},geometry:geom});
-  }
-
-  function finishLasso(){
-    if(_drawCoords.length<3)return;
-    var poly=_drawCoords.concat([_drawCoords[0]]);
-    var stopIds=[];
-    _stopsFeatures.forEach(function(f){
-      if(f.geometry&&f.geometry.coordinates&&!f.properties.completed){
-        if(pointInPoly(f.geometry.coordinates,poly))stopIds.push(f.properties.id);
-      }
-    });
-    post({type:'log',msg:'finishLasso: '+_drawCoords.length+' pts, checked '+_stopsFeatures.length+' stops, found '+stopIds.length});
-    post({type:'lassoComplete',stopIds:stopIds,count:stopIds.length});
-    setTimeout(function(){
-      _drawCoords=[];
-      map.getSource('lasso').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
-    },600);
-  }
 
   // ── Lasso drawing via HTML overlay (reliable on Android WebView) ──────────
   var _overlay = document.getElementById('draw-overlay');
