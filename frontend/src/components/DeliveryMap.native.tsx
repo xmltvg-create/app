@@ -59,6 +59,8 @@ interface DeliveryMapProps {
   onStopClick?: (stopId: string) => void;
   onCameraIdle?: (center: { lng: number; lat: number }, zoom: number) => void;
   onMapReady?: () => void;
+  onLassoComplete?: (stopIds: string[]) => void;
+  drawingMode?: boolean;
   speed?: number | null;
   etaMinutes?: number | null;
   distanceRemaining?: string | null;
