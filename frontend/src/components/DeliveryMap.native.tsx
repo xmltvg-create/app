@@ -856,8 +856,8 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   const handleTouchStart = useCallback((e: any) => {
     if (!drawingActiveRef.current) return;
     const touch = e.nativeEvent;
-    const x = touch.pageX || touch.locationX;
-    const y = touch.pageY || touch.locationY;
+    const x = touch.locationX;
+    const y = touch.locationY;
     webViewRef.current?.injectJavaScript(`
       (function(){
         var pt=map.unproject([${x},${y}]);
@@ -873,8 +873,8 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     touchThrottleRef.current++;
     if (touchThrottleRef.current % 2 !== 0) return;
     const touch = e.nativeEvent;
-    const x = touch.pageX || touch.locationX;
-    const y = touch.pageY || touch.locationY;
+    const x = touch.locationX;
+    const y = touch.locationY;
     webViewRef.current?.injectJavaScript(`
       (function(){
         if(_drawCoords.length===0)return;
