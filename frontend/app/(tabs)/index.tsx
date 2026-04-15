@@ -15,6 +15,7 @@ import {
   Share,
   Linking,
   Modal,
+  KeyboardAvoidingView,
   FlatList,
   TextInput,
 } from 'react-native';
@@ -2117,7 +2118,10 @@ export default function RouteScreen() {
         animationType="slide"
         onRequestClose={() => setSelectedStopModal(null)}
       >
-        <View style={styles.stopModalOverlay}>
+        <KeyboardAvoidingView 
+          style={styles.stopModalOverlay} 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <TouchableOpacity 
             style={styles.stopModalBackdrop} 
             activeOpacity={1} 
@@ -2125,7 +2129,11 @@ export default function RouteScreen() {
           />
           <View style={styles.stopModalContent}>
             {selectedStopModal && (
-              <>
+              <ScrollView 
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                style={styles.stopModalScrollBody}
+              >
                 <View style={styles.stopModalHeader}>
                   <View style={[
                     styles.stopModalBadge,
@@ -2372,10 +2380,10 @@ export default function RouteScreen() {
                     <Text style={styles.stopModalBtnText}>Navigate</Text>
                   </TouchableOpacity>
                 </View>
-              </>
+              </ScrollView>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
     </View>
@@ -3256,6 +3264,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     padding: 24,
     paddingBottom: 32,
+    maxHeight: '85%',
   },
   stopModalHeader: {
     flexDirection: 'row',
@@ -3280,6 +3289,9 @@ const styles = StyleSheet.create({
   },
   stopModalBody: {
     marginBottom: 24,
+  },
+  stopModalScrollBody: {
+    flexGrow: 0,
   },
   stopModalFieldLabel: {
     fontSize: 12,
