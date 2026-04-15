@@ -386,6 +386,8 @@ function loadBuildingTiles(){
 var _parcelCache={};
 var _parcelLoading=false;
 var _parcelsVisible=false;
+var _addressCache={};
+var _addressLoading=false;
 function loadParcelTiles(){
   if(!_parcelsVisible||!_backendUrl||_parcelLoading||!map||!map.getZoom||map.getZoom()<15) return;
   var b=map.getBounds();
@@ -418,6 +420,43 @@ function loadParcelTiles(){
           _parcelLoading=false;
           if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
           post({type:'log',msg:'parcelTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
+        }
+      });
+  });
+}
+
+function loadAddressTiles(){
+  if(!_parcelsVisible||!_backendUrl||_addressLoading||!map||!map.getZoom||map.getZoom()<16) return;
+  var b=map.getBounds();
+  var z=16;
+  var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
+  var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
+  var allFeatures=[];
+  var pending=[];
+  for(var x=xMin;x<=xMax;x++){
+    for(var y=yMin;y<=yMax;y++){
+      var key=z+'/'+x+'/'+y;
+      if(_addressCache[key]){allFeatures=allFeatures.concat(_addressCache[key]);continue;}
+      pending.push(key);
+    }
+  }
+  if(pending.length===0){
+    if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
+    return;
+  }
+  _addressLoading=true;
+  var done=0;
+  pending.forEach(function(key){
+    fetch(_backendUrl+'/api/tiles/addresses/'+key+'.json')
+      .then(function(r){return r.json();})
+      .then(function(fc){_addressCache[key]=fc.features||[];allFeatures=allFeatures.concat(_addressCache[key]);})
+      .catch(function(){_addressCache[key]=[];})
+      .finally(function(){
+        done++;
+        if(done===pending.length){
+          _addressLoading=false;
+          if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
+          post({type:'log',msg:'addressTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
         }
       });
   });
@@ -539,12 +578,28 @@ function initLayers() {
     paint:{'text-color':'#92400e','text-halo-color':'#ffffff','text-halo-width':1.5}
   });
 
+  // ── QLD Property Addresses (street numbers) ────────────────────────────
+  map.addSource('addresses',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({
+    id:'address-label', type:'symbol', source:'addresses', minzoom:16,
+    layout:{
+      'text-field':['get','street_number'],
+      'text-size':['interpolate',['linear'],['zoom'],16,10,18,13],
+      'text-font':['Open Sans Bold','Arial Unicode MS Bold'],
+      'text-allow-overlap':false,
+      'text-offset':[0,0.3],
+      'visibility':'none'
+    },
+    paint:{'text-color':'#1e3a5f','text-halo-color':'#ffffff','text-halo-width':1.8}
+  });
+
   // Auto-load building tiles on camera move
   map.on('moveend',function(){
     var c=map.getCenter();
     post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});
     loadBuildingTiles();
     loadParcelTiles();
+    loadAddressTiles();
   });
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
@@ -773,8 +828,12 @@ function processMessage(d) {
       if(map.getLayer('parcels-fill')) map.setLayoutProperty('parcels-fill','visibility',vis);
       if(map.getLayer('parcels-line')) map.setLayoutProperty('parcels-line','visibility',vis);
       if(map.getLayer('parcels-label')) map.setLayoutProperty('parcels-label','visibility',vis);
-      if(_parcelsVisible) loadParcelTiles();
-      else if(map.getSource('parcels')) map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+      if(map.getLayer('address-label')) map.setLayoutProperty('address-label','visibility',vis);
+      if(_parcelsVisible){ loadParcelTiles(); loadAddressTiles(); }
+      else {
+        if(map.getSource('parcels')) map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+        if(map.getSource('addresses')) map.getSource('addresses').setData({type:'FeatureCollection',features:[]});
+      }
       post({type:'log',msg:'toggleParcels: '+_parcelsVisible});
     }
 
@@ -894,8 +953,12 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           if(map.getLayer('parcels-fill'))map.setLayoutProperty('parcels-fill','visibility',vis);
           if(map.getLayer('parcels-line'))map.setLayoutProperty('parcels-line','visibility',vis);
           if(map.getLayer('parcels-label'))map.setLayoutProperty('parcels-label','visibility',vis);
-          if(_parcelsVisible)loadParcelTiles();
-          else if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+          if(map.getLayer('address-label'))map.setLayoutProperty('address-label','visibility',vis);
+          if(_parcelsVisible){loadParcelTiles();loadAddressTiles();}
+          else{
+            if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+            if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:[]});
+          }
           window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'toggleParcels: '+_parcelsVisible}));
         })();true;
       `);

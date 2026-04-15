@@ -6318,6 +6318,42 @@ async def get_parcel_tile(z: int, x: int, y: int):
         logger.warning(f"Parcel tile fetch failed {cache_key}: {e}")
     return Response(content=empty, media_type="application/json", headers=headers)
 
+# ── Address tiles (street numbers) ────────────────────────────────────────
+_address_cache: Dict[str, Any] = {}
+_ADDRESS_ARCGIS_URL = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query"
+
+@api_router.get("/tiles/addresses/{z}/{x}/{y}.json")
+async def get_address_tile(z: int, x: int, y: int):
+    """Proxy QLD property addresses from ArcGIS MapServer with caching."""
+    empty = b'{"type":"FeatureCollection","features":[]}'
+    headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
+    if z < 16:
+        return Response(content=empty, media_type="application/json", headers=headers)
+    cache_key = f"addr/{z}/{x}/{y}"
+    if cache_key in _address_cache:
+        return Response(content=_address_cache[cache_key], media_type="application/json", headers=headers)
+    lon_min, lat_min, lon_max, lat_max = _tile_to_bbox(z, x, y)
+    params = {
+        "where": "1=1",
+        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "outSR": "4326",
+        "outFields": "street_number,street_name,street_type,locality,lotplan",
+        "f": "geojson",
+        "resultRecordCount": "2000",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
+            if resp.status_code == 200:
+                data = resp.content
+                _address_cache[cache_key] = data
+                return Response(content=data, media_type="application/json", headers=headers)
+    except Exception as e:
+        logger.warning(f"Address tile fetch failed {cache_key}: {e}")
+    return Response(content=empty, media_type="application/json", headers=headers)
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 
