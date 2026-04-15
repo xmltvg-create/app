@@ -9,6 +9,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Map (Web)**: `react-map-gl` v8.1 + `maplibre-gl` v5.22 (`DeliveryMap.tsx`)
 - **Map (Android/iOS)**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS v4.7.1
 - **Self-Hosted Tiles**: `/api/tiles/buildings/{z}/{x}/{y}.json` — 564K buildings from Queensland OSM
+- **Cadastral Tiles**: `/api/tiles/parcels/{z}/{x}/{y}.json` + `/api/tiles/addresses/{z}/{x}/{y}.json` — QLD ArcGIS MapServer proxy
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
@@ -27,25 +28,32 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] Bottom Tab Bar with swipe navigation
 - [x] Immersive Mode (Android status/navigation bars hidden on map tab)
 - [x] Google Auth (Emergent-managed OAuth)
-- [x] **Lasso sticky polygon fix (2026-04-14)**: Orange outline now persists on map after drawing; added `clearLasso()` imperative method
+- [x] Lasso sticky polygon fix (2026-04-14): Orange outline persists; added clearLasso()
+- [x] Multi-section lasso polygons (2026-04-15): Each section persists with unique color + label
+- [x] QLD cadastral parcel boundaries + street numbers (2026-04-15): ArcGIS proxy tiles, Parcels toggle
+- [x] Speed-based auto-zoom (2026-04-15): z18.5 stationary → z14 highway, 70/30 lerp smoothing
+- [x] Font fix (2026-04-15): All text-font refs changed from Open Sans to Noto Sans (OpenFreeMap glyphs)
 
 ## Key Files
 | File | Purpose |
 |------|---------|
+| `/app/frontend/src/components/DeliveryMap.native.tsx` | WebView map (Android/iOS) — PRIMARY |
 | `/app/frontend/src/components/DeliveryMap.tsx` | react-map-gl map (web) |
-| `/app/frontend/src/components/DeliveryMap.native.tsx` | WebView map (Android/iOS) |
-| `/app/tiles/generate_building_tiles.py` | OSM PBF → SQLite tile generator |
-| `/app/tiles/buildings.db` | 64MB SQLite tile cache (564K buildings) |
-| `/app/backend/server.py` | Backend API (~6400 lines, includes tile endpoint) |
 | `/app/frontend/app/(tabs)/index.tsx` | Main Navigation UI (~3700 lines) |
+| `/app/backend/server.py` | Backend API (~6500 lines) |
+| `/app/tiles/buildings.db` | 64MB SQLite building tile cache |
 
 ## Upcoming Tasks
 - P0: EAS production build deployment verification (user must trigger)
 - P1: Customer ETA Link
+- P1: Swipe-to-deliver gesture
+- P1: Photo proof of delivery
+- P2: Next 3 stops preview strip
 - P2: Refactor `server.py` + `index.tsx` (massive files need decomposition)
 - P3: Night mode / satellite map style toggle
 - P3: Night mode for 3D buildings (dark extrusions + lit windows)
+- P3: Lane guidance from OSRM intersection data
+- P3: Progress ring for stop completion
 - P3: Route Line Mode Toggle
-- P3: Delivery Proof Photos
 - P3: Offline Mode
 - P3: Re-generate building tiles with tilemaker (ARM64 bug pending)

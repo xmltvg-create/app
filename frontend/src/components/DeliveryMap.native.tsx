@@ -761,12 +761,25 @@ function processMessage(d) {
     // ── (1) Navigation Camera POV + (2) Dynamic Bearing ──────────────────
     if (d.type === 'drivingCamera') {
       if (_userInteracting || _easeInFlight) return;
+      // Speed-based auto-zoom with throttled smoothing
+      var spd = d.speedMps || 0;
+      // Compute target zoom: clamp(lerp(18.5 → 14, speed 0→25 m/s))
+      // 0 m/s (stationary) → z18.5, 5 m/s (18 km/h residential) → z17.5
+      // 14 m/s (50 km/h suburban) → z16, 25 m/s (90 km/h highway) → z14
+      var rawZoom = 18.5 - (spd / 25) * 4.5;
+      var targetZoom = Math.max(14, Math.min(18.5, rawZoom));
+      // Smooth zoom transitions: lerp toward target (70% old, 30% new)
+      if (typeof _smoothedZoom === 'undefined') _smoothedZoom = 16.5;
+      _smoothedZoom = _smoothedZoom * 0.7 + targetZoom * 0.3;
+      // Snap if very close to avoid perpetual micro-easing
+      if (Math.abs(_smoothedZoom - targetZoom) < 0.05) _smoothedZoom = targetZoom;
+
       _easeInFlight = true;
       map.easeTo({
         center: d.center,
         bearing: d.bearing || 0,
         pitch: 60,
-        zoom: d.zoom || 16.5,
+        zoom: _smoothedZoom,
         duration: 400,
         easing: function(t) { return t * (2 - t); }  // ease-out quadratic
       });
@@ -1015,6 +1028,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     sendMsg({ type: 'updateDriver', location: driverLocation });
 
     // In driving mode: use easeTo with look-ahead offset for Google-Maps-style POV
+    // Speed-based auto-zoom: faster = more zoomed out, slower = street-level detail
     if (driverLocation && followDriver) {
       const hdg = driverLocation.heading ?? 0;
       const rad = hdg * Math.PI / 180;
@@ -1026,10 +1040,10 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         type: 'drivingCamera',
         center: [lng, lat],
         bearing: hdg,
-        zoom: 16.5,
+        speedMps: (speed ?? 0) / 3.6, // convert km/h back to m/s for zoom calc
       });
     }
-  }, [driverLocation, followDriver, mapReady, sendMsg]);
+  }, [driverLocation, followDriver, speed, mapReady, sendMsg]);
 
   // ── Sync HUD ──────────────────────────────────────────────────────────────
   useEffect(() => {
