@@ -5307,7 +5307,32 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
     optimized = []
 
     try:
-        if algo_id == "alns":
+        if algo_id == "vroom":
+            if not VROOM_AVAILABLE:
+                error = f"pyvroom not available: {VROOM_IMPORT_ERROR}"
+            else:
+                indices = vroom_tsp_solve(distance_matrix, depot=start_index)
+                optimized = [stops[i] for i in indices]
+        elif algo_id == "lkh":
+            if not LKH_AVAILABLE:
+                error = f"LKH not available: {LKH_IMPORT_ERROR}"
+            else:
+                indices = lkh_tsp_solve(distance_matrix, depot=start_index)
+                optimized = [stops[i] for i in indices]
+        elif algo_id == "vroom_lkh_3opt":
+            # Full pipeline: VROOM -> LKH-3 -> 3-opt (the production chain)
+            if not VROOM_AVAILABLE:
+                error = f"pyvroom not available: {VROOM_IMPORT_ERROR}"
+            else:
+                indices = vroom_tsp_solve(distance_matrix, depot=start_index)
+                if LKH_AVAILABLE:
+                    try:
+                        indices = lkh_tsp_solve(distance_matrix, depot=start_index)
+                    except Exception:
+                        pass
+                indices = three_opt_improve(indices, distance_matrix, max_iterations=3)
+                optimized = [stops[i] for i in indices]
+        elif algo_id == "alns":
             time_limit = max(3, min(10, 5 + len(stops) // 15))
             optimized = alns_hybrid_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
         elif algo_id == "ortools":
@@ -5319,6 +5344,11 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
             nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
             ri = [stops.index(s) for s in nn]
             improved = two_opt_improve(ri, distance_matrix)
+            optimized = [stops[i] for i in improved]
+        elif algo_id == "three_opt":
+            nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            ri = [stops.index(s) for s in nn]
+            improved = three_opt_improve(ri, distance_matrix, max_iterations=3)
             optimized = [stops[i] for i in improved]
         elif algo_id == "simulated_annealing":
             iters = min(8000, 3000 + len(stops) * 60)
@@ -5391,7 +5421,12 @@ async def benchmark_algorithms(
 
     distance_matrix = calculate_distance_matrix(stops)
 
-    LOCAL_ALGORITHMS = ["alns", "ortools", "nearest_neighbor", "two_opt", "simulated_annealing", "genetic", "clarke_wright"]
+    LOCAL_ALGORITHMS = [
+        "vroom", "lkh", "vroom_lkh_3opt",
+        "alns", "ortools",
+        "nearest_neighbor", "two_opt", "three_opt",
+        "simulated_annealing", "genetic", "clarke_wright",
+    ]
     algos_to_run = request.algorithms if request.algorithms else LOCAL_ALGORITHMS
 
     # Run each algorithm (sequentially to avoid CPU contention skewing times)
