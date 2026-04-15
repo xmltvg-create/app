@@ -275,6 +275,7 @@ var _tileCache = {};
 var _tileLoading = false;
 var _backendUrl = '';
 var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
+var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
 var _drawCoords=[];
 var _drawActive=false;
 var _drawThrottle=0;
@@ -604,16 +605,25 @@ function processMessage(d) {
       // Store features for lasso point-in-polygon
       _stopsFeatures = (d.features || []).slice();
       // On-demand icon generation for any order number not yet in the image catalog
+      var _v = ++_stopsVersion;
       (d.features||[]).forEach(function(f) {
         var order = f.properties && f.properties.order;
         if (order == null) return;
         var key = 'stop-' + order;
         if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 76), {pixelRatio: 2});
       });
-      var fc = {type:'FeatureCollection',features:d.features||[]};
+      // Build a completely fresh FeatureCollection with new object references
+      // Inject _v into each feature to guarantee MapLibre sees a property change
+      var freshFeatures = (d.features||[]).map(function(f){
+        return {type:'Feature',geometry:{type:'Point',coordinates:f.geometry.coordinates.slice()},properties:Object.assign({},f.properties,{_v:_v})};
+      });
+      var fc = {type:'FeatureCollection',features:freshFeatures};
       map.getSource('stops').setData(fc);
-      post({type:'log',msg:'updateStops: '+fc.features.length+' features'});
-      if (fc.features.length > 0) {
+      // Force symbol layer to re-evaluate icon-image expression
+      map.triggerRepaint();
+      post({type:'log',msg:'updateStops: '+fc.features.length+' features (v'+_v+')'});
+      // Only fitBounds on initial load (version 1), not on refinements
+      if (_v === 1 && fc.features.length > 0) {
         var bounds = new maplibregl.LngLatBounds();
         fc.features.forEach(function(f){if(f.geometry&&f.geometry.coordinates)bounds.extend(f.geometry.coordinates);});
         if (!bounds.isEmpty()) map.fitBounds(bounds,{padding:60,maxZoom:15});
