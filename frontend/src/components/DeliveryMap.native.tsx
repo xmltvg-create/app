@@ -283,6 +283,7 @@ var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
 var _drawCoords=[];
 var _drawActive=false;
 var _drawThrottle=0;
+var _lassoFinishing=false;
 
 function pointInPoly(pt,poly){
   var x=pt[0],y=pt[1],inside=false;
@@ -301,6 +302,8 @@ function updateLasso(){
 
 function finishLasso(){
   if(_drawCoords.length<3)return;
+  if(_lassoFinishing)return;
+  _lassoFinishing=true;
   var poly=_drawCoords.concat([_drawCoords[0]]);
   var stopIds=[];
   _stopsFeatures.forEach(function(f){
@@ -915,7 +918,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
             ov.style.display='block';
             if(map.getLayer('lasso-line'))map.setLayoutProperty('lasso-line','visibility','visible');
             if(map.getLayer('lasso-fill'))map.setLayoutProperty('lasso-fill','visibility','visible');
-            _drawActive=true;_drawCoords=[];
+            _drawActive=true;_drawCoords=[];_lassoFinishing=false;
             window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'setDrawingMode: true (injected)'}));
           })();true;
         `);
