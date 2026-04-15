@@ -15,6 +15,7 @@ from timefold.solver.config import (
     ScoreDirectorFactoryConfig,
     TerminationConfig,
     Duration,
+    EnvironmentMode,
 )
 from timefold.solver.domain import (
     planning_solution,
@@ -144,6 +145,7 @@ def timefold_optimize(
         termination_config=TerminationConfig(
             spent_limit=Duration(seconds=time_limit_seconds),
         ),
+        environment_mode=EnvironmentMode.REPRODUCIBLE,
     )
 
     solver = SolverFactory.create(solver_config).build_solver()
