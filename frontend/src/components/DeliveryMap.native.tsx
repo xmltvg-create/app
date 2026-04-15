@@ -325,7 +325,7 @@ function addSectionPoly(id,coords,color,label){
   cx/=(coords.length-1);cy/=(coords.length-1);
   var lsid=sid+'-lbl';
   map.addSource(lsid,{type:'geojson',data:{type:'Feature',properties:{label:label},geometry:{type:'Point',coordinates:[cx,cy]}}});
-  map.addLayer({id:lsid,type:'symbol',source:lsid,layout:{'text-field':['get','label'],'text-size':13,'text-font':['Open Sans Bold','Arial Unicode MS Bold'],'text-allow-overlap':true},paint:{'text-color':color,'text-halo-color':'#ffffff','text-halo-width':2}});
+  map.addLayer({id:lsid,type:'symbol',source:lsid,layout:{'text-field':['get','label'],'text-size':13,'text-font':['Noto Sans Bold'],'text-allow-overlap':true},paint:{'text-color':color,'text-halo-color':'#ffffff','text-halo-width':2}});
   _sectionIds.push(id);
   post({type:'log',msg:'addSectionPoly: '+sid+' ('+label+')'});
 }
@@ -574,7 +574,7 @@ function initLayers() {
   });
   map.addLayer({
     id:'parcels-label', type:'symbol', source:'parcels', minzoom:17,
-    layout:{'text-field':['get','lotplan'],'text-size':10,'text-font':['Open Sans Regular','Arial Unicode MS Regular'],'text-allow-overlap':false,'visibility':'none'},
+    layout:{'text-field':['get','lotplan'],'text-size':10,'text-font':['Noto Sans Regular'],'text-allow-overlap':false,'visibility':'none'},
     paint:{'text-color':'#92400e','text-halo-color':'#ffffff','text-halo-width':1.5}
   });
 
@@ -585,8 +585,7 @@ function initLayers() {
     layout:{
       'text-field':['get','street_number'],
       'text-size':['interpolate',['linear'],['zoom'],16,10,18,13],
-      'text-font':['Open Sans Bold','Arial Unicode MS Bold'],
-      'text-allow-overlap':false,
+      'text-font':['Noto Sans Bold'],      'text-allow-overlap':false,
       'text-offset':[0,0.3],
       'visibility':'none'
     },
