@@ -407,7 +407,7 @@ export default function RouteScreen() {
       const result = await FileSystem.downloadAsync(
         `${API}/api/stops/export/xlsx`,
         fileUri,
-        { headers: { Cookie: `session=${sessionToken}` } }
+        { headers: { Authorization: `Bearer ${sessionToken}` } }
       );
       if (result.status === 200) {
         await Sharing.shareAsync(result.uri, {
