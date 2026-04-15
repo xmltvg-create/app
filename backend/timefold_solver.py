@@ -118,7 +118,7 @@ def timefold_optimize(
     locations = []
     for i, stop in enumerate(stops):
         loc = TfLocation(
-            id=stop.get("id", str(i)),
+            id=str(i),
             latitude=stop["latitude"],
             longitude=stop["longitude"],
             order=i,
@@ -151,8 +151,19 @@ def timefold_optimize(
 
     optimized_visits = solution.vehicles[0].visits
 
+    # Map back using the order index — guaranteed unique
+    assigned_indices = set()
     result = [stops[start_index]]
+    assigned_indices.add(start_index)
     for visit in optimized_visits:
-        result.append(stops[visit.order])
+        idx = visit.order
+        if idx not in assigned_indices:
+            result.append(stops[idx])
+            assigned_indices.add(idx)
+
+    # Append any stops that Timefold didn't assign (safety net)
+    for i, stop in enumerate(stops):
+        if i not in assigned_indices:
+            result.append(stop)
 
     return result
