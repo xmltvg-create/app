@@ -46,6 +46,10 @@ export interface DeliveryMapRef {
   fitBounds: (bounds: [[number, number], [number, number]], padding?: number) => void;
   setDrawingMode: (enabled: boolean) => void;
   clearLasso: () => void;
+  addSectionPolygon: (id: number, coords: number[][], color: string, label: string) => void;
+  removeSectionPolygon: (id: number) => void;
+  clearAllSectionPolygons: () => void;
+  toggleParcels: (enabled: boolean) => void;
   getMap: () => null;
 }
 
@@ -379,6 +383,46 @@ function loadBuildingTiles(){
   });
 }
 
+var _parcelCache={};
+var _parcelLoading=false;
+var _parcelsVisible=false;
+function loadParcelTiles(){
+  if(!_parcelsVisible||!_backendUrl||_parcelLoading||!map||!map.getZoom||map.getZoom()<15) return;
+  var b=map.getBounds();
+  var z=16;
+  var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
+  var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
+  var allFeatures=[];
+  var pending=[];
+  for(var x=xMin;x<=xMax;x++){
+    for(var y=yMin;y<=yMax;y++){
+      var key=z+'/'+x+'/'+y;
+      if(_parcelCache[key]){allFeatures=allFeatures.concat(_parcelCache[key]);continue;}
+      pending.push(key);
+    }
+  }
+  if(pending.length===0){
+    if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
+    return;
+  }
+  _parcelLoading=true;
+  var done=0;
+  pending.forEach(function(key){
+    fetch(_backendUrl+'/api/tiles/parcels/'+key+'.json')
+      .then(function(r){return r.json();})
+      .then(function(fc){_parcelCache[key]=fc.features||[];allFeatures=allFeatures.concat(_parcelCache[key]);})
+      .catch(function(){_parcelCache[key]=[];})
+      .finally(function(){
+        done++;
+        if(done===pending.length){
+          _parcelLoading=false;
+          if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
+          post({type:'log',msg:'parcelTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
+        }
+      });
+  });
+}
+
 function post(obj) {
   try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
 }
@@ -477,11 +521,30 @@ function initLayers() {
     layout:{'visibility':'none'}
   });
 
+  // ── QLD Cadastral Parcel Boundaries ─────────────────────────────────────
+  map.addSource('parcels',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({
+    id:'parcels-fill', type:'fill', source:'parcels', minzoom:15,
+    paint:{'fill-color':'#f59e0b','fill-opacity':0.06},
+    layout:{'visibility':'none'}
+  });
+  map.addLayer({
+    id:'parcels-line', type:'line', source:'parcels', minzoom:15,
+    paint:{'line-color':'#f59e0b','line-width':['interpolate',['linear'],['zoom'],15,0.8,17,1.5],'line-opacity':0.7},
+    layout:{'visibility':'none'}
+  });
+  map.addLayer({
+    id:'parcels-label', type:'symbol', source:'parcels', minzoom:17,
+    layout:{'text-field':['get','lotplan'],'text-size':10,'text-font':['Open Sans Regular','Arial Unicode MS Regular'],'text-allow-overlap':false,'visibility':'none'},
+    paint:{'text-color':'#92400e','text-halo-color':'#ffffff','text-halo-width':1.5}
+  });
+
   // Auto-load building tiles on camera move
   map.on('moveend',function(){
     var c=map.getCenter();
     post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});
     loadBuildingTiles();
+    loadParcelTiles();
   });
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
@@ -704,6 +767,16 @@ function processMessage(d) {
     if (d.type === 'addSectionPolygon') addSectionPoly(d.id, d.coords, d.color, d.label);
     if (d.type === 'removeSectionPolygon') removeSectionPoly(d.id);
     if (d.type === 'clearAllSectionPolygons') clearAllSectionPolys();
+    if (d.type === 'toggleParcels') {
+      _parcelsVisible = !!d.enabled;
+      var vis = _parcelsVisible ? 'visible' : 'none';
+      if(map.getLayer('parcels-fill')) map.setLayoutProperty('parcels-fill','visibility',vis);
+      if(map.getLayer('parcels-line')) map.setLayoutProperty('parcels-line','visibility',vis);
+      if(map.getLayer('parcels-label')) map.setLayoutProperty('parcels-label','visibility',vis);
+      if(_parcelsVisible) loadParcelTiles();
+      else if(map.getSource('parcels')) map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+      post({type:'log',msg:'toggleParcels: '+_parcelsVisible});
+    }
 
     if (d.type === 'updateHUD') {
       var hud=document.getElementById('hud');
@@ -811,6 +884,20 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     clearAllSectionPolygons: () => {
       webViewRef.current?.injectJavaScript(`
         (function(){clearAllSectionPolys();})();true;
+      `);
+    },
+    toggleParcels: (enabled: boolean) => {
+      webViewRef.current?.injectJavaScript(`
+        (function(){
+          _parcelsVisible=${enabled ? 'true' : 'false'};
+          var vis=_parcelsVisible?'visible':'none';
+          if(map.getLayer('parcels-fill'))map.setLayoutProperty('parcels-fill','visibility',vis);
+          if(map.getLayer('parcels-line'))map.setLayoutProperty('parcels-line','visibility',vis);
+          if(map.getLayer('parcels-label'))map.setLayoutProperty('parcels-label','visibility',vis);
+          if(_parcelsVisible)loadParcelTiles();
+          else if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
+          window.ReactNativeWebView.postMessage(JSON.stringify({type:'log',msg:'toggleParcels: '+_parcelsVisible}));
+        })();true;
       `);
     },
     getMap: () => null,

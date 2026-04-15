@@ -6267,6 +6267,56 @@ async def health_check():
 # Endpoint: /api/tiles/buildings/{z}/{x}/{y}.json
 
 import sqlite3 as _sqlite3
+import math as _math
+
+_building_tile_db = None
+_TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
+
+# ── Parcel tile cache (in-memory, keyed by z/x/y) ────────────────────────────
+_parcel_cache: Dict[str, Any] = {}
+_PARCEL_ARCGIS_URL = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/4/query"
+
+def _tile_to_bbox(z: int, x: int, y: int):
+    """Convert tile coordinates to lng/lat bounding box."""
+    n = 2.0 ** z
+    lon_min = x / n * 360.0 - 180.0
+    lon_max = (x + 1) / n * 360.0 - 180.0
+    lat_max = _math.degrees(_math.atan(_math.sinh(_math.pi * (1 - 2 * y / n))))
+    lat_min = _math.degrees(_math.atan(_math.sinh(_math.pi * (1 - 2 * (y + 1) / n))))
+    return lon_min, lat_min, lon_max, lat_max
+
+@api_router.get("/tiles/parcels/{z}/{x}/{y}.json")
+async def get_parcel_tile(z: int, x: int, y: int):
+    """Proxy QLD cadastral parcels from ArcGIS MapServer with caching."""
+    empty = b'{"type":"FeatureCollection","features":[]}'
+    headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
+    # Only serve at zoom 15+
+    if z < 15:
+        return Response(content=empty, media_type="application/json", headers=headers)
+    cache_key = f"{z}/{x}/{y}"
+    if cache_key in _parcel_cache:
+        return Response(content=_parcel_cache[cache_key], media_type="application/json", headers=headers)
+    lon_min, lat_min, lon_max, lat_max = _tile_to_bbox(z, x, y)
+    params = {
+        "where": "1=1",
+        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "outSR": "4326",
+        "outFields": "lotplan,lot,plan,locality,lot_area,parcel_typ",
+        "f": "geojson",
+        "resultRecordCount": "2000",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(_PARCEL_ARCGIS_URL, params=params)
+            if resp.status_code == 200:
+                data = resp.content
+                _parcel_cache[cache_key] = data
+                return Response(content=data, media_type="application/json", headers=headers)
+    except Exception as e:
+        logger.warning(f"Parcel tile fetch failed {cache_key}: {e}")
+    return Response(content=empty, media_type="application/json", headers=headers)
 
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
