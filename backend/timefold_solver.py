@@ -145,7 +145,7 @@ def timefold_optimize(
         termination_config=TerminationConfig(
             spent_limit=Duration(seconds=time_limit_seconds),
         ),
-        environment_mode=EnvironmentMode.REPRODUCIBLE,
+        environment_mode=EnvironmentMode.NON_REPRODUCIBLE,
     )
 
     solver = SolverFactory.create(solver_config).build_solver()
