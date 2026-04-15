@@ -49,6 +49,16 @@ try:
 except Exception as _alns_exc:
     ALNS_AVAILABLE = False
 
+TIMEFOLD_AVAILABLE = False
+try:
+    import os as _os_tf
+    _os_tf.environ.setdefault("JAVA_HOME", "/usr/lib/jvm/java-17-openjdk-arm64")
+    from timefold_solver import timefold_optimize
+    TIMEFOLD_AVAILABLE = True
+except Exception as _tf_exc:
+    TIMEFOLD_IMPORT_ERROR = str(_tf_exc)
+    timefold_optimize = None
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
@@ -5332,6 +5342,12 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
                         pass
                 indices = three_opt_improve(indices, distance_matrix, max_iterations=3)
                 optimized = [stops[i] for i in indices]
+        elif algo_id == "timefold":
+            if not TIMEFOLD_AVAILABLE:
+                error = f"Timefold not available: {TIMEFOLD_IMPORT_ERROR}"
+            else:
+                time_limit = max(5, min(15, 5 + len(stops) // 20))
+                optimized = timefold_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
         elif algo_id == "alns":
             time_limit = max(3, min(10, 5 + len(stops) // 15))
             optimized = alns_hybrid_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
@@ -5422,7 +5438,7 @@ async def benchmark_algorithms(
     distance_matrix = calculate_distance_matrix(stops)
 
     LOCAL_ALGORITHMS = [
-        "vroom", "lkh", "vroom_lkh_3opt",
+        "vroom", "lkh", "vroom_lkh_3opt", "timefold",
         "alns", "ortools",
         "nearest_neighbor", "two_opt", "three_opt",
         "simulated_annealing", "genetic", "clarke_wright",
