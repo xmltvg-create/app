@@ -4441,7 +4441,7 @@ async def optimize_route(
     duration_matrix = None
     if algorithm_used == "cluster_first":
         distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used in ("vroom", "ortools"):
+    elif algorithm_used in ("vroom", "ortools", "lkh", "vroom_lkh_3opt"):
         # Try OSRM first (free, handles 100+ stops natively), then Mapbox fallback
         duration_matrix = await _osrm_duration_matrix(stops)
         if duration_matrix:
@@ -4955,6 +4955,88 @@ async def optimize_route(
     elif algorithm_used == "clarke_wright":
         optimized_stops = clarke_wright_savings(stops, distance_matrix, start_index)
         reasoning = "Optimized using Clarke-Wright Savings (VRP algorithm)"
+
+    elif algorithm_used == "lkh":
+        try:
+            if not LKH_AVAILABLE:
+                raise RuntimeError("LKH not available")
+            solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            indices = lkh_tsp_solve(solver_matrix, depot=start_index, runs=5, time_limit_seconds=15)
+            optimized_stops = [stops[i] for i in indices]
+            reasoning = f"LKH-3 (Lin-Kernighan-Helsgott, {len(stops)} stops)"
+        except Exception as e:
+            logger.warning("LKH failed, falling back to OR-Tools: %s", e)
+            try:
+                solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=max(2000, len(stops) * 80))
+                optimized_stops = [stops[i] for i in indices]
+                reasoning = f"LKH failed ({str(e)[:50]}), OR-Tools fallback"
+            except Exception:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = [stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = f"LKH+OR-Tools failed, 2-Opt fallback"
+
+    elif algorithm_used == "vroom_lkh_3opt":
+        try:
+            solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            # Stage 1: VROOM
+            if VROOM_AVAILABLE:
+                indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+            else:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                indices = [stops.index(s) for s in nn_result]
+            # Stage 2: LKH refinement
+            if LKH_AVAILABLE:
+                try:
+                    lkh_indices = lkh_tsp_solve(solver_matrix, depot=start_index, runs=5, time_limit_seconds=10)
+                    if calculate_route_distance(lkh_indices, solver_matrix) < calculate_route_distance(indices, solver_matrix):
+                        indices = lkh_indices
+                except Exception:
+                    pass
+            # Stage 3: 3-opt polish
+            pre_cost = calculate_route_distance(indices, solver_matrix)
+            indices = three_opt_improve(indices, solver_matrix, max_iterations=5)
+            post_cost = calculate_route_distance(indices, solver_matrix)
+            saved = ((pre_cost - post_cost) / pre_cost * 100) if pre_cost > 0 else 0
+            optimized_stops = [stops[i] for i in indices]
+            reasoning = f"VROOM+LKH+3-opt pipeline ({len(stops)} stops, 3-opt saved {saved:.1f}%)"
+        except Exception as e:
+            logger.warning("VROOM+LKH+3opt failed: %s", e)
+            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            route_indices = [stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized_stops = [stops[i] for i in improved_indices]
+            reasoning = f"VROOM+LKH+3opt failed, 2-Opt fallback"
+
+    elif algorithm_used == "timefold":
+        try:
+            if not TIMEFOLD_AVAILABLE:
+                raise RuntimeError(f"Timefold not available: {TIMEFOLD_IMPORT_ERROR}")
+            time_limit = max(5, min(15, 5 + len(stops) // 20))
+            optimized_stops = timefold_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
+            reasoning = f"Timefold Java constraint solver ({len(stops)} stops, {time_limit}s limit)"
+        except Exception as e:
+            logger.warning("Timefold failed, falling back to OR-Tools: %s", e)
+            try:
+                solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=max(2000, len(stops) * 80))
+                optimized_stops = [stops[i] for i in indices]
+                reasoning = f"Timefold failed ({str(e)[:50]}), OR-Tools fallback"
+            except Exception:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = [stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = f"Timefold+OR-Tools failed, 2-Opt fallback"
+
+    elif algorithm_used == "three_opt":
+        nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+        route_indices = [stops.index(s) for s in nn_result]
+        improved_indices = three_opt_improve(route_indices, distance_matrix, max_iterations=5)
+        optimized_stops = [stops[i] for i in improved_indices]
+        reasoning = "Optimized using 3-Opt improvement heuristic (NN seed + 3-edge reconnection)"
         
     else:
         # Default to nearest neighbor
