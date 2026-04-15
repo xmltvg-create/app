@@ -5099,6 +5099,70 @@ async def optimize_route(
         response_body["clusters"] = cluster_info
     return response_body
 
+@api_router.get("/stops/export/xlsx")
+async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
+    """Export all stops as an Excel (.xlsx) file, ordered by route sequence."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+
+    all_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(2000)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Route Stops"
+
+    # Header style
+    header_font = Font(name="Calibri", bold=True, color="FFFFFF", size=11)
+    header_fill = PatternFill(start_color="1F4E79", end_color="1F4E79", fill_type="solid")
+    header_align = Alignment(horizontal="center", vertical="center")
+    thin_border = Border(
+        left=Side(style="thin"), right=Side(style="thin"),
+        top=Side(style="thin"), bottom=Side(style="thin"),
+    )
+
+    headers = ["#", "Name", "Address", "Status", "Latitude", "Longitude", "Notes"]
+    for col, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = header_align
+        cell.border = thin_border
+
+    # Data rows
+    completed_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
+    for row_idx, stop in enumerate(all_stops, 2):
+        order_num = stop.get("order", row_idx - 2)
+        is_completed = stop.get("completed", False)
+        values = [
+            order_num + 1,
+            stop.get("name", ""),
+            stop.get("address", ""),
+            "Completed" if is_completed else "Pending",
+            round(stop.get("latitude", 0), 6),
+            round(stop.get("longitude", 0), 6),
+            stop.get("notes", ""),
+        ]
+        for col, val in enumerate(values, 1):
+            cell = ws.cell(row=row_idx, column=col, value=val)
+            cell.border = thin_border
+            if is_completed:
+                cell.fill = completed_fill
+
+    # Auto-width columns
+    for col in ws.columns:
+        max_len = max((len(str(cell.value or "")) for cell in col), default=10)
+        ws.column_dimensions[col[0].column_letter].width = min(max_len + 3, 40)
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return Response(
+        content=output.read(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=route_stops.xlsx"},
+    )
+
 @api_router.get("/optimize/algorithms")
 async def list_optimization_algorithms(response: Response):
     """List available optimization algorithms with descriptions"""

@@ -26,6 +26,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
@@ -395,6 +397,30 @@ export default function RouteScreen() {
       })) : undefined,
     });
     return result;
+  };
+
+  const handleExportXlsx = async () => {
+    try {
+      const API = process.env.EXPO_PUBLIC_BACKEND_URL;
+      const sessionToken = await AsyncStorage.getItem('session_token');
+      const fileUri = FileSystem.documentDirectory + 'route_stops.xlsx';
+      const result = await FileSystem.downloadAsync(
+        `${API}/api/stops/export/xlsx`,
+        fileUri,
+        { headers: { Cookie: `session=${sessionToken}` } }
+      );
+      if (result.status === 200) {
+        await Sharing.shareAsync(result.uri, {
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          dialogTitle: 'Export Route Stops',
+        });
+      } else {
+        Alert.alert('Export Failed', 'Could not generate the Excel file.');
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      Alert.alert('Export Error', 'Something went wrong while exporting.');
+    }
   };
 
   const handleOptimize = async () => {
@@ -1847,6 +1873,7 @@ export default function RouteScreen() {
           toggleSidebar={toggleSidebar}
           onAddStop={() => router.push('/add-stop')}
           onImport={() => router.push('/import')}
+          onExport={handleExportXlsx}
           onOptimize={handleOptimize}
           onShowAlgorithmPicker={() => setShowAlgorithmPicker(true)}
           onBenchmark={() => setShowBenchmarkModal(true)}

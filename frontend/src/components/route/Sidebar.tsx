@@ -47,6 +47,7 @@ interface SidebarProps {
   toggleSidebar: () => void;
   onAddStop: () => void;
   onImport: () => void;
+  onExport: () => void;
   onOptimize: () => void;
   onShowAlgorithmPicker: () => void;
   onBenchmark: () => void;
@@ -217,6 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   toggleSidebar,
   onAddStop,
   onImport,
+  onExport,
   onOptimize,
   onShowAlgorithmPicker,
   onBenchmark,
@@ -346,6 +348,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Ionicons name="cloud-upload" size={20} color="#8b5cf6" />
                 <Text style={styles.actionBtnText}>Import</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.actionBtn}
+                onPress={onExport}
+                disabled={stops.length === 0}
+                data-testid="export-xlsx-btn"
+              >
+                <Ionicons name="download-outline" size={20} color={stops.length > 0 ? "#059669" : "#94a3b8"} />
+                <Text style={[styles.actionBtnText, stops.length === 0 && { color: '#94a3b8' }]}>Export</Text>
               </TouchableOpacity>
 
               {/* Optimize Button with Algorithm Selector */}
