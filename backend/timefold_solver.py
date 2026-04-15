@@ -5,7 +5,7 @@ Uses Timefold (formerly OptaPlanner) with the Python SDK wrapping the Java engin
 import os
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional, Annotated
+from typing import List, Annotated
 
 os.environ.setdefault("JAVA_HOME", "/usr/lib/jvm/java-17-openjdk-arm64")
 
@@ -19,18 +19,17 @@ from timefold.solver.config import (
 from timefold.solver.domain import (
     planning_solution,
     planning_entity,
-    planning_list_variable,
-    planning_id,
-    problem_fact_collection_property,
-    value_range_provider,
-    planning_entity_collection_property,
-    planning_score,
+    PlanningListVariable,
+    PlanningId,
+    ProblemFactCollectionProperty,
+    ValueRangeProvider,
+    PlanningEntityCollectionProperty,
+    PlanningScore,
 )
 from timefold.solver.score import (
     HardSoftScore,
     ConstraintFactory,
     constraint_provider,
-    Joiners,
 )
 
 
@@ -38,13 +37,12 @@ from timefold.solver.score import (
 
 @dataclass
 class TfLocation:
-    id: str
+    id: Annotated[str, PlanningId]
     latitude: float
     longitude: float
-    order: int = 0  # original order for mapping back
+    order: int = 0
 
     def distance_to(self, other: 'TfLocation') -> float:
-        """Haversine distance in km."""
         R = 6371.0
         lat1, lon1 = math.radians(self.latitude), math.radians(self.longitude)
         lat2, lon2 = math.radians(other.latitude), math.radians(other.longitude)
@@ -57,19 +55,21 @@ class TfLocation:
 @planning_entity
 @dataclass
 class TfVehicle:
-    id: Annotated[str, planning_id]
+    id: Annotated[str, PlanningId]
     depot: TfLocation
     visits: Annotated[
         list[TfLocation],
-        planning_list_variable
+        PlanningListVariable
     ] = field(default_factory=list)
 
     def total_distance(self) -> float:
-        if not self.visits:
+        if len(self.visits) == 0:
             return 0.0
         dist = self.depot.distance_to(self.visits[0])
-        for i in range(len(self.visits) - 1):
-            dist += self.visits[i].distance_to(self.visits[i + 1])
+        i = 0
+        while i < len(self.visits) - 1:
+            dist = dist + self.visits[i].distance_to(self.visits[i + 1])
+            i = i + 1
         return dist
 
 
@@ -78,15 +78,15 @@ class TfVehicle:
 class TfVrpSolution:
     locations: Annotated[
         list[TfLocation],
-        problem_fact_collection_property,
-        value_range_provider
+        ProblemFactCollectionProperty,
+        ValueRangeProvider
     ]
     vehicles: Annotated[
         list[TfVehicle],
-        planning_entity_collection_property
+        PlanningEntityCollectionProperty
     ]
     score: Annotated[
-        HardSoftScore, planning_score
+        HardSoftScore, PlanningScore
     ] = field(default=None)
 
 
@@ -100,7 +100,6 @@ def vrp_constraints(cf: ConstraintFactory):
 
 
 def minimize_total_distance(cf: ConstraintFactory):
-    """Soft penalty: minimize the total travel distance across all vehicles."""
     return (
         cf.for_each(TfVehicle)
         .penalize(HardSoftScore.ONE_SOFT, lambda vehicle: int(vehicle.total_distance() * 1000))
@@ -116,11 +115,6 @@ def timefold_optimize(
     start_index: int = 0,
     time_limit_seconds: int = 10,
 ) -> List[dict]:
-    """
-    Run Timefold VRP solver on the given stops.
-    Returns stops reordered by the optimized route.
-    """
-    # Build locations
     locations = []
     for i, stop in enumerate(stops):
         loc = TfLocation(
@@ -131,22 +125,16 @@ def timefold_optimize(
         )
         locations.append(loc)
 
-    # Depot = start location
     depot = locations[start_index]
-
-    # Visits = all stops except the depot
     visits = [loc for i, loc in enumerate(locations) if i != start_index]
 
-    # Single vehicle (TSP)
     vehicle = TfVehicle(id="driver-1", depot=depot)
 
-    # Build the solution
     problem = TfVrpSolution(
         locations=visits,
         vehicles=[vehicle],
     )
 
-    # Configure solver
     solver_config = SolverConfig(
         solution_class=TfVrpSolution,
         entity_class_list=[TfVehicle],
@@ -161,10 +149,8 @@ def timefold_optimize(
     solver = SolverFactory.create(solver_config).build_solver()
     solution = solver.solve(problem)
 
-    # Extract the optimized order
     optimized_visits = solution.vehicles[0].visits
 
-    # Map back to original stops: depot first, then optimized visits
     result = [stops[start_index]]
     for visit in optimized_visits:
         result.append(stops[visit.order])
