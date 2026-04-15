@@ -10,7 +10,7 @@ import requests
 import os
 import time
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://vroom-navigator.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://delivery-opt.preview.emergentagent.com').rstrip('/')
 
 # Session with dev cookie for authentication and longer timeout for optimization
 SESSION = requests.Session()

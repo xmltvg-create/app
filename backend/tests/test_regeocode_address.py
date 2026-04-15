@@ -16,7 +16,7 @@ import uuid
 # Backend URL from environment
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 if not BASE_URL:
-    BASE_URL = "https://vroom-navigator.preview.emergentagent.com"
+    BASE_URL = "https://delivery-opt.preview.emergentagent.com"
 
 
 class TestRegeocodeAddressAPI:

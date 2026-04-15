@@ -1,184 +1,158 @@
 <analysis>**original_problem_statement:**
-The user's initial goal was to refactor the frontend for performance and add several new turn-by-turn navigation features. Over the session, the scope expanded significantly:
-1.  **Navigation Logic:**
-    *   ~~Auto-advance to the next waypoint.~~ **Changed to:** Require manual confirmation to advance.
-    *   Expand the bottom information panel (bloon) when within 50 meters of a stop.
-2.  **Architectural Refactoring:**
-    *   Break down the monolithic  into smaller, manageable components.
-    *   Perform a comprehensive performance and stability audit of the FastAPI backend (), optimizing database queries, implementing caching, and refactoring inefficient code patterns.
-3.  **Bug Fixes:**
-    *   Fix recurring Expo Go connection errors.
-    *   Fix a React duplicate key crash.
-    *   Fix a UI bug where notes were truncated in the bottom panel.
-    *   Fix a navigation bug where the route polyline would only draw for the next segment, not the full remaining route.
-    *   Fix a route snapping issue where the driver's location would jump to parallel roads.
-4.  **Feature Enhancement:**
-    *   Enhance the geocoding service to return rich metadata, including Formatted Address, Place ID, Location Type, OSM Tags, and Administrative Area Levels.
-5.  **Future Features (P2):**
-    *   Delivery Proof Photos.
-    *   Customer ETA Link.
-    *   Route History & Stats.
+The user is building a highly optimized route-planning application for delivery logistics using React Native and FastAPI. The app features 3D driving navigation, complex backend route optimization, and requires hitting 60fps on Android via a pure WebGL MapLibre implementation inside a WebView. Recent feature requests included: making the lasso outline sticky with multiple color-coded groups, fixing stale MapLibre map marker text so sequence numbers update instantly, adding QLD cadastral property boundaries and address numbers, integrating the Java-based  optimization engine, ensuring all 14+ solvers are available in the benchmark dropdown, and adding an XLS export feature for routes.
+PRODUCT REQUIREMENTS: High-performance map interactions, offline/custom 3D building tiles, imperative WebView communication bypassing React state latency, and robust route optimization.
+don't use fast mode to save on credits
 
-**User's preferred language**: English
+**User's preferred language**: English (INSTRUCT next agent to respond in English only)
 
-**what currently exists?**
-The application is a functional React Native/Expo app with a FastAPI backend. In this session, the agent successfully completed a major frontend and backend overhaul.
 
-**Frontend:**
-*   The monolithic  was refactored, extracting , , and other JSX blocks into their own components, reducing the file size by over 450 lines.
-*   Navigation logic was updated to remove auto-advancement and require manual confirmation, while keeping the 50m proximity panel expansion.
-*   Numerous critical bugs were fixed, including a polyline rendering issue (now shows the full remaining route) and a route snapping problem (now uses a dual-layer snapping mechanism to keep the user locked to the route).
+**what currently exists?** 
+A React Native app with an advanced  component that runs MapLibre GL JS inside an Android WebView. It supports multi-section lasso drawing, QLD property boundary vector tiles (proxied via FastAPI), and dynamic speed-based auto-zoom. The backend utilizes a massive suite of optimization solvers including VROOM, LKH-3, OR-Tools, ALNS, and the Java-based Timefold engine (via JPype). It allows exporting sorted routes to Excel. 
 
-**Backend:**
-*   A comprehensive performance optimization of  was completed. This included adding MongoDB indexes, implementing a shared  client, adding TTL caching for the expensive Directions API, converting N+1 database updates to bulk writes, and implementing concurrent geocoding for file imports.
-*   The geocoding endpoint () was enhanced to return much richer metadata.
+**Last working item**: 
+    - Last item agent was working: Fixing an Expo/Ngrok bundle download issue for the user. The agent successfully fixed a bug where the refine lasso tool created duplicate groups, but the user's Expo Go app was blocked from downloading the bundle by an Ngrok free-tier interstitial page. The agent applied a custom header bypass to the tunnel.
+    - Status: USER VERIFICATION PENDING
+    - Agent Testing Done: Y (verified server/tunnel statuses)
+    - Which testing method agent to use? manual testing by curl / python -c / check local expo build commands
+    - User Testing Done: N
 
-**Last working item**:
--   **Last item agent was working**: Enhancing the geocoding service. The agent modified the internal  function and the public  endpoint in  to parse and return additional metadata from the Mapbox API response, such as formatted address, location accuracy, OSM categories, and administrative area levels.
--   **Status**: TESTING PENDING
--   **Agent Testing Done**: N
--   **Which testing method agent to use?**: backend testing agent. The agent should use  to call the  endpoint with a test address and verify that the JSON response contains the new, richer metadata fields (e.g., , , ).
--   **User Testing Done**: N
+**All Pending/In progress Issue list**: 
+  Issue 1: Production EAS Deployment Verification (P0)
+  
+  Issues Detail:
+  - Issue 1: 
+     - Attempted fixes: The agent previously removed incompatible  to fix the EAS build pipeline.
+     - Next debug checklist: Wait for the user to trigger the deployment from the dashboard and confirm if the EAS Android build succeeds.
+     - Why fix this issue and what will be achieved with the fix? It allows the user to distribute the heavily upgraded APK to real devices.
+     - Status: USER VERIFICATION PENDING
+     - Is recurring issue? Y (EAS build dependency strictness)
+     - Should Test frontend/backend/both after fix? NA
+     - Blocked on other issue: None
 
-**All Pending/In progress Issue list**:
--   **Issue 1: User verification for new navigation features** (Priority: P1)
--   **Issue 2: Verify fix for on import its still loading other stops** (Priority: P2)
--   **Issue 3: Verify fix for New Route button regression** (Priority: P2)
-
-**Issues Detail:**
--   **Issue 1: User verification for new navigation features**
-    -   **Attempted fixes**: The agent implemented waypoint reset (manual confirmation), auto-arrival detection (for panel expansion), and the proximity panel expansion. The user has not explicitly tested these since the last set of major bug fixes.
-    -   **Next debug checklist**: The next agent should ask the user to test the following scenarios in the app:
-        1.  Does the navigation **stop** and wait for manual confirmation upon reaching a destination?
-        2.  Does the bottom panel expand when approaching a stop?
-        3.  Does the blue navigation polyline correctly show the entire remaining route?
-        4.  Does the driver marker stay locked to the blue route without jumping to side roads?
-    -   **Why fix this issue and what will be achieved with the fix?**: To confirm that the core navigation features, which were the subject of extensive work, are functioning as the user expects.
-    -   **Status**: USER VERIFICATION PENDING
-    -   **Is recurring issue?**: N
-    -   **Should Test frontend/backend/both after fix?**: Frontend
-    -   **Blocked on other issue**: No.
-
--   **Issues 2 & 3: Legacy verification items**
-    -   **Attempted fixes**: These were fixed in a previous session but never verified by the user.
-    -   **Next debug checklist**: Ask the user to confirm:
-        1.  Does importing a file correctly **replace** the current route?
-        2.  Does the New Route button reliably clear the current route?
-    -   **Status**: USER VERIFICATION PENDING
-    -   **Blocked on other issue**: No.
-
-**In progress Task List**:
--   None.
+**In progress Task List**: 
+None active.
 
 **Upcoming and Future Tasks**
--   **Upcoming Tasks (P2 Priority):**
-    -   **Delivery Proof Photos:** Implement functionality for a driver to take a photo upon delivery and associate it with the stop. This will likely require object storage.
-    -   **Customer ETA Link:** Create a shareable, public link that shows a customer the driver's estimated time of arrival.
-    -   **Route History & Stats:** Develop views to show past routes and performance metrics (e.g., on-time percentage, total distance).
--   **Future Tasks (P3 Priority):**
-    -   **Offline Mode:** Add capabilities for the app to function without a consistent internet connection.
+    Upcoming Tasks:
+    - Swipe-to-Deliver Gesture (P1) (Replace the Delivered button with a swipe-right gesture on the bottom panel).
+    - Photo Proof of Delivery (P1) (Add camera icon to capture and stamp photos with GPS/timestamp).
+    - Next 3 Stops Preview (P2) (Show a horizontal strip of upcoming stops when immersive mode is active).
+    - Customer Contact Bar (P2) (Auto-expand an amber bar with contact info when approaching a stop <200m).
+    - Speed Limit Warning (P2) (Flash speedometer red when exceeding Mapbox maxspeed).
+    
+    Future Tasks:
+    - Night mode / satellite map style toggle (P3)
+    - Night mode for 3D buildings (P3)
+    - Lane Guidance & Progress Ring (P3)
+    - Offline Mode (P3)
+    - Re-generate building tiles with  when the ARM64 bug is resolved.
+    - Refactor  and  (P2) (Massive files needing decomposition).
 
 **Completed work in this session**
--   **Backend Overhaul**:
-    -   Implemented TTL caching for Mapbox Directions API ().
-    -   Converted multiple N+1 database update loops to efficient bulk writes ().
-    -   Added MongoDB indexes on startup for  and  collections.
-    -   Refactored file imports to use concurrent geocoding ().
-    -   Added idempotency for stop creation to prevent duplicates.
-    -   Added  headers to static API endpoints.
--   **Frontend Refactoring**:
-    -   Completed the P0 task of deconstructing the monolithic  by extracting , , and  into standalone components.
--   **Feature Work**:
-    -   Modified navigation to require manual confirmation to advance stops, removing the auto-advance logic.
-    -   Enhanced the  endpoint to return rich location metadata.
--   **Bug Fixes**:
-    -   **Fixed (Recurring)**: Resolved persistent Expo Go connection errors by removing a stale  from  and clearing the  cache.
-    -   **Fixed**: Corrected a React crash caused by duplicate keys in a  call.
-    -   **Fixed**: Solved a UI bug where notes were truncated in the navigation panel by moving them to a dedicated, non-flex-constrained view.
-    -   **Fixed**: Repaired the navigation polyline logic to draw the full remaining route, not just the next segment.
-    -   **Fixed**: Implemented a dual-layer (React + Mapbox GL JS) route-snapping mechanism to prevent the driver's location from jumping to parallel roads.
+- Made Map lasso sticky and supported multiple colored sections on the map simultaneously (, ). (DONE)
+- Fixed stale MapLibre marker text (GeoJSON caching issue) by injecting a  to force instant marker sequence updates. (DONE)
+- Integrated QSpatial Cadastral property boundaries & street addresses via backend proxy endpoints (, ) and a frontend toggle. (DONE)
+- Changed MapLibre  to  to fix 404 font errors from OpenFreeMap. (DONE)
+- Implemented speed-based auto-zoom for the driving mode camera. (DONE)
+- Fixed Keyboard blocking the Stop Modal address input using  + . (DONE)
+- Installed and integrated the Java-based  optimization engine via  (). (DONE)
+- Added missing solvers (, , , ) to the UI dropdown and optimization routing logic. (DONE)
+- Fixed optimization algorithm fallback logic so large routes (>40 stops) correctly utilize advanced solvers instead of defaulting to nearest neighbor. (DONE)
+- Implemented Excel () Export feature () and added an export button to . (DONE)
+- Fixed a duplicate group bug in Refine Mode by adding a  guard against double touch events. (DONE)
 
 **Earlier issues found/mentioned but not fixed**
--   None.
+None.
 
 **Known issue recurrence from previous fork**
--   **Issue recurrence in previous fork**: Expo Go connection failures.
--   **Recurrence count**: High (occurred on almost every fork).
--   **Status**: RESOLVED. The root cause was identified as a stale  in  that was being inherited across forks. The agent removed this variable, which should permanently fix the issue. The secondary cause was a stale route manifest in the  directory, which was also cleared.
+  - Issue recurrence in previous fork: Expo Metro Cache staleness & Ngrok tunnel timeouts.
+  - Recurrence count: Extremely High.
+  - Status: RESOLVED (Mitigated by manual workarounds).
+  Note: Any time you modify the inline HTML string inside , you MUST perform a hard Metro cache reset. Furthermore, Ngrok's free tier currently throws an interstitial browser warning that blocks Expo Go from downloading the JS bundle. You must run ngrok manually with the  flag to bypass this.
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
--   **Backend Optimization**: Utilized  for in-memory caching,  with  for database efficiency, and  for controlling concurrency.
--   **Dual-Layer Route Snapping**: Fixed map-matching issues by snapping GPS coordinates to the route polyline on both the React Native side (before API calls) and the Mapbox GL JS side (for visual rendering), using .
--   **Component Refactoring**: Decomposed a large monolithic React component () into smaller, more maintainable child components, passing state and handlers via props.
--   **Expo Environment Debugging**: Diagnosed and resolved critical environment issues by inspecting  files and clearing stale cache directories (, ).
+-  (MapLibre fork) with WebView Imperative Communication.
+- **GraalPy / JPype1**: Used to run the Java JVM inside the Python backend process for the  Vehicle Routing solver.
+- Proxying 3rd Party ArcGIS Vector Tile Servers (QSpatial QLD boundaries) directly through FastAPI for caching.
 
 **key DB schema**
--    collection: Added compound index on  for idempotency. Added index on  for query performance.
--    collection: Added unique index on .
+  - : {user_id, id, address, name, geocode_metadata, completed, order, notes}
+  - : {id, user_id, stops, geometry, stats, created_at, completed_at}
+  - : {user_id, lat, lng}
 
 **changes in tech stack**
--    was added to  for backend caching.
+  - Added  (Backend) for generating  Excel files.
+  - Added  and  (Backend) for Java VRP constraint optimization.
+  - Added  (Frontend) to trigger native Android share-sheets for the exported routes.
 
 **All files of reference**
--   : The entire backend was audited and significantly optimized in this file.
--   : The main frontend file was refactored, and numerous bugs related to navigation logic were fixed here.
--   : This component's layout was modified multiple times to fix the note truncation bug.
--   : Modified to implement the client-side (map view) part of the route-snapping fix.
--   : The source of the recurring Expo connection error; fixed by removing a stale variable.
+  -  (Newly created file bridging Python and Java Timefold SDK)
+  -  (Heavily updated for sticky lassos, QSpatial parcels, font fixes, and speed-based zoom)
+  -  (Updated to handle multi-section drawing, keyboard-avoiding modals, and speed props)
+  -  (Added new tile proxies, benchmark/optimization adjustments, and Excel export)
+  -  (Added Export button)
+  -  (Updated)
 
 **Areas that need refactoring**:
--   The  file is still a large monolith (nearly 3000 lines). While it has been heavily optimized, a future architectural improvement would be to split it into a proper FastAPI project structure with separate files for routes, models, and services.
+  -  (>6,600 lines) and  (>3,700 lines) are enormous and desperately need modularization.
 
 **key api endpoints**
--   : Heavily optimized with a TTL cache. Performance is now significantly better on repeated calls for the same route segments.
--   : Enhanced to return rich metadata. The cache for this endpoint was also updated to store the new data structure.
--   , : Database interactions were converted from N+1 updates to single bulk writes.
--    (POST): Now includes an idempotency check to prevent creating duplicate stops for the same user and address.
+  - : Proxies QSpatial Cadastral parcels.
+  - : Proxies QSpatial address/street numbers.
+  - : Generates and downloads the current route as an Excel file.
+  -  & : Supports 14 different solver combinations including Timefold, LKH, VROOM, and OR-Tools.
 
 **Critical Info for New Agent**
--   **Your P0 task is to test the geocoding enhancement.** Use  to hit  and confirm the response contains the new rich metadata.
--   **Your next tasks are the P2 features**: Delivery Proof Photos, Customer ETA Link, and Route History. Start planning for these. Delivery Proof Photos will likely require using the  for object storage.
--   **The recurring Expo connection error should be permanently fixed.** If it reappears, the primary suspects are  and the  cache directory.
--   **Prompt the user for verification.** Several major navigation features and older bug fixes are pending user confirmation. It's important to get this feedback before building more on top.
+  - **LKH Binary**: The LKH-3 solver binary is located at . If the container is completely reset, the binary may be lost and will need to be recompiled from source before LKH optimization works again.
+  - **Java Dependency**:  relies on  which requires  to be explicitly set in the backend environment. This is currently set up, but keep it in mind if Timefold fails to boot.
+  - **Ngrok Interstitial Block**: Do not just run [16:19:20] Starting project at /app/frontend. The free Ngrok tunnel displays a browser warning page that prevents the Android phone from downloading the bundle. To test natively, run the Metro bundler locally on port 3000, and spin up Ngrok manually with header injections.
+  - **WebView Native First**: The user explicitly requested that  is treated as the main mapping edition going forward. All map changes MUST be accompanied by a hard Metro cache reset.
 
 **documents and test reports created in this job**
--    (updated)
+  - /app/memory/PRD.md
 
 **Last 10 User Messages and any pending HUMAN messages**
-1.  **continue**: User approved the plan to implement the P2 feature work.
-2.  **p2**: User confirmed that the upcoming tasks are P2 priority.
-3.  **Perform a forward geocoding request...**: User provided a detailed feature request to enhance the geocoding endpoint with rich metadata.
-4.  **continue**: User approved the audit plan for backend optimization.
-5.  **Review our backend architecture...**: User requested a full backend audit and optimization.
-6.  **I have a bug in my navigation component where the drawn polyline keeps jumping...**: User reported the route-snapping bug.
-7.  **I have a bug where the navigation polyline breaks...**: User reported the bug where the polyline only showed one segment.
-8.  **works**: User confirmed the fix for the truncated notes UI bug was successful.
-9.  **still can see notes**: User reported the notes were still not visible after the first fix attempt.
-10. **notes still not visible completely**: User reported the notes truncation issue.
+ 1. any recommendations on enhancements to the driving mode ui
+ 2. Speed-Based Auto-Zoom...
+ 3. when typing in the edit address section of stop cards it blocks out the typing area
+ 4. with the benchmark make sure all the optimation solvers are added
+ 5. make sure all optimisation solvers are in the drop down box
+ 6. what library are you currently using for the Java optimization engine
+ 7. yes any suggestions [for Java solvers]
+ 8. add a export xls
+ 9. Lkh error and timefold error
+ 10. the refine is making duplicates (Resolved)
+ 11. expo error / failed to download (Resolved by applying Ngrok bypass headers, verification pending).
 
 **Project Health Check:**
--   **Broken**: NO. The application is in a very stable state. Major tech debt on both the frontend and backend has been addressed, and several critical bugs have been resolved.
--   **Mocked**: N/A.
+Broken: No.
+Mocked: DEV_MODE logic bypasses auth for testing.
 
 **3rd Party Integrations**
--   @rnmapbox/maps
--   Expo
--   react-native-svg
--   Zustand
--   turf.js (used for route snapping)
--   cachetools (used for backend caching)
+  - MapLibre GL () (Frontend)
+  - Google Auth (Emergent-managed)
+  - QSpatial ArcGIS MapServers (Property Boundaries/Addresses)
+  - Timefold (Java-based VRP Solver)
+  - OSRM, VROOM, LKH-3 (Backend Local Binaries)
 
 **Testing status**
--   **Testing agent used after significant changes**: NO. The agent performed extensive manual testing via  for the backend and relied on hot-reloading for the frontend.
--   **Troubleshoot agent used after agent stuck in loop**: NO.
--   **Test files created**: None.
--   **Known regressions**: None known.
+  - Testing agent used after significant changes: NO (Heavy reliance on manual logs and live user validation for complex native map behaviors).
+  - Troubleshoot agent used after agent stuck in loop: NO
+  - Test files created: None
+  - Known regressions: None
 
 **Credentials to test flow:**
--   None required.
+Refer to .
 
 **What agent forgot to execute**
--   The agent correctly prioritized the user's immediate requests (backend audit, bug fixes, geocoding feature). However, this means the user verification for several previously completed items (navigation behavior, import behavior, New Route button) is still outstanding. These should be presented to the user for testing after the current task is verified.</analysis>
+None.
+
+**Debugging checklist for current issue**
+    Issue: User needs to confirm that Expo Go successfully downloaded the bundle after the Ngrok bypass header was applied.
+    Frontend files to check: NA
+    Backend files to check: NA
+    Database to check: NA
+    Flag --request-header-add has been deprecated, use traffic policy instead</analysis>
