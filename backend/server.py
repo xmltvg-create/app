@@ -4423,10 +4423,11 @@ async def optimize_route(
         else:
             algorithm_used = "ortools"
     
-    # For large routes (>40 stops), force cluster_first ONLY for non-VROOM/non-OR-Tools algorithms.
-    # VROOM and OR-Tools can handle the full route globally.
+    # For large routes (>40 stops), force cluster_first ONLY for basic heuristics.
+    # VROOM, OR-Tools, LKH, Timefold, ALNS, and the full pipeline can handle global optimization.
     CLUSTER_THRESHOLD = 40
-    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in ("cluster_first", "mapbox", "generoute", "ortools", "vroom"):
+    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "timefold", "alns")
+    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in GLOBAL_CAPABLE:
         inner_algorithm = algorithm_used
         logger.info(
             "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
