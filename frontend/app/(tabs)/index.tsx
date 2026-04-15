@@ -148,6 +148,9 @@ export default function RouteScreen() {
   const [showAlertModal, setShowAlertModal] = useState(false);
   const [nearbyAlert, setNearbyAlert] = useState<any | null>(null);
   const [alertWarningDismissed, setAlertWarningDismissed] = useState<Set<string>>(new Set());
+
+  // Map Layer Toggles
+  const [showParcels, setShowParcels] = useState(false);
   const lastAlertFetch = useRef<number>(0);
   const alertCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   
@@ -1873,6 +1876,23 @@ export default function RouteScreen() {
         >
           <Ionicons name="pencil" size={18} color="#fff" />
           <Text style={styles.floatingRefineEntryBtnText}>Refine Route</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Floating Map Layer Toggle - Parcels */}
+      {viewMode === 'planning' && !isRefineMode && (
+        <TouchableOpacity
+          style={[styles.parcelToggleBtn, { top: insets.top + 12 }]}
+          onPress={() => {
+            const next = !showParcels;
+            setShowParcels(next);
+            mapRef.current?.toggleParcels(next);
+          }}
+          activeOpacity={0.8}
+          data-testid="parcel-toggle-btn"
+        >
+          <Ionicons name="grid-outline" size={14} color={showParcels ? '#f59e0b' : '#94a3b8'} />
+          <Text style={[styles.parcelToggleBtnText, showParcels && { color: '#f59e0b' }]}>Parcels</Text>
         </TouchableOpacity>
       )}
 
@@ -3722,5 +3742,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     marginLeft: 8,
+  },
+  parcelToggleBtn: {
+    position: 'absolute',
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    zIndex: 15,
+  },
+  parcelToggleBtnText: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '600',
+    marginLeft: 5,
   },
 });
