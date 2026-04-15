@@ -182,13 +182,16 @@ export default function RouteScreen() {
   // Algorithm info
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
+    { id: 'vroom_lkh_3opt', name: '🏆 VROOM+LKH+3opt', desc: 'Full pipeline - highest quality' },
     { id: 'vroom', name: '🚀 VROOM', desc: 'Industry VRP solver + OSRM durations' },
+    { id: 'lkh', name: '🔬 LKH-3', desc: 'Lin-Kernighan-Helsgott - near-optimal TSP' },
     { id: 'alns', name: '⚡ Hybrid Metaheuristic', desc: 'ALNS + SA + Local Search - best quality' },
     { id: 'ortools', name: '🧠 OR-Tools', desc: 'Google OR-Tools TSP with duration matrix' },
     { id: 'generoute', name: '🚀 Generoute', desc: 'Cloud-based, real road optimization' },
     { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
     { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
     { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
+    { id: 'three_opt', name: '🔄 3-Opt', desc: '3-edge reconnection - better than 2-opt' },
     { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
     { id: 'genetic', name: '🧬 Genetic Algorithm', desc: 'Evolutionary - complex routes' },
     { id: 'clarke_wright', name: '🏭 Clarke-Wright', desc: 'VRP savings - depot routes' },
