@@ -90,6 +90,7 @@ function buildHtml(center: [number, number], zoom: number): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="${MAPLIBRE_CDN}.css">
 <script src="${MAPLIBRE_CDN}.js"><\/script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.1.0/turf.min.js"><\/script>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   body,html,#map{width:100%;height:100%;overflow:hidden}
@@ -280,6 +281,8 @@ var _tileLoading = false;
 var _backendUrl = '${process.env.EXPO_PUBLIC_BACKEND_URL || ''}';
 var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
+var _fullRouteCoords = []; // full route polyline — used for ghost-split in driving mode
+var _smoothedZoom = 16.5;  // lerp-smoothed zoom target
 var _drawCoords=[];
 var _drawActive=false;
 var _drawThrottle=0;
@@ -343,6 +346,31 @@ function clearAllSectionPolys(){
   ids.forEach(function(id){removeSectionPoly(id);});
   _sectionIds=[];
   post({type:'log',msg:'clearAllSectionPolys'});
+}
+
+// ── (5) Route Ghosting — Turf.js line-slice ──────────────────────────────
+// Splits the full route into completed (gray) and upcoming (primary blue)
+// segments at the driver's nearest snapped point on the line.
+// Called on every drivingCamera tick — runs only in driving mode.
+function updateRouteGhost(driverLng, driverLat) {
+  if (!_drivingMode || _fullRouteCoords.length < 2) return;
+  if (typeof turf === 'undefined') return;
+  try {
+    var line     = turf.lineString(_fullRouteCoords);
+    var driverPt = turf.point([driverLng, driverLat]);
+    var snapped  = turf.nearestPointOnLine(line, driverPt);
+
+    var startPt  = turf.point(_fullRouteCoords[0]);
+    var endPt    = turf.point(_fullRouteCoords[_fullRouteCoords.length - 1]);
+
+    var completed = turf.lineSlice(startPt, snapped, line);
+    var upcoming  = turf.lineSlice(snapped, endPt, line);
+
+    if (map.getSource('route-completed')) map.getSource('route-completed').setData(completed);
+    if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData(upcoming);
+  } catch(e) {
+    // Turf can fail on degenerate geometries — silently fall back to full route
+  }
 }
 
 // ── Tile-loading helpers (global scope for access from processMessage) ────
@@ -625,6 +653,21 @@ function initLayers() {
     layout: {'line-join':'round','line-cap':'round','visibility':'none'}
   });
 
+  // ── (3) Ghost route layers — completed (gray) + upcoming (blue) ───────────
+  // Visible only in driving mode; replaced by Turf lineSlice on each GPS tick
+  map.addSource('route-completed',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  map.addLayer({
+    id:'route-completed-line',type:'line',source:'route-completed',
+    paint:{'line-color':'#6b7280','line-width':4,'line-opacity':0.45},
+    layout:{'line-join':'round','line-cap':'round','visibility':'none'}
+  });
+  map.addSource('route-upcoming',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  map.addLayer({
+    id:'route-upcoming-line',type:'line',source:'route-upcoming',
+    paint:{'line-color':'#2563eb','line-width':6,'line-opacity':0.92},
+    layout:{'line-join':'round','line-cap':'round','visibility':'none'}
+  });
+
   // ── Traveled path ────────────────────────────────────────────────────────
   map.addSource('traveled',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({id:'traveled-line',type:'line',source:'traveled',paint:{'line-color':'#22c55e','line-width':4,'line-opacity':0.7},layout:{'line-join':'round','line-cap':'round'}});
@@ -750,7 +793,8 @@ function processMessage(d) {
       }
     }
     if (d.type === 'updateRoute' && map.getSource('route')) {
-      map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
+      _fullRouteCoords = d.coordinates || [];
+      map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
     }
     if (d.type === 'updateTraveled' && map.getSource('traveled')) {
       map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
