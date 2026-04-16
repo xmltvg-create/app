@@ -4446,7 +4446,7 @@ async def optimize_route(
     # For large routes (>40 stops), force cluster_first ONLY for basic heuristics.
     # VROOM, OR-Tools, LKH, Timefold, ALNS, and the full pipeline can handle global optimization.
     CLUSTER_THRESHOLD = 40
-    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "timefold", "alns")
+    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "vroom_ortools", "timefold", "alns")
     if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in GLOBAL_CAPABLE:
         inner_algorithm = algorithm_used
         logger.info(
@@ -4461,7 +4461,7 @@ async def optimize_route(
     duration_matrix = None
     if algorithm_used == "cluster_first":
         distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used in ("vroom", "ortools", "lkh", "vroom_lkh_3opt"):
+    elif algorithm_used in ("vroom", "ortools", "lkh", "vroom_lkh_3opt", "vroom_ortools"):
         # Try OSRM first (free, handles 100+ stops natively), then Mapbox fallback
         duration_matrix = await _osrm_duration_matrix(stops)
         if duration_matrix:
