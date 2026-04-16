@@ -4455,31 +4455,33 @@ async def optimize_route(
         )
         algorithm_used = "cluster_first"
 
-    # Build cost matrices.
-    # VROOM/OR-Tools use DURATION (seconds) — OSRM first, Mapbox fallback.
-    # Other algorithms use DISTANCE (km).
+    # Build cost matrices — OSRM first (free, local), then Mapbox, then haversine last resort.
+    # All solvers receive OSRM data when available so quality is consistent regardless of algorithm.
     duration_matrix = None
+
     if algorithm_used == "cluster_first":
+        # Cluster-first uses haversine for the spatial grouping phase; inner per-cluster
+        # solver builds its own duration matrix internally.
         distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used in ("vroom", "ortools", "lkh", "vroom_lkh_3opt", "vroom_ortools"):
-        # Try OSRM first (free, handles 100+ stops natively), then Mapbox fallback
+    else:
+        # ── Primary: OSRM (local, free, handles 100+ stops natively) ──
         duration_matrix = await _osrm_duration_matrix(stops)
         if duration_matrix:
-            logger.info("Using OSRM duration matrix for %d stops", len(stops))
+            logger.info("Using OSRM duration matrix for %d stops (%s)", len(stops), algorithm_used)
+            osrm_dist = await _osrm_distance_matrix(stops)
+            distance_matrix = osrm_dist if osrm_dist else calculate_distance_matrix(stops)
+            if osrm_dist:
+                logger.info("Using OSRM distance matrix for %d stops (reporting)", len(stops))
         else:
-            logger.info("OSRM unavailable, falling back to Mapbox duration matrix for %d stops", len(stops))
-            duration_matrix = await calculate_duration_matrix(stops)
-        # Also fetch road distances from OSRM for accurate km reporting
-        osrm_dist = await _osrm_distance_matrix(stops)
-        if osrm_dist:
-            distance_matrix = osrm_dist
-            logger.info("Using OSRM distance matrix for %d stops (reporting)", len(stops))
-        else:
-            distance_matrix = calculate_distance_matrix(stops)
-    elif algorithm_used in ("alns",) and len(stops) > 25:
-        distance_matrix = await calculate_full_road_distance_matrix(stops)
-    else:
-        distance_matrix = await calculate_road_distance_matrix(stops)
+            # ── Fallback: Mapbox for duration-sensitive solvers, road distance for others ──
+            logger.info("OSRM unavailable, building fallback matrices for %s (%d stops)", algorithm_used, len(stops))
+            if algorithm_used in ("vroom", "ortools", "lkh", "vroom_lkh_3opt", "vroom_ortools", "timefold"):
+                duration_matrix = await calculate_duration_matrix(stops)
+                distance_matrix = calculate_distance_matrix(stops)
+            elif algorithm_used == "alns" and len(stops) > 25:
+                distance_matrix = await calculate_full_road_distance_matrix(stops)
+            else:
+                distance_matrix = await calculate_road_distance_matrix(stops)
 
     reasoning = ""
     
