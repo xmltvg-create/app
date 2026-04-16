@@ -50,6 +50,7 @@ export interface DeliveryMapRef {
   removeSectionPolygon: (id: number) => void;
   clearAllSectionPolygons: () => void;
   toggleParcels: (enabled: boolean) => void;
+  sendMessage: (msg: object) => void;
   getMap: () => null;
 }
 
@@ -1004,6 +1005,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         (function(){clearAllSectionPolys();})();true;
       `);
     },
+    sendMessage: sendMsg,
     toggleParcels: (enabled: boolean) => {
       webViewRef.current?.injectJavaScript(`
         (function(){

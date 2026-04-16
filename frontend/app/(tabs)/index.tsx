@@ -47,6 +47,8 @@ import {
 } from '../../src/utils/route';
 import { RouteProgressObserver } from '../../src/utils/RouteProgressObserver';
 import { useNavigationTTS } from '../../src/hooks/useNavigationTTS';
+import { useNavigationCamera } from '../../src/hooks/useNavigationCamera';
+import { useGeofenceArrival, GeofenceStop } from '../../src/hooks/useGeofenceArrival';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
@@ -169,6 +171,9 @@ export default function RouteScreen() {
     spokenNow: boolean;
   }>({ stepKey: '', spokenEarly: false, spokenPrepare: false, spokenNow: false });
   const mapRef = useRef<DeliveryMapRef>(null);
+  const cameraSpeedRef = useRef(0);
+  // Stable callback for hooks that need direct WebView access (bypasses prop latency)
+  const sendToMap = useCallback((msg: object) => { mapRef.current?.sendMessage(msg); }, []);
   const mapContainerLayoutRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
   // RouteProgressObserver — manages arrival detection and route reset at each waypoint
@@ -1227,26 +1232,6 @@ export default function RouteScreen() {
             }
           }
         }
-        
-        const distanceToStop = calculateDistance(
-          location.latitude,
-          location.longitude,
-          currentLeg.to_stop.latitude,
-          currentLeg.to_stop.longitude
-        );
-        
-        // Proximity alert: expand bottom panel at 50m so driver sees notes and can confirm
-        if (distanceToStop < 50 && isNavigating) {
-          // Fire notification once per leg (avoid repeated haptics/speech)
-          if (proximityNotifiedRef.current !== currentLegIndex) {
-            proximityNotifiedRef.current = currentLegIndex;
-            handleArrivalAtStop();
-          }
-          // Auto-expand bottom panel so notes/details are visible
-          if (immersiveMode) {
-            setImmersiveMode(false);
-          }
-        }
       }
     } catch (error) {
       console.error('Live route error:', error);
@@ -1719,6 +1704,41 @@ export default function RouteScreen() {
     enabled: voiceEnabled && viewMode === 'navigating',
     instruction: currentStep?.voice_instruction || currentStep?.instruction || null,
   });
+
+  // ── 250ms camera hook (bypasses React prop latency for buttery-smooth 3D POV) ──
+  useNavigationCamera(sendToMap, {
+    enabled: isNavigating && viewMode === 'navigating',
+    mapReady: isMapReady,
+    onSpeedUpdate: (s) => { cameraSpeedRef.current = s; },
+  });
+
+  // ── Geofence: 50m arrival detection (deduped per-stop, session-safe) ──────────
+  const geofenceActiveStop = useMemo<GeofenceStop | null>(() => {
+    const leg = navigationData?.legs[currentLegIndex];
+    if (!leg?.to_stop) return null;
+    return { id: leg.to_stop.id, latitude: leg.to_stop.latitude, longitude: leg.to_stop.longitude };
+  }, [navigationData, currentLegIndex]);
+
+  const { resetAll: geofenceResetAll } = useGeofenceArrival({
+    activeStop: geofenceActiveStop,
+    driverPosition: currentLocation,
+    enabled: isNavigating && viewMode === 'navigating',
+    radiusMeters: 50,
+    onArrival: (_stopId) => {
+      // Deduplicate with the same ref used by voice/haptic so they fire exactly once
+      if (proximityNotifiedRef.current !== currentLegIndexRef.current) {
+        proximityNotifiedRef.current = currentLegIndexRef.current;
+        handleArrivalAtStop();
+      }
+      if (immersiveMode) setImmersiveMode(false);
+    },
+  });
+
+  // Reset geofence fired-set at the start of each navigation session
+  useEffect(() => {
+    if (viewMode === 'navigating') geofenceResetAll();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
 
   const sidebarWidth = sidebarAnim.interpolate({
     inputRange: [0, 1],
