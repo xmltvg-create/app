@@ -3540,8 +3540,75 @@ def or_opt_improve(route_indices: List[int], distance_matrix: List[List[float]])
     
     return best
 
-def calculate_route_distance(route: List[int], distance_matrix: List[List[float]]) -> float:
-    """Calculate total distance of a route"""
+def iterated_local_search(
+    stops: List[dict],
+    cost_matrix: List[List[float]],
+    start_index: int = 0,
+    time_limit_seconds: float = 10.0,
+) -> List[dict]:
+    """Iterated Local Search with double-bridge perturbation.
+
+    Significantly outperforms SA/GA because:
+    - Uses structured double-bridge kicks (not random swaps) to escape local minima
+    - Applies Or-Opt + 2-opt after every perturbation (deep local search)
+    - Accepts only improving moves (no random acceptance) → always moves toward better solutions
+
+    Time complexity: O(n^2) per local search pass × number of restarts in time budget.
+    """
+    import time
+    import random
+
+    n = len(stops)
+    if n <= 3:
+        return stops
+
+    def _local_search(route: List[int]) -> List[int]:
+        """2-opt + Or-Opt pass until no improvement."""
+        r = two_opt_improve(route, cost_matrix)
+        r = or_opt_improve(r, cost_matrix)
+        return r
+
+    def _double_bridge(route: List[int]) -> List[int]:
+        """Double-bridge 4-opt move: split into A|B|C|D → A|C|B|D.
+        Keeps depot fixed at position 0. Creates crossings that 2-opt cannot undo,
+        enabling escape from deep local minima."""
+        if len(route) < 6:
+            # Not enough nodes for a meaningful double-bridge — do a segment reversal instead
+            i, j = sorted(random.sample(range(1, len(route)), 2))
+            r = route[:]
+            r[i:j] = reversed(r[i:j])
+            return r
+        # Pick 3 cut points inside the route (after the fixed depot at index 0)
+        positions = sorted(random.sample(range(1, len(route)), 3))
+        a, b, c = positions
+        seg_A = route[:a]
+        seg_B = route[a:b]
+        seg_C = route[b:c]
+        seg_D = route[c:]
+        return seg_A + seg_C + seg_B + seg_D
+
+    # Seed: nearest-neighbour → local search
+    nn_result = nearest_neighbor_optimize(stops, cost_matrix, start_index)
+    current = _local_search([stops.index(s) for s in nn_result])
+    best = current[:]
+    best_cost = calculate_route_distance(best, cost_matrix)
+
+    deadline = time.monotonic() + time_limit_seconds
+    restarts = 0
+    while time.monotonic() < deadline:
+        candidate = _local_search(_double_bridge(current[:]))
+        candidate_cost = calculate_route_distance(candidate, cost_matrix)
+        # Always accept improvements; keep best ever seen
+        if candidate_cost < calculate_route_distance(current, cost_matrix):
+            current = candidate
+        if candidate_cost < best_cost:
+            best = candidate[:]
+            best_cost = candidate_cost
+        restarts += 1
+
+    return [stops[i] for i in best]
+
+
     total = 0
     for i in range(len(route) - 1):
         total += distance_matrix[route[i]][route[i + 1]]
