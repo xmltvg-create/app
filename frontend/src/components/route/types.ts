@@ -51,10 +51,17 @@ export interface Algorithm {
 
 // Utility functions
 export const formatDistance = (meters: number): string => {
-  if (meters >= 1000) {
-    return `${(meters / 1000).toFixed(1)} km`;
+  if (meters >= 10000) {
+    return `${Math.round(meters / 1000)} km`;
   }
-  return `${Math.round(meters)} m`;
+  if (meters >= 1000) {
+    const km = Math.round(meters / 500) * 0.5;
+    return Number.isInteger(km) ? `${km} km` : `${km} km`;
+  }
+  if (meters >= 500) {
+    return `${Math.round(meters / 100) * 100} m`;
+  }
+  return `${Math.max(50, Math.round(meters / 50) * 50)} m`;
 };
 
 export const formatDuration = (seconds: number): string => {

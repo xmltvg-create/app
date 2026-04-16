@@ -39,6 +39,9 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] ILS (Iterated Local Search) with double-bridge perturbation wired as standalone algorithm + replaces SA (2026-04-16)
 - [x] ILS added to frontend dropdown + GLOBAL_CAPABLE list (2026-04-16)
 - [x] Duplicate `or_opt_improve` function + dead code removed from server.py (2026-04-16)
+- [x] Navigation voice: 3-stage Google Maps-standard announcements with speed-scaled thresholds (2026-04-16)
+- [x] `formatDistance` updated in route.ts + types.ts — rounded to nearest 50m/100m/0.5km (2026-04-16)
+- [x] Voice phrases use full words: "1 kilometre", "300 metres" instead of "1.0 km", "847 m" (2026-04-16)
 
 ## Key Files
 | File | Purpose |

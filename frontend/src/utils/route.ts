@@ -9,11 +9,21 @@ export const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2
   return R * c;
 };
 
-export const formatDistance = (meters: number) => {
-  if (meters >= 1000) {
-    return `${(meters / 1000).toFixed(1)} km`;
+export const formatDistance = (meters: number): string => {
+  if (meters >= 10000) {
+    return `${Math.round(meters / 1000)} km`;
   }
-  return `${Math.round(meters)} m`;
+  if (meters >= 1000) {
+    // Round to nearest 0.5 km — "1 km", "1.5 km", "2 km"
+    const km = Math.round(meters / 500) * 0.5;
+    return Number.isInteger(km) ? `${km} km` : `${km} km`;
+  }
+  if (meters >= 500) {
+    // Round to nearest 100 m
+    return `${Math.round(meters / 100) * 100} m`;
+  }
+  // Round to nearest 50 m
+  return `${Math.max(50, Math.round(meters / 50) * 50)} m`;
 };
 
 export const formatDuration = (seconds: number) => {

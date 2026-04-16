@@ -161,6 +161,13 @@ export default function RouteScreen() {
   // Section colors
   const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const lastSpokenInstruction = useRef<string>('');
+  // Tracks which of the 3 announcement stages have fired for the current step
+  const voiceAnnouncementRef = useRef<{
+    stepKey: string;       // instruction + distance-bucket to detect step change
+    spokenEarly: boolean;
+    spokenPrepare: boolean;
+    spokenNow: boolean;
+  }>({ stepKey: '', spokenEarly: false, spokenPrepare: false, spokenNow: false });
   const mapRef = useRef<DeliveryMapRef>(null);
   const mapContainerLayoutRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
@@ -1167,16 +1174,56 @@ export default function RouteScreen() {
         if (data.steps && data.steps.length > 0 && voiceEnabled) {
           const nextStep = data.steps[0];
           const instruction = nextStep.voice_instruction || nextStep.instruction;
-          
-          if (instruction && instruction !== lastSpokenInstruction.current) {
-            const distance = nextStep.distance;
-            
-            if (distance < 50) {
+          const distance: number = nextStep.distance ?? 0;
+
+          if (instruction) {
+            // ── Helper: format distance for speech (full words, rounded) ──────
+            const fmtVoice = (m: number): string => {
+              if (m >= 1000) {
+                const km = Math.round(m / 500) * 0.5;
+                return km === 1 ? '1 kilometre' : `${km} kilometres`;
+              }
+              if (m >= 500) return `${Math.round(m / 100) * 100} metres`;
+              return `${Math.max(50, Math.round(m / 50) * 50)} metres`;
+            };
+
+            // ── Speed-scaled thresholds (Waze/Google Maps standard) ──────────
+            const spd = currentSpeed; // km/h, already in state
+            let earlyAt: number, prepareAt: number, nowAt: number;
+            if (spd > 90)       { earlyAt = 1500; prepareAt = 600; nowAt = 80; }
+            else if (spd > 60)  { earlyAt = 900;  prepareAt = 350; nowAt = 60; }
+            else if (spd > 30)  { earlyAt = 600;  prepareAt = 250; nowAt = 50; }
+            else                { earlyAt = 300;  prepareAt = 120; nowAt = 35; }
+
+            // ── Reset per-step state when instruction changes ────────────────
+            if (voiceAnnouncementRef.current.stepKey !== instruction) {
+              voiceAnnouncementRef.current = {
+                stepKey: instruction,
+                spokenEarly: false,
+                spokenPrepare: false,
+                spokenNow: false,
+              };
+            }
+
+            const ann = voiceAnnouncementRef.current;
+
+            // Stage 3 — NOW  (highest priority, fire once)
+            if (!ann.spokenNow && distance <= nowAt) {
               speakInstruction(instruction);
-              lastSpokenInstruction.current = instruction;
-            } else if (distance < 150 && distance > 100) {
-              speakInstruction(`In ${Math.round(distance)} meters, ${instruction}`);
-              lastSpokenInstruction.current = instruction;
+              ann.spokenNow = true;
+              ann.spokenPrepare = true; // suppress lower-priority stages
+              ann.spokenEarly = true;
+
+            // Stage 2 — PREPARE  (~300m, fire once)
+            } else if (!ann.spokenPrepare && distance <= prepareAt) {
+              speakInstruction(`In ${fmtVoice(distance)}, ${instruction}`);
+              ann.spokenPrepare = true;
+              ann.spokenEarly = true;
+
+            // Stage 1 — EARLY  (~1km, fire once)
+            } else if (!ann.spokenEarly && distance <= earlyAt) {
+              speakInstruction(`In ${fmtVoice(distance)}, ${instruction}`);
+              ann.spokenEarly = true;
             }
           }
         }
