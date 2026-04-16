@@ -22,7 +22,7 @@ import uuid
 import time
 
 # Use the external URL for testing
-BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://delivery-opt.preview.emergentagent.com')
+BASE_URL = os.environ.get('EXPO_PUBLIC_BACKEND_URL', 'https://route-optim-1.preview.emergentagent.com')
 
 
 class TestStopIDStability:

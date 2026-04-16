@@ -36,7 +36,7 @@ from solvers import (
     insertion_cost,
 )
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://delivery-opt.preview.emergentagent.com').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://route-optim-1.preview.emergentagent.com').rstrip('/')
 
 
 # ============================================================
