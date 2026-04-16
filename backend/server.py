@@ -5047,13 +5047,13 @@ async def optimize_route(
         # Silently upgraded to ILS — same interface, strictly better results.
         # ILS uses double-bridge kicks + 2-opt/Or-opt which consistently beats SA.
         ils_time = max(5, min(15, 5 + len(stops) // 10))
-        optimized_stops = iterated_local_search(stops, distance_matrix, start_index, time_limit_seconds=ils_time)
+        optimized_stops = await asyncio.to_thread(iterated_local_search, stops, distance_matrix, start_index, ils_time)
         reasoning = f"Optimized using ILS (upgraded SA: double-bridge + 2-opt/Or-opt, {ils_time}s budget)"
 
     elif algorithm_used == "ils":
         ils_time = max(5, min(15, 5 + len(stops) // 10))
         try:
-            optimized_stops = iterated_local_search(stops, distance_matrix, start_index, time_limit_seconds=ils_time)
+            optimized_stops = await asyncio.to_thread(iterated_local_search, stops, distance_matrix, start_index, ils_time)
             reasoning = f"Optimized using ILS (double-bridge perturbation + 2-opt + Or-opt local search, {ils_time}s budget)"
         except Exception as e:
             logger.warning("ILS optimization failed, using 2-Opt fallback: %s", e)
@@ -5064,9 +5064,9 @@ async def optimize_route(
             reasoning = f"ILS failed ({str(e)[:80]}), used 2-Opt fallback"
         
     elif algorithm_used == "genetic":
-        optimized_stops = genetic_algorithm_optimize(stops, distance_matrix, start_index, 
-                                                      generations=100 + len(stops) * 2,
-                                                      population_size=max(30, len(stops)))
+        optimized_stops = await asyncio.to_thread(genetic_algorithm_optimize, stops, distance_matrix, start_index, 
+                                                      100 + len(stops) * 2,
+                                                      max(30, len(stops)))
         reasoning = "Optimized using Genetic Algorithm (evolutionary)"
         
     elif algorithm_used == "clarke_wright":
