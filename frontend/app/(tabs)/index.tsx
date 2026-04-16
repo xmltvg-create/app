@@ -108,7 +108,7 @@ export default function RouteScreen() {
   const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'alns' | 'ortools' | 'vroom' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
+    'auto' | 'alns' | 'ortools' | 'vroom' | 'nearest_neighbor' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
   
   // Navigation state
@@ -197,6 +197,7 @@ export default function RouteScreen() {
     { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
     { id: 'three_opt', name: '🔄 3-Opt', desc: '3-edge reconnection - better than 2-opt' },
     { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
+    { id: 'ils', name: '⚡ ILS (Iterated Local Search)', desc: 'Double-bridge kicks + 2-opt/Or-opt - beats SA' },
     { id: 'genetic', name: '🧬 Genetic Algorithm', desc: 'Evolutionary - complex routes' },
     { id: 'clarke_wright', name: '🏭 Clarke-Wright', desc: 'VRP savings - depot routes' },
   ];

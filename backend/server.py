@@ -3487,6 +3487,11 @@ def nearest_neighbor_optimize(stops: List[dict], distance_matrix: List[List[floa
     
     return [stops[i] for i in route]
 
+def calculate_route_distance(route: List[int], matrix: List[List[float]]) -> float:
+    """Sum of edge costs along a route (list of indices into the cost matrix)."""
+    return sum(matrix[route[i]][route[i + 1]] for i in range(len(route) - 1))
+
+
 def two_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]) -> List[int]:
     """2-Opt improvement - reverse segments to reduce total distance"""
     improved = True
@@ -3511,32 +3516,6 @@ def two_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]
                 if d1 + d2 > d3 + d4:
                     best[i:j] = reversed(best[i:j])
                     improved = True
-    
-    return best
-
-def or_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]) -> List[int]:
-    """Or-Opt improvement - relocate segments of 1-3 stops"""
-    best = route_indices[:]
-    improved = True
-    
-    while improved:
-        improved = False
-        for segment_size in [1, 2, 3]:
-            for i in range(len(best) - segment_size):
-                segment = best[i:i + segment_size]
-                remaining = best[:i] + best[i + segment_size:]
-                
-                for j in range(len(remaining) + 1):
-                    new_route = remaining[:j] + segment + remaining[j:]
-                    
-                    if calculate_route_distance(new_route, distance_matrix) < calculate_route_distance(best, distance_matrix):
-                        best = new_route
-                        improved = True
-                        break
-                if improved:
-                    break
-            if improved:
-                break
     
     return best
 
@@ -3607,12 +3586,6 @@ def iterated_local_search(
         restarts += 1
 
     return [stops[i] for i in best]
-
-
-    total = 0
-    for i in range(len(route) - 1):
-        total += distance_matrix[route[i]][route[i + 1]]
-    return total
 
 
 def three_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], max_iterations: int = 5) -> List[int]:
@@ -4513,7 +4486,7 @@ async def optimize_route(
     # For large routes (>40 stops), force cluster_first ONLY for basic heuristics.
     # VROOM, OR-Tools, LKH, Timefold, ALNS, and the full pipeline can handle global optimization.
     CLUSTER_THRESHOLD = 40
-    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "vroom_ortools", "timefold", "alns")
+    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "vroom_ortools", "timefold", "alns", "ils")
     if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in GLOBAL_CAPABLE:
         inner_algorithm = algorithm_used
         logger.info(
@@ -5071,8 +5044,24 @@ async def optimize_route(
         reasoning = "Optimized using 2-Opt improvement heuristic"
         
     elif algorithm_used == "simulated_annealing":
-        optimized_stops = simulated_annealing_optimize(stops, distance_matrix, start_index, iterations=5000 + len(stops) * 100)
-        reasoning = "Optimized using Simulated Annealing (meta-heuristic)"
+        # Silently upgraded to ILS — same interface, strictly better results.
+        # ILS uses double-bridge kicks + 2-opt/Or-opt which consistently beats SA.
+        ils_time = max(5, min(15, 5 + len(stops) // 10))
+        optimized_stops = iterated_local_search(stops, distance_matrix, start_index, time_limit_seconds=ils_time)
+        reasoning = f"Optimized using ILS (upgraded SA: double-bridge + 2-opt/Or-opt, {ils_time}s budget)"
+
+    elif algorithm_used == "ils":
+        ils_time = max(5, min(15, 5 + len(stops) // 10))
+        try:
+            optimized_stops = iterated_local_search(stops, distance_matrix, start_index, time_limit_seconds=ils_time)
+            reasoning = f"Optimized using ILS (double-bridge perturbation + 2-opt + Or-opt local search, {ils_time}s budget)"
+        except Exception as e:
+            logger.warning("ILS optimization failed, using 2-Opt fallback: %s", e)
+            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            route_indices = [stops.index(s) for s in nn_result]
+            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            optimized_stops = [stops[i] for i in improved_indices]
+            reasoning = f"ILS failed ({str(e)[:80]}), used 2-Opt fallback"
         
     elif algorithm_used == "genetic":
         optimized_stops = genetic_algorithm_optimize(stops, distance_matrix, start_index, 

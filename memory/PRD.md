@@ -33,6 +33,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] QLD cadastral parcel boundaries + street numbers (2026-04-15): ArcGIS proxy tiles, Parcels toggle
 - [x] Speed-based auto-zoom (2026-04-15): z18.5 stationary → z14 highway, 70/30 lerp smoothing
 - [x] Font fix (2026-04-15): All text-font refs changed from Open Sans to Noto Sans (OpenFreeMap glyphs)
+- [x] VROOM→OR-Tools warm-start pipeline + OSRM duration matrix distributed to all 14 solvers (2026-04-16)
+- [x] Or-Opt polish step added to VROOM solver path (relocate 1-3 stop sequences) (2026-04-16)
+- [x] `calculate_route_distance` helper added (was missing, caused NameError in ILS/VROOM paths) (2026-04-16)
+- [x] ILS (Iterated Local Search) with double-bridge perturbation wired as standalone algorithm + replaces SA (2026-04-16)
+- [x] ILS added to frontend dropdown + GLOBAL_CAPABLE list (2026-04-16)
+- [x] Duplicate `or_opt_improve` function + dead code removed from server.py (2026-04-16)
 
 ## Key Files
 | File | Purpose |
