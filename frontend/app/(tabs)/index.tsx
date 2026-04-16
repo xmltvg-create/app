@@ -429,41 +429,42 @@ export default function RouteScreen() {
       return;
     }
     
-    // Get current location before optimizing
-    let userLocation = currentLocation;
-    if (!userLocation) {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          return new Promise<void>((resolve) => {
-            Alert.alert(
-              'Location Permission Required',
-              'GPS access is needed to optimize from your current location. Optimize without GPS?',
-              [
-                { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
-                {
-                  text: 'Optimize Without GPS',
-                  onPress: async () => {
-                    await runOptimization(null);
-                    resolve();
-                  },
+    // Always get a fresh GPS fix before optimizing so the route starts from the user's real current position
+    let userLocation: { latitude: number; longitude: number } | null = null;
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        return new Promise<void>((resolve) => {
+          Alert.alert(
+            'Location Permission Required',
+            'GPS access is needed to optimize from your current location. Optimize without GPS?',
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve() },
+              {
+                text: 'Optimize Without GPS',
+                onPress: async () => {
+                  await runOptimization(null);
+                  resolve();
                 },
-              ]
-            );
-          });
-        }
-        const location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 5000,
+              },
+            ]
+          );
         });
-        userLocation = {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        };
-        setCurrentLocation(userLocation);
-        currentLocationRef.current = userLocation;
-      } catch (error) {
-        console.log('Could not get current location:', error);
+      }
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      userLocation = {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+      };
+      setCurrentLocation(userLocation);
+      currentLocationRef.current = userLocation;
+    } catch (error) {
+      console.log('Could not get current location, using cached:', error);
+      // Fall back to cached location if fresh fix fails
+      userLocation = currentLocation;
+      if (!userLocation) {
         return new Promise<void>((resolve) => {
           Alert.alert(
             'GPS Unavailable',
