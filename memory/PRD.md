@@ -10,7 +10,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Map (Android/iOS)**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS v4.7.1
 - **Self-Hosted Tiles**: `/api/tiles/buildings/{z}/{x}/{y}.json` — 564K buildings from Queensland OSM
 - **Cadastral Tiles**: `/api/tiles/parcels/{z}/{x}/{y}.json` + `/api/tiles/addresses/{z}/{x}/{y}.json` — QLD ArcGIS MapServer proxy
-- **Routing**: OSRM (local), VROOM (local), OR-Tools, Mapbox Directions (fallback)
+- **Routing**: OSRM (local), VROOM (local), OR-Tools, VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
 ## Completed Features

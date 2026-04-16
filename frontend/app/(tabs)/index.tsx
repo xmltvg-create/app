@@ -185,6 +185,7 @@ export default function RouteScreen() {
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
     { id: 'vroom_lkh_3opt', name: '🏆 VROOM+LKH+3opt', desc: 'Full pipeline - highest quality' },
+    { id: 'vroom_ortools', name: '⚡ VROOM→OR-Tools', desc: 'VROOM warm-start + GLS refinement (recommended)' },
     { id: 'timefold', name: '☕ Timefold (Java)', desc: 'Java constraint solver - time windows, capacity' },
     { id: 'vroom', name: '🚀 VROOM', desc: 'Industry VRP solver + OSRM durations' },
     { id: 'lkh', name: '🔬 LKH-3', desc: 'Lin-Kernighan-Helsgott - near-optimal TSP' },

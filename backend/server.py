@@ -3313,6 +3313,7 @@ def ortools_tsp_solve(
     matrix: List[List[float]],
     depot: int = 0,
     time_limit_ms: int = 2000,
+    initial_indices: List[int] = None,
 ) -> List[int]:
     """
     Solve the Travelling Salesman Problem using Google OR-Tools.
@@ -3411,16 +3412,35 @@ def ortools_tsp_solve(
 
     # ── Search strategy ──
     search_params = pywrapcp.DefaultRoutingSearchParameters()
-    search_params.first_solution_strategy = (
-        routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
-    )
     search_params.local_search_metaheuristic = (
         routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
     )
     search_params.time_limit.FromMilliseconds(max(500, int(time_limit_ms)))
 
-    # ── Solve ──
-    solution = routing.SolveWithParameters(search_params)
+    # ── Warm-start: inject VROOM initial solution if provided ──
+    solution = None
+    if initial_indices and len(initial_indices) >= 2:
+        try:
+            # Strip depot from head — OR-Tools expects only the intermediate nodes
+            warm_route = [i for i in initial_indices if i != safe_depot]
+            initial_assignment = routing.ReadAssignmentFromRoutes([warm_route], True)
+            if initial_assignment:
+                # With a warm-start, skip greedy construction — jump straight to GLS
+                search_params.first_solution_strategy = (
+                    routing_enums_pb2.FirstSolutionStrategy.FIRST_UNBOUND_MIN_VALUE
+                )
+                solution = routing.SolveFromAssignmentWithParameters(
+                    initial_assignment, search_params
+                )
+        except Exception:
+            pass  # Fall through to cold-start below
+
+    if not solution:
+        # Cold-start: PATH_CHEAPEST_ARC greedy seed, then GLS improvement
+        search_params.first_solution_strategy = (
+            routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
+        )
+        solution = routing.SolveWithParameters(search_params)
     if not solution:
         raise ValueError("OR-Tools could not find a route solution")
 
@@ -4929,6 +4949,45 @@ async def optimize_route(
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"OR-Tools failed ({str(e)[:80]}), used 2-Opt fallback"
+
+    elif algorithm_used == "vroom_ortools":
+        try:
+            solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
+            # Stage 1: VROOM — fast construction heuristic (~100ms)
+            vroom_indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+            vroom_cost = calculate_route_distance(vroom_indices, solver_matrix)
+            # Stage 2: OR-Tools GLS warm-started from VROOM solution
+            ortools_indices = ortools_tsp_solve(
+                solver_matrix,
+                depot=start_index,
+                time_limit_ms=ortools_time_ms,
+                initial_indices=vroom_indices,
+            )
+            ortools_cost = calculate_route_distance(ortools_indices, solver_matrix)
+            # Take the best of the two
+            indices = ortools_indices if ortools_cost <= vroom_cost else vroom_indices
+            saved_pct = ((vroom_cost - ortools_cost) / vroom_cost * 100) if vroom_cost > 0 else 0
+            matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
+            reasoning = (
+                f"VROOM warm-start → OR-Tools GLS ({matrix_source}, {len(stops)} stops, "
+                f"GLS improved {saved_pct:.1f}% over VROOM seed, {ortools_time_ms}ms budget)"
+            )
+            optimized_stops = [stops[i] for i in indices]
+        except Exception as e:
+            logger.warning("VROOM+OR-Tools pipeline failed, using OR-Tools cold-start: %s", e)
+            try:
+                solver_matrix = duration_matrix if duration_matrix else distance_matrix
+                ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
+                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
+                optimized_stops = [stops[i] for i in indices]
+                reasoning = f"VROOM→OR-Tools failed ({str(e)[:60]}), OR-Tools cold-start fallback"
+            except Exception as e2:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = [stops.index(s) for s in nn_result]
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = f"VROOM+OR-Tools both failed, used 2-Opt fallback"
 
     elif algorithm_used == "nearest_neighbor":
         optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
