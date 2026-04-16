@@ -226,7 +226,7 @@ function makeStopIcon(label, color, size) {
 // (4) Custom Navigation Puck — directional SVG-style arrow drawn on canvas
 //     Rotates via icon-rotate property bound to the GeoJSON bearing property
 function makeNavPuck(size) {
-  size = size || 64;
+  size = size || 96;
   var c = document.createElement('canvas');
   c.width = size; c.height = size;
   var ctx = c.getContext('2d');
@@ -239,29 +239,29 @@ function makeNavPuck(size) {
   glow.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
   ctx.fillStyle = glow; ctx.fill();
 
-  // White shadow behind arrow
+  // White shadow behind arrow (1.5× bigger than original)
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+  ctx.shadowColor = 'rgba(0,0,0,0.40)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 16);
-  ctx.lineTo(cx + 12, cy + 10);
-  ctx.lineTo(cx, cy + 4);
-  ctx.lineTo(cx - 12, cy + 10);
+  ctx.moveTo(cx,      cy - 24);
+  ctx.lineTo(cx + 18, cy + 15);
+  ctx.lineTo(cx,      cy +  6);
+  ctx.lineTo(cx - 18, cy + 15);
   ctx.closePath();
   ctx.fillStyle = '#ffffff'; ctx.fill();
   ctx.restore();
 
-  // Blue directional arrow (SVG-style chevron)
+  // Blue directional arrow (1.5× bigger)
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 13);
-  ctx.lineTo(cx + 10, cy + 8);
-  ctx.lineTo(cx, cy + 2);
-  ctx.lineTo(cx - 10, cy + 8);
+  ctx.moveTo(cx,      cy - 20);
+  ctx.lineTo(cx + 15, cy + 12);
+  ctx.lineTo(cx,      cy +  3);
+  ctx.lineTo(cx - 15, cy + 12);
   ctx.closePath();
   ctx.fillStyle = '#3b82f6'; ctx.fill();
 
   // White inner dot
-  ctx.beginPath(); ctx.arc(cx, cy - 1, 2.5, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.arc(cx, cy - 2, 3.5, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
 
   return ctx.getImageData(0, 0, size, size);
@@ -534,7 +534,7 @@ function initLayers() {
   // Single completed icon (grey pin + green checkmark) for ALL completed stops
   map.addImage('stop-done', makeCompletedIcon(64), {pixelRatio: 2});
   // (4) Navigation puck icon
-  map.addImage('nav-puck', makeNavPuck(64), {pixelRatio: 2});
+  map.addImage('nav-puck', makeNavPuck(96), {pixelRatio: 2});
 
   // ── (3) 3D Buildings — fill-extrusion with height-based color gradient ────
   // Uses render_height/render_min_height from OpenMapTiles vector tiles
