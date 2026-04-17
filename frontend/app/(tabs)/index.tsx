@@ -1241,6 +1241,22 @@ export default function RouteScreen() {
     updateLiveRouteRef.current = updateLiveRoute;
   }, [updateLiveRoute]);
 
+  // Mirror a stop's completion flag into navigationData.stops so the map (which in
+  // driving mode reads from navigationData.stops, not the store) immediately flips
+  // the pin icon to grey "delivered" (or back to red) without waiting for a refetch.
+  const syncNavCompletion = useCallback((stopId: string, completed: boolean) => {
+    setNavigationData((prev) =>
+      prev
+        ? {
+            ...prev,
+            stops: prev.stops.map((s: any) =>
+              s.id === stopId ? { ...s, completed } : s,
+            ),
+          }
+        : prev,
+    );
+  }, []);
+
   const handleArrivalAtStop = async () => {
     const currentLeg = navigationData?.legs[currentLegIndex];
     if (!currentLeg?.to_stop) return;
@@ -1264,6 +1280,7 @@ export default function RouteScreen() {
     }]);
     
     await completeStop(currentLeg.to_stop.id);
+    syncNavCompletion(currentLeg.to_stop.id, true);
     speakInstruction('Delivered! Moving to next stop.');
     
     moveToNextStop();
@@ -1310,6 +1327,7 @@ export default function RouteScreen() {
     // If it was a delivered action, uncomplete the stop using the store
     if (lastAction.type === 'delivered' && lastAction.stopId) {
       await uncompleteStop(lastAction.stopId);
+      syncNavCompletion(lastAction.stopId, false);
     }
 
     // Navigate back to the correct leg by finding the leg that matches the stop ID
@@ -2385,6 +2403,7 @@ export default function RouteScreen() {
                       style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
                       onPress={async () => {
                         await completeStop(selectedStopModal.id);
+                        syncNavCompletion(selectedStopModal.id, true);
                         setSelectedStopModal(null);
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       }}
@@ -2399,6 +2418,7 @@ export default function RouteScreen() {
                       style={[styles.stopModalBtn, { backgroundColor: '#f59e0b' }]}
                       onPress={async () => {
                         await uncompleteStop(selectedStopModal.id);
+                        syncNavCompletion(selectedStopModal.id, false);
                         setSelectedStopModal(null);
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                       }}
