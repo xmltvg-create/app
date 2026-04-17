@@ -805,7 +805,7 @@ function processMessage(d) {
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
       var feats = [];
-      if (d.location) feats=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{heading:d.location.heading||0}}];
+      if (d.location) feats=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{bearing:d.location.heading||0}}];
       map.getSource('driver').setData({type:'FeatureCollection',features:feats});
     }
 
