@@ -2175,6 +2175,19 @@ export default function RouteScreen() {
       <BenchmarkModal
         visible={showBenchmarkModal}
         onClose={() => setShowBenchmarkModal(false)}
+        currentLocation={currentLocation}
+        onApplyAlgorithm={async (algo) => {
+          setSelectedAlgorithm(algo as any);
+          const result = await optimizeRoute({
+            algorithm: algo,
+            currentLatitude: currentLocation?.latitude,
+            currentLongitude: currentLocation?.longitude,
+            useCurrentLocation: !!currentLocation,
+          });
+          if (result) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }
+        }}
       />
 
       {/* Route History Modal */}

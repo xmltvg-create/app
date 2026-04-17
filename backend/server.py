@@ -35,13 +35,16 @@ except Exception as _vroom_exc:
     VROOM_IMPORT_ERROR = str(_vroom_exc)
 
 LKH_AVAILABLE = True
+LKH_IMPORT_ERROR: Optional[str] = None
 LKH_SOLVER_PATH = "/usr/local/bin/LKH"
 try:
     import lkh
     if not os.path.isfile(LKH_SOLVER_PATH):
         LKH_AVAILABLE = False
-except Exception:
+        LKH_IMPORT_ERROR = f"LKH binary not found at {LKH_SOLVER_PATH}"
+except Exception as _lkh_exc:
     LKH_AVAILABLE = False
+    LKH_IMPORT_ERROR = str(_lkh_exc)
 
 ALNS_AVAILABLE = True
 try:
@@ -5632,6 +5635,21 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
             optimized = genetic_algorithm_optimize(stops, distance_matrix, start_index, generations=gens, population_size=pop)
         elif algo_id == "clarke_wright":
             optimized = clarke_wright_savings(stops, distance_matrix, start_index)
+        elif algo_id == "ils":
+            time_limit = max(3, min(12, 5 + len(stops) // 15))
+            optimized = iterated_local_search(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
+        elif algo_id == "vroom_ortools":
+            # VROOM warm-start + OR-Tools GLS refinement
+            if not VROOM_AVAILABLE:
+                error = f"pyvroom not available: {VROOM_IMPORT_ERROR}"
+            else:
+                indices = vroom_tsp_solve(distance_matrix, depot=start_index)
+                vroom_seed = [stops[i] for i in indices]
+                try:
+                    time_limit = max(3, min(10, 3 + len(stops) // 15))
+                    optimized = ortools_optimize(vroom_seed, distance_matrix, start_index=0, time_limit_seconds=time_limit)
+                except Exception:
+                    optimized = vroom_seed
         else:
             error = f"Unknown algorithm: {algo_id}"
     except Exception as exc:
@@ -5695,8 +5713,8 @@ async def benchmark_algorithms(
     distance_matrix = calculate_distance_matrix(stops)
 
     LOCAL_ALGORITHMS = [
-        "vroom", "lkh", "vroom_lkh_3opt", "timefold",
-        "alns", "ortools",
+        "vroom_lkh_3opt", "vroom_ortools", "vroom", "lkh", "timefold",
+        "alns", "ortools", "ils",
         "nearest_neighbor", "two_opt", "three_opt",
         "simulated_annealing", "genetic", "clarke_wright",
     ]
