@@ -6634,15 +6634,23 @@ async def get_parcel_tile(z: int, x: int, y: int):
         "resultRecordCount": "2000",
     }
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
             resp = await client.get(_PARCEL_ARCGIS_URL, params=params)
             if resp.status_code == 200:
-                data = resp.content
-                _parcel_cache[cache_key] = data
-                return Response(content=data, media_type="application/json", headers=headers)
+                # Verify response is actually GeoJSON (upstream sometimes returns HTML maintenance pages with 200)
+                ct = resp.headers.get("content-type", "")
+                if "json" in ct.lower() or resp.content.lstrip().startswith(b"{"):
+                    data = resp.content
+                    _parcel_cache[cache_key] = data
+                    return Response(content=data, media_type="application/json", headers=headers)
+                logger.warning("Parcel upstream returned 200 but non-JSON (likely maintenance page). CT=%s", ct)
+            else:
+                logger.warning("Parcel upstream %s returned HTTP %s for %s — QLD portal may be down", _PARCEL_ARCGIS_URL, resp.status_code, cache_key)
     except Exception as e:
         logger.warning(f"Parcel tile fetch failed {cache_key}: {e}")
-    return Response(content=empty, media_type="application/json", headers=headers)
+    # Do NOT cache empty responses — lets the endpoint auto-recover when upstream returns.
+    upstream_down_headers = {**headers, "X-Upstream-Status": "unavailable", "Cache-Control": "public, max-age=60"}
+    return Response(content=empty, media_type="application/json", headers=upstream_down_headers)
 
 # ── Address tiles (street numbers) ────────────────────────────────────────
 _address_cache: Dict[str, Any] = {}
@@ -6670,15 +6678,21 @@ async def get_address_tile(z: int, x: int, y: int):
         "resultRecordCount": "2000",
     }
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
             resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
             if resp.status_code == 200:
-                data = resp.content
-                _address_cache[cache_key] = data
-                return Response(content=data, media_type="application/json", headers=headers)
+                ct = resp.headers.get("content-type", "")
+                if "json" in ct.lower() or resp.content.lstrip().startswith(b"{"):
+                    data = resp.content
+                    _address_cache[cache_key] = data
+                    return Response(content=data, media_type="application/json", headers=headers)
+                logger.warning("Address upstream returned 200 but non-JSON. CT=%s", ct)
+            else:
+                logger.warning("Address upstream %s returned HTTP %s for %s — QLD portal may be down", _ADDRESS_ARCGIS_URL, resp.status_code, cache_key)
     except Exception as e:
         logger.warning(f"Address tile fetch failed {cache_key}: {e}")
-    return Response(content=empty, media_type="application/json", headers=headers)
+    upstream_down_headers = {**headers, "X-Upstream-Status": "unavailable", "Cache-Control": "public, max-age=60"}
+    return Response(content=empty, media_type="application/json", headers=upstream_down_headers)
 
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
