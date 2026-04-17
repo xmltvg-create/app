@@ -4483,17 +4483,10 @@ async def optimize_route(
         else:
             algorithm_used = "ortools"
     
-    # For large routes (>40 stops), force cluster_first ONLY for basic heuristics.
-    # VROOM, OR-Tools, LKH, Timefold, ALNS, and the full pipeline can handle global optimization.
-    CLUSTER_THRESHOLD = 40
-    GLOBAL_CAPABLE = ("cluster_first", "mapbox", "generoute", "ortools", "vroom", "lkh", "vroom_lkh_3opt", "vroom_ortools", "timefold", "alns", "ils")
-    if len(stops) > CLUSTER_THRESHOLD and algorithm_used not in GLOBAL_CAPABLE:
-        inner_algorithm = algorithm_used
-        logger.info(
-            "Upgrading %s → cluster_first for %d stops (>%d threshold). Inner algorithm: %s",
-            algorithm_used, len(stops), CLUSTER_THRESHOLD, inner_algorithm,
-        )
-        algorithm_used = "cluster_first"
+    # Respect the user's algorithm choice. Basic heuristics may be slow on large routes,
+    # but silently hijacking the selection prevents the user from seeing how their picked
+    # solver actually performs (and makes "algorithm X isn't working" look like a bug).
+    # If the caller wants the auto-cluster behaviour they can select `cluster_first` explicitly.
 
     # Build cost matrices — OSRM first (free, local), then Mapbox, then haversine last resort.
     # All solvers receive OSRM data when available so quality is consistent regardless of algorithm.
