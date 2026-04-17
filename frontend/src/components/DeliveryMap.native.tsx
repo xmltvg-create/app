@@ -527,9 +527,11 @@ function initLayers() {
   _layersReady = true;
   post({type:'log',msg:'initLayers — adding sources and layers'});
 
-  // Pre-generate common stop icons (0–9) at init; rest created on-demand
+  // Pre-generate common stop icons (0–9) at init; rest created on-demand.
+  // Image key stays 'stop-{order}' (0-indexed) so the layer's icon-image expression still matches,
+  // but the visible label shows order+1 so stops are numbered 1,2,3… for the driver.
   for (var i = 0; i <= 9; i++) {
-    map.addImage('stop-' + i, makeStopIcon(i, '#e53e31', 76), {pixelRatio: 2});
+    map.addImage('stop-' + i, makeStopIcon(i + 1, '#e53e31', 76), {pixelRatio: 2});
   }
   // Single completed icon (grey pin + green checkmark) for ALL completed stops
   map.addImage('stop-done', makeCompletedIcon(64), {pixelRatio: 2});
@@ -777,7 +779,8 @@ function processMessage(d) {
         var order = f.properties && f.properties.order;
         if (order == null) return;
         var key = 'stop-' + order;
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order, '#e53e31', 76), {pixelRatio: 2});
+        // Label is 1-indexed (order+1) so the first stop shows "1" not "0".
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order + 1, '#e53e31', 76), {pixelRatio: 2});
       });
       // Build a completely fresh FeatureCollection with new object references
       // Inject _v into each feature to guarantee MapLibre sees a property change
