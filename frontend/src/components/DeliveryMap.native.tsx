@@ -284,6 +284,13 @@ var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
 var _fullRouteCoords = []; // full route polyline — used for ghost-split in driving mode
 var _smoothedZoom = 16.5;  // lerp-smoothed zoom target
+// ── Puck heading smoother ──
+// GPS ticks arrive ~every 800ms. We lerp the displayed bearing toward the latest
+// GPS reading at ~60fps so the puck glides through turns instead of snapping.
+var _puckCurrentBearing = null;  // currently rendered angle (deg, 0-360)
+var _puckTargetBearing = null;   // latest GPS heading
+var _puckLocation = null;        // latest {longitude, latitude}
+var _puckAnimRAF = null;         // rAF handle
 var _drawCoords=[];
 var _drawActive=false;
 var _drawThrottle=0;
@@ -807,9 +814,52 @@ function processMessage(d) {
       map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
-      var feats = [];
-      if (d.location) feats=[{type:'Feature',geometry:{type:'Point',coordinates:[d.location.longitude,d.location.latitude]},properties:{bearing:d.location.heading||0}}];
-      map.getSource('driver').setData({type:'FeatureCollection',features:feats});
+      if (!d.location) {
+        // Driver lost — clear the source
+        map.getSource('driver').setData({type:'FeatureCollection',features:[]});
+        _puckLocation = null;
+        if (_puckAnimRAF) { cancelAnimationFrame(_puckAnimRAF); _puckAnimRAF = null; }
+        return;
+      }
+      _puckLocation = d.location;
+      var newBearing = d.location.heading || 0;
+      // First fix → snap; subsequent fixes → smooth lerp
+      if (_puckCurrentBearing == null) _puckCurrentBearing = newBearing;
+      _puckTargetBearing = newBearing;
+
+      var writeDriverFeature = function() {
+        if (!_puckLocation || !map.getSource('driver')) return;
+        map.getSource('driver').setData({
+          type:'FeatureCollection',
+          features:[{
+            type:'Feature',
+            geometry:{type:'Point', coordinates:[_puckLocation.longitude, _puckLocation.latitude]},
+            properties:{bearing: _puckCurrentBearing}
+          }]
+        });
+      };
+
+      var animateBearing = function() {
+        // Shortest-arc difference [-180, 180]
+        var diff = _puckTargetBearing - _puckCurrentBearing;
+        while (diff > 180) diff -= 360;
+        while (diff < -180) diff += 360;
+        if (Math.abs(diff) < 0.5) {
+          _puckCurrentBearing = _puckTargetBearing;
+          writeDriverFeature();
+          _puckAnimRAF = null;
+          return;
+        }
+        // 18% of remaining angle per frame → ~90% closed in ~13 frames (~220ms @60fps)
+        _puckCurrentBearing = ((_puckCurrentBearing + diff * 0.18) % 360 + 360) % 360;
+        writeDriverFeature();
+        _puckAnimRAF = requestAnimationFrame(animateBearing);
+      };
+
+      // Always write the latest position immediately so the puck doesn't lag its GPS fix
+      writeDriverFeature();
+      // Kick off the bearing animation if not already running
+      if (!_puckAnimRAF) _puckAnimRAF = requestAnimationFrame(animateBearing);
     }
 
     // ── (1) Navigation Camera POV + (2) Dynamic Bearing ──────────────────
