@@ -640,7 +640,10 @@ function initLayers() {
     id: 'stops-icon', type: 'symbol', source: 'stops',
     layout: {
       'icon-image': ['case',['==',['get','completed'],true],'stop-done',['concat','stop-',['to-string',['get','order']]]],
-      'icon-size': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'center'
+      // Pin tip (y = h-3 in canvas, pixelRatio:2 -> ~1.5 screen-px above bottom edge) must sit on the coord,
+      // otherwise the constant pixel offset becomes a visible geographic drift when zooming.
+      'icon-size': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      'icon-anchor': 'bottom', 'icon-offset': [0, 1.5]
     }
   });
 
