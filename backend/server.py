@@ -163,6 +163,31 @@ EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 # OSRM routing server URL (for VROOM duration matrix)
 OSRM_URL = os.environ.get('OSRM_URL', 'https://router.project-osrm.org')
 
+# ── OSRM circuit breaker ───────────────────────────────────────────────
+# In production (no local OSRM binary), every request fails and floods logs with
+# identical warnings. After 3 consecutive failures we suppress subsequent warnings
+# for 5 minutes (the fallback to Mapbox still happens transparently).
+_osrm_consecutive_failures = 0
+_osrm_suppress_until = 0.0
+_OSRM_FAIL_THRESHOLD = 3
+_OSRM_SUPPRESS_SECONDS = 300
+
+def _osrm_log_failure(context: str, exc) -> None:
+    """Log an OSRM failure once; after threshold is reached, suppress for a window."""
+    global _osrm_consecutive_failures, _osrm_suppress_until
+    import time as _time
+    now = _time.time()
+    _osrm_consecutive_failures += 1
+    if now < _osrm_suppress_until:
+        return
+    logger.warning("%s: %s", context, exc)
+    if _osrm_consecutive_failures >= _OSRM_FAIL_THRESHOLD:
+        _osrm_suppress_until = now + _OSRM_SUPPRESS_SECONDS
+        logger.warning(
+            "OSRM unreachable (%d consecutive failures). Suppressing further OSRM warnings for %ds; falling back to Mapbox.",
+            _osrm_consecutive_failures, _OSRM_SUPPRESS_SECONDS,
+        )
+
 # Generoute API for route optimization
 GENEROUTE_API_KEY = os.environ.get('GENEROUTE_API_KEY', '')
 
@@ -2092,7 +2117,7 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
             return matrix
 
     except Exception as exc:
-        logger.warning("OSRM duration matrix failed: %s", exc)
+        _osrm_log_failure("OSRM duration matrix failed", exc)
         return None
 
 
@@ -5921,7 +5946,7 @@ async def get_directions(coordinates: str, response: Response):
                         _directions_cache.set(cache_key, result)
                         return result
         except Exception as e:
-            logger.warning("OSRM directions failed, falling back to Mapbox: %s", e)
+            _osrm_log_failure("OSRM directions failed, falling back to Mapbox", e)
 
     # --- Fallback: Mapbox Directions API ---
     if not MAPBOX_TOKEN:
@@ -6149,7 +6174,7 @@ async def get_navigation_route(
                         if data.get("code") == "Ok" and data.get("routes"):
                             return data["routes"][0]
             except Exception as e:
-                logger.warning("OSRM navigation chunk failed: %s", e)
+                _osrm_log_failure("OSRM navigation chunk failed", e)
 
         # --- Fallback: Mapbox ---
         if not MAPBOX_TOKEN:
