@@ -445,7 +445,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </TouchableOpacity>
 
               {/* Clear Hubs Button - Only show when hubs exist */}
-              {optimizationHubs.length > 0 && (
+              {(optimizationHubs?.length ?? 0) > 0 && (
                 <TouchableOpacity
                   style={styles.actionBtnClearHubs}
                   onPress={onClearHubs}
