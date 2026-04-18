@@ -27,6 +27,11 @@ interface SidebarProps {
   completedCount: number;
   totalWeight: number;
   routeStats: { distance: number; duration: number } | null;
+  /**
+   * Whether the last optimize call started from the driver's current GPS location.
+   * null = no optimization has run yet, true = ✓ , false = ⚠ (computed without GPS).
+   */
+  routeFromCurrent?: boolean | null;
   optimizing: boolean;
   optimizationHubs: OptimizationHub[];
   stopsCollapsed: boolean;
@@ -204,6 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   completedCount,
   totalWeight,
   routeStats,
+  routeFromCurrent,
   optimizing,
   optimizationHubs,
   stopsCollapsed,
@@ -323,6 +329,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Text style={styles.routeStatText}>
                   {routeStats ? formatDistance(routeStats.distance) : '-- km'}
                 </Text>
+                {/* Tiny persistent GPS-status indicator. Hide when there's no route yet. */}
+                {routeStats && routeFromCurrent === true && (
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={12}
+                    color="#10b981"
+                    style={{ marginLeft: 4 }}
+                    data-testid="route-gps-ok-icon"
+                  />
+                )}
+                {routeStats && routeFromCurrent === false && (
+                  <Ionicons
+                    name="warning"
+                    size={12}
+                    color="#f59e0b"
+                    style={{ marginLeft: 4 }}
+                    data-testid="route-gps-missing-icon"
+                  />
+                )}
               </View>
               <View style={styles.routeStatRow}>
                 <Ionicons name="time" size={14} color="#8b5cf6" />

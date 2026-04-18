@@ -67,6 +67,8 @@ export default function RouteScreen() {
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [routeStats, setRouteStats] = useState<{ distance: number; duration: number } | null>(null);
+  // Persisted GPS-status from last optimize — drives the ✓/⚠ icon in the sidebar route card.
+  const [routeFromCurrent, setRouteFromCurrent] = useState<boolean | null>(null);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [stopsCollapsed, setStopsCollapsed] = useState(false);
   const [collapsedSuburbs, setCollapsedSuburbs] = useState<Set<string>>(new Set());
@@ -536,6 +538,8 @@ export default function RouteScreen() {
       const fromCurrent = result.started_from_current_location
         ? '✓ Started from your current location\n'
         : '⚠ Did NOT start from current location (GPS missing or denied)\n';
+      // Persist the flag so the sidebar route card shows the same ✓/⚠ even after the alert closes.
+      setRouteFromCurrent(!!result.started_from_current_location);
       const alertButtons: any[] = [
         { text: 'Done', style: 'cancel' },
         {
@@ -1977,9 +1981,7 @@ export default function RouteScreen() {
           completedCount={completedCount}
           totalWeight={totalWeight}
           routeStats={routeStats}
-          optimizing={optimizing}
-          optimizationHubs={optimizationHubs}
-          stopsCollapsed={stopsCollapsed}
+          routeFromCurrent={routeFromCurrent}
           isDragMode={isDragMode}
           refreshing={refreshing}
           currentLocation={currentLocation}
