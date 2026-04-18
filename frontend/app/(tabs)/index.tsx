@@ -1748,18 +1748,46 @@ export default function RouteScreen() {
   // settling into success-green instead of letting it vanish. Gentle morale boost
   // for long routes; no disruptive popups.
   const celebrationFiredRef = useRef(false);
+  const routeSessionStartRef = useRef<number | null>(null);
+  const [celebrationStats, setCelebrationStats] = useState<{
+    stops: number; distanceKm: number; durationMs: number;
+  } | null>(null);
+  const celebrationCardAnim = useRef(new Animated.Value(0)).current;
+
+  // Start session clock at first completion of a route
+  useEffect(() => {
+    if (completedCount > 0 && routeSessionStartRef.current === null) {
+      routeSessionStartRef.current = Date.now();
+    } else if (completedCount === 0) {
+      routeSessionStartRef.current = null;
+    }
+  }, [completedCount]);
+
   useEffect(() => {
     const allDone = stops.length > 0 && completedCount === stops.length;
     if (allDone && !celebrationFiredRef.current) {
       celebrationFiredRef.current = true;
       sendToMap({ type: 'celebrateCompletion' });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      // Compute end-of-route stats and slide in the card
+      const durationMs = routeSessionStartRef.current
+        ? Date.now() - routeSessionStartRef.current
+        : 0;
+      const distanceKm = routeStats?.distance ? routeStats.distance / 1000 : 0;
+      setCelebrationStats({ stops: stops.length, distanceKm, durationMs });
+      celebrationCardAnim.setValue(0);
+      Animated.sequence([
+        Animated.spring(celebrationCardAnim, { toValue: 1, useNativeDriver: true, friction: 7, tension: 60 }),
+        Animated.delay(4500),
+        Animated.timing(celebrationCardAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+      ]).start(() => setCelebrationStats(null));
     } else if (!allDone && celebrationFiredRef.current) {
       // Reset on undo / new stops added so the next completion also celebrates.
       celebrationFiredRef.current = false;
       sendToMap({ type: 'resetCompletionCelebration' });
     }
-  }, [completedCount, stops.length, sendToMap]);
+  }, [completedCount, stops.length, sendToMap, routeStats, celebrationCardAnim]);
   const totalWeight = stops.reduce((sum, stop) => sum + (stop.weight || 0), 0);
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
@@ -2259,6 +2287,35 @@ export default function RouteScreen() {
         }}
       />
 
+      {/* Route completion celebration card — slides in from the top for ~4.5s after
+          the last stop is marked delivered, then fades out. Purely informational,
+          non-blocking (pointerEvents=none) so it doesn't hijack map interactions. */}
+      {celebrationStats && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.celebrationCard,
+            {
+              opacity: celebrationCardAnim,
+              transform: [{
+                translateY: celebrationCardAnim.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }),
+              }],
+            },
+          ]}
+          data-testid="completion-stats-card"
+        >
+          <View style={styles.celebrationIconWrap}>
+            <Ionicons name="trophy" size={22} color="#fbbf24" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.celebrationTitle}>Route complete!</Text>
+            <Text style={styles.celebrationStatsLine}>
+              {celebrationStats.stops} stops · {celebrationStats.distanceKm.toFixed(1)} km · {formatDuration(Math.floor(celebrationStats.durationMs / 1000))}
+            </Text>
+          </View>
+        </Animated.View>
+      )}
+
       {/* Route History Modal */}
       <HistoryModal
         visible={showHistoryModal}
@@ -2575,6 +2632,40 @@ export default function RouteScreen() {
 }
 
 const styles = StyleSheet.create({
+  celebrationCard: {
+    position: 'absolute',
+    top: 60,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    minWidth: 280,
+    maxWidth: 420,
+    borderRadius: 14,
+    backgroundColor: 'rgba(17, 24, 39, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.4)',
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    zIndex: 9999,
+  },
+  celebrationIconWrap: {
+    width: 36, height: 36, borderRadius: 18,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(251, 191, 36, 0.15)',
+    borderWidth: 1, borderColor: 'rgba(251, 191, 36, 0.45)',
+  },
+  celebrationTitle: {
+    color: '#fbbf24', fontSize: 15, fontWeight: '700', marginBottom: 2,
+  },
+  celebrationStatsLine: {
+    color: '#e5e7eb', fontSize: 13, fontWeight: '500',
+  },
   container: {
     flex: 1,
     backgroundColor: '#f8fafc',
