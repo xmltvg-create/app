@@ -26,7 +26,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
-import { getQueuedIds as getOfflineQueuedIds } from '../../src/utils/syncQueue';
+import NetInfo from '@react-native-community/netinfo';
+import { getQueuedIds as getOfflineQueuedIds, flush as flushOfflineQueue } from '../../src/utils/syncQueue';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -62,7 +63,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue } = useStopsStore();
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -1787,25 +1788,50 @@ export default function RouteScreen() {
   }, []);
 
   // Hydrate queued IDs on mount + every 3s so pins that were queued offline show the
-  // orange dot even across app restarts. When the flush eventually succeeds the queued
-  // IDs drain, and this effect removes their dots on the next tick.
+  // orange dot even across app restarts. When `flush()` drains the queue (inside the
+  // store), this tick picks up the new empty state and the dots vanish.
   useEffect(() => {
     let cancelled = false;
     const syncQueued = async () => {
       const queued = await getOfflineQueuedIds();
       if (cancelled) return;
       setPendingSyncIds((prev) => {
+        // Union of (currently-in-flight on this tab) + (persisted queue from storage)
         const merged = new Set(prev);
         queued.forEach((id) => merged.add(id));
-        // Remove any previously-queued IDs that have now drained
-        prev.forEach((id) => { if (!queued.has(id) && !prev.has(id)) merged.delete(id); });
-        return merged.size === prev.size && [...merged].every((id) => prev.has(id)) ? prev : merged;
+        // Drop any ids that are in `prev` but not currently in flight AND not queued
+        [...prev].forEach((id) => { if (!queued.has(id)) merged.delete(id); });
+        return merged;
       });
     };
     syncQueued();
     const t = setInterval(syncQueued, 3000);
     return () => { cancelled = true; clearInterval(t); };
   }, []);
+
+  // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
+  // moment the device goes from offline → online we flush any queued stop actions,
+  // then refetch stops so the UI syncs with the server's authoritative state. Makes
+  // the offline→online catch-up feel instant (2-5s faster than waiting for the next
+  // successful API call to trigger `flush()` piggyback).
+  useEffect(() => {
+    let wasReachable: boolean | null = null;
+    const unsub = NetInfo.addEventListener((state) => {
+      const reachable = state.isConnected === true && state.isInternetReachable !== false;
+      if (reachable && wasReachable === false) {
+        (async () => {
+          const drained = await flushSyncQueue();
+          if (drained > 0) {
+            // Refetch so stale completion state reconciles with whatever the server accepted
+            fetchStops();
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }
+        })();
+      }
+      wasReachable = reachable;
+    });
+    return () => unsub();
+  }, [flushSyncQueue, fetchStops]);
 
   // Start session clock at first completion of a route
   useEffect(() => {

@@ -186,6 +186,8 @@ interface StopsStore {
   clearStops: () => void;
   deleteAllStops: () => Promise<boolean>;
   archiveRoute: () => Promise<boolean>;
+  /** Drain any queued offline actions right now. Safe to call anytime. */
+  flushSyncQueue: () => Promise<number>;
 }
 
 const getAuthHeaders = async (): Promise<HeadersInit> => {
@@ -481,6 +483,15 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     } catch (error) {
       console.error('Archive route error:', error);
       return false;
+    }
+  },
+
+  flushSyncQueue: async () => {
+    try {
+      return await flush(authFetch, BACKEND_URL);
+    } catch (error) {
+      console.error('Sync queue flush error:', error);
+      return 0;
     }
   },
 }));
