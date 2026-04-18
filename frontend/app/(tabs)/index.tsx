@@ -528,9 +528,17 @@ export default function RouteScreen() {
         }
       }
 
-      // Show optimization result
+      // Show optimization result — include the "started from current location" flag so
+      // the user can see immediately whether the solver used their GPS fix. This was a
+      // silent failure mode: payload missing lat/lng would send use_current_location=true
+      // but backend would ignore it since coords were null → optimization started from
+      // whatever DB stop was first. Now the user sees it at a glance.
+      const fromCurrent = result.started_from_current_location
+        ? '✓ Started from your current location\n'
+        : '⚠ Did NOT start from current location (GPS missing or denied)\n';
       Alert.alert(
         'Route Optimized',
+        fromCurrent +
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
         `${result.reasoning}${shadowText}`,
