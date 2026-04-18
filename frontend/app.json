@@ -12,8 +12,10 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Navigate to delivery stops efficiently",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Track your route in real-time"
-      }
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Track your route in real-time",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.xmltvg.pathpilot"
     },
     "android": {
       "adaptiveIcon": {
@@ -25,7 +27,8 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE"
-      ]
+      ],
+      "package": "com.xmltvg.pathpilot"
     },
     "androidStatusBar": {
       "backgroundColor": "#000000"
@@ -57,6 +60,12 @@
       "enabled": false,
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "NEVER"
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "9fc0bd68-319e-4ba8-8339-1d0d10c8e78f"
+      }
     }
   }
 }
