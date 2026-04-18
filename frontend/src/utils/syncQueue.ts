@@ -49,6 +49,11 @@ export async function getQueuedIds(): Promise<Set<string>> {
   return new Set(q.map((a) => a.id));
 }
 
+/** Return the full queue (id + op + timestamp). Used for the "what's pending?" UI. */
+export async function getQueuedActions(): Promise<QueueAction[]> {
+  return readQueue();
+}
+
 /**
  * Drain the queue: try each pending action; remove on success, keep on failure.
  * Safe to call repeatedly. Returns the number of actions successfully flushed.

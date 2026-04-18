@@ -27,7 +27,7 @@ import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import NetInfo from '@react-native-community/netinfo';
-import { getQueuedIds as getOfflineQueuedIds, flush as flushOfflineQueue } from '../../src/utils/syncQueue';
+import { getQueuedIds as getOfflineQueuedIds, getQueuedActions, flush as flushOfflineQueue, type QueueAction } from '../../src/utils/syncQueue';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -1813,6 +1813,8 @@ export default function RouteScreen() {
   // NetInfo subscription used for reconnect drain; `queuedCount` is sourced from the
   // 3-second hydration tick above so it self-corrects after flushes.
   const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [bannerExpanded, setBannerExpanded] = useState<boolean>(false);
+  const [queuedActions, setQueuedActions] = useState<QueueAction[]>([]);
   const queuedCount = pendingSyncIds.size;
 
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
