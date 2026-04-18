@@ -900,6 +900,16 @@ function processMessage(d) {
       if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
+      // Ghost-split (gray completed + blue upcoming) only in driving mode. Hide the plain
+      // purple `route-line` behind it so the user sees distinct segments, not a continuous line.
+      if (map.getLayer('route-line')) map.setLayoutProperty('route-line','visibility',_drivingMode?'none':'visible');
+      if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('route-upcoming-line'))  map.setLayoutProperty('route-upcoming-line','visibility',_drivingMode?'visible':'none');
+      // Seed the upcoming line with the full route so it's visible before the first GPS lineSlice tick.
+      if (_drivingMode && _fullRouteCoords.length >= 2) {
+        if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+        if (map.getSource('route-completed')) map.getSource('route-completed').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+      }
       // Start/stop pulse animation
       if (_drivingMode && !_pulseRAF) { _pulseRAF = requestAnimationFrame(animatePulse); }
       if (!_drivingMode && _pulseRAF) { cancelAnimationFrame(_pulseRAF); _pulseRAF = null; }
