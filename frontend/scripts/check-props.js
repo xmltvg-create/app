@@ -11,6 +11,10 @@
  * What it flags:
  *   TS2741 — "Property 'X' is missing in type '...' but required in type '...'"
  *   TS2739 — "Type '...' is missing the following properties from type '...': a, b, c"
+ *   TS2305 — "Module '...' has no exported member 'X'"       (dead named import)
+ *   TS2307 — "Cannot find module '...'"                      (file path typo / missing file)
+ *   TS2304 — "Cannot find name 'X'"                          (undefined identifier)
+ *   TS2552 — "Cannot find name 'X'. Did you mean 'Y'?"       (typo on identifier)
  *
  * Usage:
  *   node scripts/check-props.js           # run once, exit non-zero on failure
@@ -24,7 +28,7 @@
 const path = require('path');
 const ts = require('typescript');
 
-const TARGET_CODES = new Set([2741, 2739]);
+const TARGET_CODES = new Set([2741, 2739, 2305, 2307, 2304, 2552]);
 const ROOT = path.resolve(__dirname, '..');
 const TSCONFIG = path.join(ROOT, 'tsconfig.json');
 
@@ -67,13 +71,13 @@ function main() {
   console.log(dim(`[check-props] Scan finished in ${elapsed}s`));
 
   if (offenders.length === 0) {
-    console.log(green(bold('[check-props] OK ')) + '— no missing-required-prop errors detected.');
+    console.log(green(bold('[check-props] OK ')) + '— no release-crash errors detected (props, imports, identifiers).');
     process.exit(0);
   }
 
   // Print each offender in a readable format
   console.error('');
-  console.error(red(bold(`[check-props] FAILED — ${offenders.length} missing-prop error(s):`)));
+  console.error(red(bold(`[check-props] FAILED — ${offenders.length} error(s) that would crash in release:`)));
   console.error('');
   for (const d of offenders) {
     if (d.file && typeof d.start === 'number') {
@@ -89,8 +93,11 @@ function main() {
   }
   console.error(
     dim(
-      'Fix each one by either (a) passing the required prop at the call site, ' +
-        'or (b) giving the prop a safe default in the component and making it optional in the interface.'
+      'Each error above would silently crash the release APK. Fix at the indicated ' +
+        'file:line — common fixes:\n' +
+        '    • Missing prop (TS2741/TS2739): pass it at the call site, or give it a default + make the interface optional\n' +
+        '    • Dead import (TS2305/TS2307):  remove the import, fix the module path, or export the missing name\n' +
+        '    • Unknown name  (TS2304/TS2552): add the missing import or fix the typo'
     )
   );
   process.exit(1);
