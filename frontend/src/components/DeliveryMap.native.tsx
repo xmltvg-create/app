@@ -939,6 +939,54 @@ function processMessage(d) {
     if (d.type === 'jumpTo') map.jumpTo({center:d.center,bearing:d.bearing||0,pitch:d.pitch||0});
     if (d.type === 'fitBounds') map.fitBounds(d.bounds,{padding:d.padding||60});
 
+    // ── Route completion celebration ──────────────────────────────────────
+    // Animate the completed polyline from gray → success-green over 1.6s and thicken it
+    // briefly so the driver visually registers the finish. Pins the full route to the
+    // completed source so the green line covers the whole journey, not just the slice
+    // that was gray at the last GPS tick.
+    if (d.type === 'celebrateCompletion') {
+      if (map.getSource('route-completed') && _fullRouteCoords.length >= 2) {
+        map.getSource('route-completed').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+      }
+      if (map.getSource('route-upcoming')) {
+        map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+      }
+      // Ensure the completed line is visible even in non-driving mode so the driver sees it post-route.
+      if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility','visible');
+      if (map.getLayer('route-line'))           map.setLayoutProperty('route-line','visibility','none');
+
+      var startColor = [107, 114, 128];   // #6b7280 gray
+      var endColor   = [16, 185, 129];    // #10b981 success green
+      var startTime = null;
+      var DURATION = 1600;
+      var animCelebrate = function(t) {
+        if (startTime === null) startTime = t;
+        var progress = Math.min(1, (t - startTime) / DURATION);
+        var ease = 1 - Math.pow(1 - progress, 3); // ease-out-cubic
+        var r = Math.round(startColor[0] + (endColor[0] - startColor[0]) * ease);
+        var g = Math.round(startColor[1] + (endColor[1] - startColor[1]) * ease);
+        var b = Math.round(startColor[2] + (endColor[2] - startColor[2]) * ease);
+        var widthPulse = 4 + Math.sin(progress * Math.PI) * 4;      // 4 → 8 → 4
+        var opacity    = 0.45 + ease * 0.45;                         // 0.45 → 0.9
+        if (map.getLayer('route-completed-line')) {
+          map.setPaintProperty('route-completed-line','line-color','rgb('+r+','+g+','+b+')');
+          map.setPaintProperty('route-completed-line','line-width', widthPulse);
+          map.setPaintProperty('route-completed-line','line-opacity', opacity);
+        }
+        if (progress < 1) requestAnimationFrame(animCelebrate);
+      };
+      requestAnimationFrame(animCelebrate);
+    }
+
+    // Reset celebration styling when a new route starts or completion is undone.
+    if (d.type === 'resetCompletionCelebration') {
+      if (map.getLayer('route-completed-line')) {
+        map.setPaintProperty('route-completed-line','line-color','#6b7280');
+        map.setPaintProperty('route-completed-line','line-width', 4);
+        map.setPaintProperty('route-completed-line','line-opacity', 0.45);
+      }
+    }
+
     // ── Drawing mode toggle ──────────────────────────────────────────────
     if (d.type === 'setDrawingMode') {
       _drawActive = !!d.enabled;

@@ -1742,6 +1742,24 @@ export default function RouteScreen() {
 
   // Generate consistent color for each suburb
   const completedCount = stops.filter(s => s.completed).length;
+
+  // ── Route completion celebration ──
+  // When the driver finishes the final stop, animate the gray "completed" polyline
+  // settling into success-green instead of letting it vanish. Gentle morale boost
+  // for long routes; no disruptive popups.
+  const celebrationFiredRef = useRef(false);
+  useEffect(() => {
+    const allDone = stops.length > 0 && completedCount === stops.length;
+    if (allDone && !celebrationFiredRef.current) {
+      celebrationFiredRef.current = true;
+      sendToMap({ type: 'celebrateCompletion' });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } else if (!allDone && celebrationFiredRef.current) {
+      // Reset on undo / new stops added so the next completion also celebrates.
+      celebrationFiredRef.current = false;
+      sendToMap({ type: 'resetCompletionCelebration' });
+    }
+  }, [completedCount, stops.length, sendToMap]);
   const totalWeight = stops.reduce((sum, stop) => sum + (stop.weight || 0), 0);
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
