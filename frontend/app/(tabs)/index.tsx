@@ -76,7 +76,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction } = useStopsStore();
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -1830,6 +1830,22 @@ export default function RouteScreen() {
   const [bannerExpanded, setBannerExpanded] = useState<boolean>(false);
   const [queuedActions, setQueuedActions] = useState<QueueAction[]>([]);
   const [isRetrying, setIsRetrying] = useState<boolean>(false);
+  // Snapshot of the most recently dismissed action so we can offer "Undo" for 5s.
+  const [undoToast, setUndoToast] = useState<{ action: QueueAction; label: string } | null>(null);
+  const undoToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoToastOpacity = useRef(new Animated.Value(0)).current;
+  // Clear any pending timer on unmount
+  useEffect(() => () => {
+    if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+  }, []);
+  // Fade the toast in/out when it appears/disappears
+  useEffect(() => {
+    Animated.timing(undoToastOpacity, {
+      toValue: undoToast ? 1 : 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [undoToast, undoToastOpacity]);
   const queuedCount = pendingSyncIds.size;
 
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
@@ -2107,6 +2123,10 @@ export default function RouteScreen() {
                             const [queued, actions] = await Promise.all([getOfflineQueuedIds(), getQueuedActions()]);
                             setPendingSyncIds(queued);
                             setQueuedActions(actions);
+                            // Show an "Undo" toast for 5s; clear any previous toast's timer first.
+                            if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+                            setUndoToast({ action, label });
+                            undoToastTimerRef.current = setTimeout(() => setUndoToast(null), 5000);
                           }
                         }}
                       >
@@ -2182,6 +2202,43 @@ export default function RouteScreen() {
             </View>
           )}
         </View>
+      )}
+      {/* Undo toast — appears for 5s after swipe-dismiss of a queued action.
+          Tapping "Undo" re-enqueues it and re-applies the optimistic flip. */}
+      {undoToast && (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[styles.undoToastWrap, { bottom: insets.bottom + 80, opacity: undoToastOpacity }]}
+        >
+          <View style={styles.undoToast} data-testid="undo-toast">
+            <Ionicons name="checkmark-circle" size={18} color="#22c55e" />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.undoToastTitle} numberOfLines={1}>Removed from queue</Text>
+              <Text style={styles.undoToastSubtitle} numberOfLines={1}>{undoToast.label}</Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              data-testid="undo-toast-undo-btn"
+              onPress={async () => {
+                if (undoToastTimerRef.current) {
+                  clearTimeout(undoToastTimerRef.current);
+                  undoToastTimerRef.current = null;
+                }
+                const toRestore = undoToast;
+                setUndoToast(null);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                await restoreQueuedAction(toRestore.action);
+                // Refresh panel state so the row reappears
+                const [queued, actions] = await Promise.all([getOfflineQueuedIds(), getQueuedActions()]);
+                setPendingSyncIds(queued);
+                setQueuedActions(actions);
+              }}
+              style={styles.undoToastBtn}
+            >
+              <Text style={styles.undoToastBtnText}>Undo</Text>
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
       )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
       <View style={styles.mapContainer} onLayout={(e) => {
@@ -2992,6 +3049,55 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     marginTop: 2,
+  },
+  undoToastWrap: {
+    position: 'absolute',
+    left: 12, right: 12,
+    alignItems: 'center',
+    zIndex: 10001,
+    elevation: 11,
+  },
+  undoToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(17, 24, 39, 0.96)',  // gray-900 @ 96%
+    borderWidth: 1,
+    borderColor: 'rgba(75, 85, 99, 0.6)',
+    minWidth: 280,
+    maxWidth: 420,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  undoToastTitle: {
+    color: '#f9fafb',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  undoToastSubtitle: {
+    color: '#9ca3af',
+    fontSize: 11,
+    marginTop: 1,
+  },
+  undoToastBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(251, 191, 36, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.6)',
+  },
+  undoToastBtnText: {
+    color: '#fbbf24',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   celebrationCard: {
     position: 'absolute',

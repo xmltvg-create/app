@@ -56,6 +56,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Panel auto-refreshes every 3s via `getQueuedActions`; footer reassures "will sync the moment you're back online"
   - **"Retry now" button** inside panel: manually triggers `flushSyncQueue()` for flaky-signal situations; shows spinner + disables during retry; re-hydrates panel state after flush
   - **Swipe-left-to-dismiss** on each queued row (via `Swipeable` from `react-native-gesture-handler`): red "Dismiss" action reveals on swipe; on release it calls `dismissQueuedAction(id)` in the store which (a) removes the action from AsyncStorage queue via new `removeById()` and (b) reverts the optimistic `completed/delivery_status` flip so UI matches server state on next fetch. Warning haptic on dismiss.
+  - **Undo toast** (gray-900 pill, amber "Undo" pill) appears at bottom for 5s after dismiss; tap re-enqueues the action via new `restoreQueuedAction()` store method and re-applies the optimistic flip. Animated fade-in/out; timer cleared on tap or unmount.
 
 ## Key Files
 | File | Purpose |

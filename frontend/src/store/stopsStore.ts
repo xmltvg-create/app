@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { enqueue, flush, getQueuedIds, removeById as removeQueuedById, getQueuedActions } from '../utils/syncQueue';
+import { enqueue, flush, getQueuedIds, removeById as removeQueuedById, getQueuedActions, type QueueAction } from '../utils/syncQueue';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -192,6 +192,9 @@ interface StopsStore {
    *  optimistic local flip so the UI matches what the server will say on next fetch.
    *  Returns true if something was actually dismissed. */
   dismissQueuedAction: (id: string) => Promise<boolean>;
+  /** Re-enqueue a previously dismissed action and re-apply the optimistic flip.
+   *  Used by the "Undo" toast after a swipe-dismiss. */
+  restoreQueuedAction: (action: QueueAction) => Promise<void>;
 }
 
 const getAuthHeaders = async (): Promise<HeadersInit> => {
@@ -520,5 +523,22 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       ),
     }));
     return true;
+  },
+
+  restoreQueuedAction: async (action: QueueAction) => {
+    // Re-enqueue the action (timestamp refreshes, which is fine — it's still pending).
+    await enqueue({ id: action.id, op: action.op });
+    // Re-apply the optimistic flip so the pin reflects the queued op again.
+    set((state) => ({
+      stops: state.stops.map((s) =>
+        s.id === action.id
+          ? {
+              ...s,
+              completed: action.op === 'complete',
+              delivery_status: action.op === 'complete' ? 'delivered' : 'pending',
+            }
+          : s
+      ),
+    }));
   },
 }));
