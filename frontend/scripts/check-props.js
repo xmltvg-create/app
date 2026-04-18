@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+/**
+ * check-props.js
+ *
+ * Build-time safety net: scans the TypeScript project for JSX invocations
+ * that are missing required props. Catches exactly the class of bug that
+ * caused the 2026-04-18 Android APK black-screen crash (Sidebar was called
+ * without `optimizationHubs`, which then threw `.length of undefined` in
+ * Hermes release mode and unmounted the whole screen).
+ *
+ * What it flags:
+ *   TS2741 — "Property 'X' is missing in type '...' but required in type '...'"
+ *   TS2739 — "Type '...' is missing the following properties from type '...': a, b, c"
+ *
+ * Usage:
+ *   node scripts/check-props.js           # run once, exit non-zero on failure
+ *   yarn check:props                       # alias (see package.json)
+ *
+ * Run this before every deploy. Metro/Babel does not type-check, so
+ * without this guard, missing-prop bugs only surface as crashes on a
+ * user's device — far too late.
+ */
+
+const path = require('path');
+const ts = require('typescript');
+
+const TARGET_CODES = new Set([2741, 2739]);
+const ROOT = path.resolve(__dirname, '..');
+const TSCONFIG = path.join(ROOT, 'tsconfig.json');
+
+function bold(s) { return `\x1b[1m${s}\x1b[0m`; }
+function red(s) { return `\x1b[31m${s}\x1b[0m`; }
+function yellow(s) { return `\x1b[33m${s}\x1b[0m`; }
+function green(s) { return `\x1b[32m${s}\x1b[0m`; }
+function dim(s) { return `\x1b[2m${s}\x1b[0m`; }
+
+function main() {
+  // Load tsconfig
+  const configFile = ts.readConfigFile(TSCONFIG, ts.sys.readFile);
+  if (configFile.error) {
+    console.error(red('[check-props] Failed to read tsconfig.json:'));
+    console.error(ts.flattenDiagnosticMessageText(configFile.error.messageText, '\n'));
+    process.exit(2);
+  }
+
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, ROOT);
+  if (parsed.errors.length) {
+    console.error(red('[check-props] tsconfig parse errors:'));
+    parsed.errors.forEach((e) =>
+      console.error('  ' + ts.flattenDiagnosticMessageText(e.messageText, '\n'))
+    );
+    process.exit(2);
+  }
+
+  console.log(dim(`[check-props] Type-checking ${parsed.fileNames.length} files…`));
+  const started = Date.now();
+
+  // Build program & collect diagnostics
+  const program = ts.createProgram({
+    rootNames: parsed.fileNames,
+    options: { ...parsed.options, noEmit: true },
+  });
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  const offenders = diagnostics.filter((d) => TARGET_CODES.has(d.code));
+
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(dim(`[check-props] Scan finished in ${elapsed}s`));
+
+  if (offenders.length === 0) {
+    console.log(green(bold('[check-props] OK ')) + '— no missing-required-prop errors detected.');
+    process.exit(0);
+  }
+
+  // Print each offender in a readable format
+  console.error('');
+  console.error(red(bold(`[check-props] FAILED — ${offenders.length} missing-prop error(s):`)));
+  console.error('');
+  for (const d of offenders) {
+    if (d.file && typeof d.start === 'number') {
+      const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
+      const rel = path.relative(ROOT, d.file.fileName);
+      const msg = ts.flattenDiagnosticMessageText(d.messageText, '\n    ');
+      console.error(`  ${yellow(`${rel}:${line + 1}:${character + 1}`)}`);
+      console.error(`    ${bold(`TS${d.code}`)}: ${msg}`);
+      console.error('');
+    } else {
+      console.error(`  TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
+    }
+  }
+  console.error(
+    dim(
+      'Fix each one by either (a) passing the required prop at the call site, ' +
+        'or (b) giving the prop a safe default in the component and making it optional in the interface.'
+    )
+  );
+  process.exit(1);
+}
+
+main();
