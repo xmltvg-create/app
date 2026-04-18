@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
 import { Platform, StyleSheet } from 'react-native';
 import * as Updates from 'expo-updates';
+import { ErrorBoundary } from '../src/components/ErrorBoundary';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -52,23 +53,25 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.container}>
-      <AuthProvider>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: '#0f172a' },
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="add-stop" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="edit-stop" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="import" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="stop-detail" options={{ presentation: 'card' }} />
-          <Stack.Screen name="android-auto" options={{ presentation: 'card' }} />
-        </Stack>
-      </AuthProvider>
+      <ErrorBoundary>
+        <AuthProvider>
+          <StatusBar style="light" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: '#0f172a' },
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="add-stop" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="edit-stop" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="import" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="stop-detail" options={{ presentation: 'card' }} />
+            <Stack.Screen name="android-auto" options={{ presentation: 'card' }} />
+          </Stack>
+        </AuthProvider>
+      </ErrorBoundary>
     </GestureHandlerRootView>
   );
 }
