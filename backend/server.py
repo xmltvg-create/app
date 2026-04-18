@@ -6785,6 +6785,16 @@ async def get_address_tile(z: int, x: int, y: int):
 _HOUSENUMBER_CACHE: Dict[str, bytes] = {}
 _HOUSENUMBER_CACHE_LIMIT = 256  # simple FIFO cap
 
+# ── Negative cache / circuit-breakers ───────────────────────────────────────
+# When the upstream (Overpass in particular) is persistently timing out we
+# must NOT keep trying on every map move — that would wedge the driver's UI.
+# These module-level breakers fast-fail subsequent requests for a short TTL.
+_OVERPASS_FAIL_UNTIL: float = 0.0          # UNIX ts; if monotonic() < this, skip Overpass
+_ARCGIS_FAIL_UNTIL: float = 0.0            # UNIX ts; if monotonic() < this, skip ArcGIS
+_UPSTREAM_COOLDOWN_S = 120.0               # 2-min backoff after a failure
+_HOUSENUMBER_EMPTY_TTL: Dict[str, float] = {}  # cache_key -> expiry monotonic()
+_EMPTY_NEG_TTL = 60.0                       # repeat-empty answers cached 60 s
+
 _OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",      # community mirror
@@ -6799,21 +6809,32 @@ async def _fetch_housenumbers_overpass(
     Returns a GeoJSON FeatureCollection with `properties.housenumber` set, or
     None if every endpoint failed.
 
-    Hard time budget: 12 s total across all mirrors. Overpass is famously
+    Hard time budget: 6 s total across all mirrors. Overpass is famously
     overloaded in peak hours; we prefer returning empty over hanging the UI.
+    Also honours `_OVERPASS_FAIL_UNTIL` — if we recently hit timeouts we
+    short-circuit and return None immediately so the driver's map stays fluid.
     """
+    global _OVERPASS_FAIL_UNTIL
     import time as _t
-    deadline = _t.monotonic() + 12.0
+    now = _t.monotonic()
+    if now < _OVERPASS_FAIL_UNTIL:
+        # Circuit open — every mirror has been unreachable recently.
+        return None
+
+    deadline = now + 6.0
     # Overpass bbox order is (south, west, north, east).
     q = (
-        f'[out:json][timeout:8];'
+        f'[out:json][timeout:5];'
         f'node["addr:housenumber"]({lat_min},{lon_min},{lat_max},{lon_max});'
         f'out {max(50, min(limit, 1000))};'
     )
+    any_attempted = False
+    any_succeeded = False
     for url in _OVERPASS_ENDPOINTS:
         remaining = deadline - _t.monotonic()
-        if remaining < 2.0:
+        if remaining < 1.5:
             break  # budget exhausted — don't start another attempt
+        any_attempted = True
         try:
             async with httpx.AsyncClient(timeout=remaining) as client:
                 resp = await client.post(url, data={"data": q})
@@ -6821,6 +6842,7 @@ async def _fetch_housenumbers_overpass(
                     logger.info("Overpass %s returned HTTP %d — trying next mirror", url, resp.status_code)
                     continue
                 data = resp.json()
+                any_succeeded = True
         except Exception as e:
             logger.warning("Overpass endpoint %s failed: %s", url, e)
             continue
@@ -6842,6 +6864,11 @@ async def _fetch_housenumbers_overpass(
             except Exception:
                 continue
         return {"type": "FeatureCollection", "features": features}
+
+    # All mirrors failed — trip the breaker.
+    if any_attempted and not any_succeeded:
+        _OVERPASS_FAIL_UNTIL = _t.monotonic() + _UPSTREAM_COOLDOWN_S
+        logger.warning("Overpass circuit-breaker tripped for %.0fs", _UPSTREAM_COOLDOWN_S)
     return None
 
 
@@ -6892,6 +6919,14 @@ async def get_housenumbers_bbox(
     if cached is not None:
         return Response(content=cached, media_type="application/json", headers=headers_resp)
 
+    # Negative cache — recently-empty bboxes short-circuit so moving the camera
+    # in a data-sparse region doesn't spam upstream mirrors every frame.
+    import time as _t
+    now_mono = _t.monotonic()
+    neg_exp = _HOUSENUMBER_EMPTY_TTL.get(cache_key)
+    if neg_exp and neg_exp > now_mono:
+        return Response(content=empty, media_type="application/json", headers=headers_resp)
+
     params = {
         "where": "1=1",
         "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
@@ -6903,16 +6938,23 @@ async def get_housenumbers_bbox(
         "resultRecordCount": str(max(50, min(limit, 1000))),
     }
     payload: Optional[Dict[str, Any]] = None
-    try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-            resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
-            if resp.status_code == 200:
-                try:
-                    payload = resp.json()
-                except Exception:
-                    payload = None
-    except Exception as e:
-        logger.warning("housenumbers ArcGIS fetch failed %s: %s", cache_key, e)
+    global _ARCGIS_FAIL_UNTIL
+    if now_mono >= _ARCGIS_FAIL_UNTIL:
+        try:
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+                resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
+                if resp.status_code == 200:
+                    try:
+                        payload = resp.json()
+                    except Exception:
+                        payload = None
+                elif resp.status_code in (301, 302, 307, 308, 503, 504):
+                    # Portal redirect-to-maintenance page or upstream down
+                    _ARCGIS_FAIL_UNTIL = _t.monotonic() + _UPSTREAM_COOLDOWN_S
+                    logger.info("ArcGIS returned HTTP %d — breaker tripped %.0fs", resp.status_code, _UPSTREAM_COOLDOWN_S)
+        except Exception as e:
+            _ARCGIS_FAIL_UNTIL = _t.monotonic() + _UPSTREAM_COOLDOWN_S
+            logger.warning("housenumbers ArcGIS fetch failed %s: %s — breaker tripped", cache_key, e)
 
     # If QLD ArcGIS returned nothing (maintenance, outside QLD, etc.), fall
     # back to Overpass API — a worldwide OSM endpoint returning addr:housenumber
@@ -6922,6 +6964,9 @@ async def get_housenumbers_bbox(
             lon_min, lat_min, lon_max, lat_max, int(limit)
         )
         if payload is None:
+            # Both upstreams unavailable — cache this bbox as "empty" for a
+            # short window so the driver's map doesn't retry every moveend.
+            _HOUSENUMBER_EMPTY_TTL[cache_key] = _t.monotonic() + _EMPTY_NEG_TTL
             return Response(content=empty, media_type="application/json", headers=headers_resp)
 
     # Normalise `street_number` → `housenumber` so the MapLibre symbol layer's

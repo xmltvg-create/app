@@ -636,6 +636,34 @@ function initLayers() {
     paint:{'text-color':'#1e3a5f','text-halo-color':'#ffffff','text-halo-width':1.8}
   });
 
+  // ── House numbers (global, zoom ≥ 17.5) ────────────────────────────────
+  // Driver-focused property-number overlay. Populated by the RN layer when it
+  // fetches /api/housenumbers on camera idle; matches the web
+  // <HouseNumberLayer /> pixel-for-pixel.
+  map.addSource('house-numbers',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({
+    id:'house-numbers', type:'symbol', source:'house-numbers', minzoom:17.5,
+    layout:{
+      'text-field':['get','housenumber'],
+      'text-font':['Noto Sans Bold','Open Sans Bold'],
+      'text-size':['interpolate',['linear'],['zoom'],17,12,20,16],
+      'text-padding':2,
+      'text-allow-overlap':false,
+      'text-ignore-placement':false,
+      'text-rotation-alignment':'map',
+      'text-pitch-alignment':'viewport',
+      'text-anchor':'bottom',
+      'text-offset':[0,-0.2]
+    },
+    paint:{
+      'text-color':'#111827',
+      'text-halo-color':'#ffffff',
+      'text-halo-width':2,
+      'text-halo-blur':0.3,
+      'text-opacity':['interpolate',['linear'],['zoom'],17,0,17.5,0.4,18,1]
+    }
+  });
+
   // Auto-load building tiles on camera move
   map.on('moveend',function(){
     var c=map.getCenter();
@@ -844,6 +872,12 @@ function processMessage(d) {
     }
     if (d.type === 'updateTraveled' && map.getSource('traveled')) {
       map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
+    }
+    if (d.type === 'updateHouseNumbers' && map.getSource('house-numbers')) {
+      // Accepts a pre-built GeoJSON FeatureCollection from RN. Features must
+      // carry properties.housenumber — the layer's text-field expression reads
+      // this directly. Sent by RN after fetching /api/housenumbers on idle.
+      map.getSource('house-numbers').setData(d.data || {type:'FeatureCollection',features:[]});
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
       if (!d.location) {
@@ -1254,6 +1288,50 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }, [speed, etaMinutes, distanceRemaining, nextTurn, mapReady, sendMsg]);
 
   // ── Handle messages from WebView ──────────────────────────────────────────
+  // Track last-fetched bbox key to suppress duplicate fetches across moveends.
+  const lastHnKey = useRef<string>('');
+  const hnAbortRef = useRef<AbortController | null>(null);
+
+  const fetchHouseNumbersForCamera = useCallback(
+    async (centerLng: number, centerLat: number, zoom: number) => {
+      if (zoom < 17) return; // below threshold — skip network + clear layer
+      const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+      if (!BACKEND) return;
+      // Approximate bbox from center + zoom-based radius. 1 deg lat ≈ 111 km.
+      // Radius widens at lower zooms so we load a useful neighbourhood even
+      // if the WebView hasn't pushed bounds explicitly.
+      const radiusDeg = zoom >= 19 ? 0.0015 : zoom >= 18 ? 0.0025 : 0.004;
+      const lonMin = centerLng - radiusDeg;
+      const latMin = centerLat - radiusDeg;
+      const lonMax = centerLng + radiusDeg;
+      const latMax = centerLat + radiusDeg;
+      const bboxKey = [lonMin, latMin, lonMax, latMax]
+        .map((v) => v.toFixed(4))
+        .join(',');
+      if (bboxKey === lastHnKey.current) return;
+      lastHnKey.current = bboxKey;
+
+      hnAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      hnAbortRef.current = ctrl;
+      try {
+        const resp = await fetch(
+          `${BACKEND}/api/housenumbers?bbox=${bboxKey}&limit=400`,
+          { signal: ctrl.signal },
+        );
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.features) return;
+        sendMsg({ type: 'updateHouseNumbers', data });
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') {
+          if (__DEV__) console.warn('[HouseNumbers] fetch failed', e);
+        }
+      }
+    },
+    [sendMsg],
+  );
+
   const onMessage = useCallback((event: { nativeEvent: { data: string } }) => {
     try {
       const msg = JSON.parse(event.nativeEvent.data);
@@ -1270,6 +1348,8 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           break;
         case 'cameraIdle':
           onCameraIdle?.({ lng: msg.lng, lat: msg.lat }, msg.zoom);
+          // Piggy-back on the same idle event to refresh house numbers.
+          fetchHouseNumbersForCamera(msg.lng, msg.lat, msg.zoom);
           break;
         case 'log':
           if (__DEV__) console.log('[MapWebView]', msg.msg);
@@ -1279,7 +1359,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           break;
       }
     } catch {}
-  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete]);
+  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete, fetchHouseNumbersForCamera]);
 
   // RN-level touch capture for lasso drawing (bypasses WebView touch blocking)
   const drawingActiveRef = useRef(false);

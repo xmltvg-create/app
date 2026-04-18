@@ -58,21 +58,32 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - **Swipe-left-to-dismiss** on each queued row (via `Swipeable` from `react-native-gesture-handler`): red "Dismiss" action reveals on swipe; on release it calls `dismissQueuedAction(id)` in the store which (a) removes the action from AsyncStorage queue via new `removeById()` and (b) reverts the optimistic `completed/delivery_status` flip so UI matches server state on next fetch. Warning haptic on dismiss.
   - **Undo toast** (gray-900 pill, amber "Undo" pill) appears at bottom for 5s after dismiss; tap re-enqueues the action via new `restoreQueuedAction()` store method and re-applies the optimistic flip. Animated fade-in/out; timer cleared on tap or unmount.
 
+- [x] **House Number Layer — end-to-end** (2026-04-18):
+  - Backend `/api/housenumbers?bbox=...` now has circuit-breakers: trips `_ARCGIS_FAIL_UNTIL` for 120 s on 302/503/504/exception (QLD portal maintenance) and `_OVERPASS_FAIL_UNTIL` for 120 s when all Overpass mirrors fail. Total upstream budget trimmed from 12 s → 6 s.
+  - Negative cache (`_HOUSENUMBER_EMPTY_TTL`) — empty results are cached 60 s so panning dense areas doesn't re-hit dead upstreams.
+  - Verified empirically: first call 6 s, repeated call 140 ms, too-large bbox rejected in 108 ms.
+  - Web `DeliveryMap.tsx` wires `useHouseNumbersInView(mapRef, { minZoom: 17 })` hook + renders `<HouseNumberLayer features={...} />`. Hook debounces `moveend` 250 ms, snaps bbox to 4 dp, aborts in-flight fetches on re-pan.
+  - Native `DeliveryMap.native.tsx` injects identical `house-numbers` source/layer into the MapLibre WebView HTML; RN-side `cameraIdle` handler fetches the bbox and posts `updateHouseNumbers` back. Uses `AbortController` + bbox dedupe to avoid thrashing.
+
 ## Key Files
 | File | Purpose |
 |------|---------|
 | `/app/frontend/src/components/DeliveryMap.native.tsx` | WebView map (Android/iOS) — PRIMARY |
 | `/app/frontend/src/components/DeliveryMap.tsx` | react-map-gl map (web) |
+| `/app/frontend/src/components/map/HouseNumberLayer.tsx` | Property-number MapLibre symbol layer (web) |
+| `/app/frontend/src/components/map/houseNumberLayerNative.ts` | Native spec helper for WebView injection |
+| `/app/frontend/src/hooks/useHouseNumbersInView.ts` | Camera-bound debounced fetcher (web) |
 | `/app/frontend/app/(tabs)/index.tsx` | Main Navigation UI (~3700 lines) |
-| `/app/backend/server.py` | Backend API (~6500 lines) |
+| `/app/backend/server.py` | Backend API (~7000 lines) |
 | `/app/tiles/buildings.db` | 64MB SQLite building tile cache |
 
 ## Upcoming Tasks
 - P0: EAS production build deployment verification (user must trigger)
-- P1: Customer ETA Link
 - P1: Swipe-to-deliver gesture
-- P1: Photo proof of delivery
+- P1: Photo proof of delivery (camera + GPS/timestamp)
 - P2: Next 3 stops preview strip
+- P2: Customer Contact Bar auto-expand (<200m)
+- P2: Speed Limit Warning flash
 - P2: Refactor `server.py` + `index.tsx` (massive files need decomposition)
 - P3: Night mode / satellite map style toggle
 - P3: Night mode for 3D buildings (dark extrusions + lit windows)

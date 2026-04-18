@@ -28,6 +28,7 @@
 
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
+import type { LayerProps } from 'react-map-gl/maplibre';
 import type { FeatureCollection, Point } from 'geojson';
 
 interface HouseNumberFeatureProps {
@@ -63,7 +64,7 @@ export const HouseNumberLayer: React.FC<HouseNumberLayerProps> = ({
 
   // The symbol layer is configured identically for both data-source styles —
   // only the parent <Source> and the layer's `source-layer` prop differ.
-  const paint = {
+  const paint: any = {
     // Maximum legibility: dark text with a thick white halo you can read on any
     // map style (light, satellite, night). Halo is 2 px at all zooms.
     'text-color': '#111827',             // gray-900
@@ -79,24 +80,24 @@ export const HouseNumberLayer: React.FC<HouseNumberLayerProps> = ({
       17, 0,
       17.5, 0.4,
       18, 1,
-    ] as const,
+    ],
   };
 
-  const layout = {
+  const layout: any = {
     // Uses the feature's `housenumber` property for both GeoJSON and vector
     // tile sources — rely on backend-side consistency.
-    'text-field': ['get', 'housenumber'] as const,
+    'text-field': ['get', 'housenumber'],
 
     // Bold but compact. OSM addr:housenumber values are usually 1–4 chars so
     // keep size tight to reduce collision-reject rate.
-    'text-font': ['Noto Sans Bold', 'Open Sans Bold'] as const,
+    'text-font': ['Noto Sans Bold', 'Open Sans Bold'],
 
     // Slight scale-up as the driver zooms in further — 12 → 16 px across 17→20.
     'text-size': [
       'interpolate', ['linear'], ['zoom'],
       17, 12,
       20, 16,
-    ] as const,
+    ],
 
     // 2-pixel padding on each side for decluttering; collision is on by default.
     'text-padding': 2,
@@ -108,13 +109,13 @@ export const HouseNumberLayer: React.FC<HouseNumberLayerProps> = ({
     //                                when the camera is yawed during a turn)
     //   pitch-alignment:viewport   → label stays upright on the driver's screen
     //                                rather than lying flat on the pavement
-    'text-rotation-alignment': 'map' as const,
-    'text-pitch-alignment': 'viewport' as const,
+    'text-rotation-alignment': 'map',
+    'text-pitch-alignment': 'viewport',
 
     // Anchor at the bottom so the number sits just above the property's point
     // coordinate (handy when your coordinates are at the building centroid).
-    'text-anchor': 'bottom' as const,
-    'text-offset': [0, -0.2] as const,
+    'text-anchor': 'bottom',
+    'text-offset': [0, -0.2],
   };
 
   if (useVectorTiles) {

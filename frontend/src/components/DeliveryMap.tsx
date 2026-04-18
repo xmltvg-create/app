@@ -21,6 +21,8 @@ import { Platform, View, Text, StyleSheet } from 'react-native';
 import Map, { Source, Layer, MapRef, ViewStateChangeEvent, MapLayerMouseEvent } from 'react-map-gl/maplibre';
 import type { LayerProps } from 'react-map-gl/maplibre';
 import type { MapLibreEvent } from 'maplibre-gl';
+import { HouseNumberLayer } from './map/HouseNumberLayer';
+import { useHouseNumbersInView } from '../hooks/useHouseNumbersInView';
 
 // Only import CSS on web (expo-router auto-strips this on native builds)
 if (Platform.OS === 'web') {
@@ -714,6 +716,13 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   const traveledGeoJSON = useMemo(() => buildLineGeoJSON(traveledPath), [traveledPath]);
   const driverGeoJSON = useMemo(() => buildDriverGeoJSON(driverLocation), [driverLocation]);
 
+  // ── House numbers in view ──────────────────────────────────────────────────
+  // Watches the camera — when the driver zooms to ≥ 17 the hook fetches point
+  // addresses in the viewport from `/api/housenumbers` and feeds them into the
+  // <HouseNumberLayer /> below. Below zoom 17 the hook returns an empty FC so
+  // the layer is cheap even when panning around at overview scales.
+  const houseNumbersFC = useHouseNumbersInView(mapRef, { minZoom: 17 });
+
   // ── Initial camera ──────────────────────────────────────────────────────────
 
   const initialViewState = useMemo(() => ({
@@ -786,6 +795,10 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           <Layer {...driverPulseLayer} />
           <Layer {...driverArrowLayer} />
         </Source>
+
+        {/* House/property numbers — hidden below zoom 17.5; data fed by
+            useHouseNumbersInView (fetches /api/housenumbers on moveend). */}
+        <HouseNumberLayer features={houseNumbersFC} />
       </Map>
 
       {/* (e) Next turn instruction HUD */}
