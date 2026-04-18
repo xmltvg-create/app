@@ -5743,6 +5743,13 @@ async def benchmark_algorithms(
         "nearest_neighbor", "two_opt", "three_opt",
         "simulated_annealing", "genetic", "clarke_wright",
     ]
+    # Filter out solvers whose native dependencies aren't present in this environment
+    # (LKH binary on bare-metal, Java JVM for Timefold). In the production Docker
+    # image these aren't shipped, so listing them only produces "Failed" noise.
+    if not LKH_AVAILABLE:
+        LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a not in ("lkh", "vroom_lkh_3opt")]
+    if not TIMEFOLD_AVAILABLE:
+        LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a != "timefold"]
     algos_to_run = request.algorithms if request.algorithms else LOCAL_ALGORITHMS
 
     # Run each algorithm (sequentially to avoid CPU contention skewing times)
