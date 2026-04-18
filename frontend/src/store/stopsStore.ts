@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { enqueue, flush, getQueuedIds } from '../utils/syncQueue';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -220,6 +221,9 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       if (response.ok) {
         const data = await response.json();
         set({ stops: data });
+        // Drain any queued offline actions now that we've proven connectivity + auth.
+        // If the flush marks server-side changes, the next fetchStops will pick them up.
+        flush(authFetch, BACKEND_URL).catch(() => {});
       }
     } catch (error) {
       console.error('Fetch stops error:', error);
@@ -354,11 +358,19 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         set((state) => ({
           stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
         }));
+        // Piggy-back a flush attempt — if the driver was offline and just reconnected,
+        // this drains any queued actions without needing a separate reconnect listener.
+        flush(authFetch, BACKEND_URL).catch(() => {});
+      } else if (response.status >= 500 || response.status === 408 || response.status === 429) {
+        // Server-side transient error — queue for retry instead of reverting.
+        await enqueue({ id, op: 'complete' });
       } else {
+        // Client error (4xx except transients) — actually reject: server disagrees.
         set({ stops: prev });
       }
     } catch {
-      set({ stops: prev });
+      // Network error (offline, DNS fail, timeout) — queue + keep optimistic state.
+      await enqueue({ id, op: 'complete' });
     }
   },
 
@@ -380,11 +392,14 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         set((state) => ({
           stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
         }));
+        flush(authFetch, BACKEND_URL).catch(() => {});
+      } else if (response.status >= 500 || response.status === 408 || response.status === 429) {
+        await enqueue({ id, op: 'uncomplete' });
       } else {
         set({ stops: prev });
       }
     } catch {
-      set({ stops: prev });
+      await enqueue({ id, op: 'uncomplete' });
     }
   },
 

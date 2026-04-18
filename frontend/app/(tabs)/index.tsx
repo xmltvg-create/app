@@ -26,6 +26,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
+import { getQueuedIds as getOfflineQueuedIds } from '../../src/utils/syncQueue';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -1783,6 +1784,27 @@ export default function RouteScreen() {
       if (pending) next.add(id); else next.delete(id);
       return next;
     });
+  }, []);
+
+  // Hydrate queued IDs on mount + every 3s so pins that were queued offline show the
+  // orange dot even across app restarts. When the flush eventually succeeds the queued
+  // IDs drain, and this effect removes their dots on the next tick.
+  useEffect(() => {
+    let cancelled = false;
+    const syncQueued = async () => {
+      const queued = await getOfflineQueuedIds();
+      if (cancelled) return;
+      setPendingSyncIds((prev) => {
+        const merged = new Set(prev);
+        queued.forEach((id) => merged.add(id));
+        // Remove any previously-queued IDs that have now drained
+        prev.forEach((id) => { if (!queued.has(id) && !prev.has(id)) merged.delete(id); });
+        return merged.size === prev.size && [...merged].every((id) => prev.has(id)) ? prev : merged;
+      });
+    };
+    syncQueued();
+    const t = setInterval(syncQueued, 3000);
+    return () => { cancelled = true; clearInterval(t); };
   }, []);
 
   // Start session clock at first completion of a route
