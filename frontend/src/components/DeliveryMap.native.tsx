@@ -537,8 +537,11 @@ function initLayers() {
   // Pre-generate common stop icons (0–9) at init; rest created on-demand.
   // Image key stays 'stop-{order}' (0-indexed) so the layer's icon-image expression still matches,
   // but the visible label shows order+1 so stops are numbered 1,2,3… for the driver.
+  // Defensive removeImage first to bust any persistent WebView/GPU cache from prior sessions.
   for (var i = 0; i <= 9; i++) {
-    map.addImage('stop-' + i, makeStopIcon(i + 1, '#e53e31', 76), {pixelRatio: 2});
+    var stopKey = 'stop-' + i;
+    if (map.hasImage(stopKey)) map.removeImage(stopKey);
+    map.addImage(stopKey, makeStopIcon(i + 1, '#e53e31', 76), {pixelRatio: 2});
   }
   // Single completed icon (grey pin + green checkmark) for ALL completed stops
   map.addImage('stop-done', makeCompletedIcon(64), {pixelRatio: 2});
