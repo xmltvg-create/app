@@ -46,6 +46,27 @@ except Exception as _lkh_exc:
     LKH_AVAILABLE = False
     LKH_IMPORT_ERROR = str(_lkh_exc)
 
+# Self-heal: if the LKH binary is missing (the case in the production Docker
+# image), trigger a background compile. When it finishes, flip LKH_AVAILABLE
+# back to True so subsequent /api/benchmark requests include LKH again.
+if not LKH_AVAILABLE:
+    try:
+        from install_native_solvers import ensure_lkh_installed_background
+
+        def _on_lkh_installed(ok: bool) -> None:
+            # Module-level write is fine — Python globals are process-wide and
+            # the benchmark endpoint reads them fresh on each request.
+            global LKH_AVAILABLE, LKH_IMPORT_ERROR
+            if ok:
+                LKH_AVAILABLE = True
+                LKH_IMPORT_ERROR = None
+
+        ensure_lkh_installed_background(on_complete=_on_lkh_installed)
+    except Exception as _installer_exc:
+        logging.getLogger(__name__).warning(
+            "[lkh-installer] could not schedule background install: %s", _installer_exc
+        )
+
 ALNS_AVAILABLE = True
 try:
     from solvers import alns_hybrid_optimize
@@ -53,6 +74,7 @@ except Exception as _alns_exc:
     ALNS_AVAILABLE = False
 
 TIMEFOLD_AVAILABLE = False
+TIMEFOLD_IMPORT_ERROR: Optional[str] = None
 try:
     import os as _os_tf
     _os_tf.environ.setdefault("JAVA_HOME", "/usr/lib/jvm/java-17-openjdk-arm64")
@@ -61,6 +83,30 @@ try:
 except Exception as _tf_exc:
     TIMEFOLD_IMPORT_ERROR = str(_tf_exc)
     timefold_optimize = None
+
+# Self-heal: if the Java JDK is missing (production image), apt-get install it
+# in the background, then lazy-reimport timefold_solver. Takes ~60s on first run.
+if not TIMEFOLD_AVAILABLE:
+    try:
+        from install_native_solvers import ensure_timefold_installed_background
+
+        def _on_timefold_installed(ok: bool) -> None:
+            global TIMEFOLD_AVAILABLE, timefold_optimize, TIMEFOLD_IMPORT_ERROR
+            if ok:
+                try:
+                    # Fresh import — JPype should now find the apt-installed JDK
+                    from timefold_solver import timefold_optimize as _tf_opt
+                    timefold_optimize = _tf_opt
+                    TIMEFOLD_AVAILABLE = True
+                    TIMEFOLD_IMPORT_ERROR = None
+                except Exception as e:
+                    TIMEFOLD_IMPORT_ERROR = f"post-install import failed: {e}"
+
+        ensure_timefold_installed_background(on_complete=_on_timefold_installed)
+    except Exception as _installer_exc:
+        logging.getLogger(__name__).warning(
+            "[timefold-installer] could not schedule background install: %s", _installer_exc
+        )
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
