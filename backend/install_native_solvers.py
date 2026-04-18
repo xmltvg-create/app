@@ -31,8 +31,21 @@ import urllib.request
 
 logger = logging.getLogger(__name__)
 
+# Persistent cache on /app (dedicated PVC) — survives pod restarts. Falls back
+# to /usr/local/bin + /opt if /app/backend isn't writable (tests, local dev).
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+NATIVE_CACHE_DIR = os.path.join(_BACKEND_DIR, ".native_cache")
+try:
+    os.makedirs(NATIVE_CACHE_DIR, exist_ok=True)
+    _CACHE_WRITABLE = os.access(NATIVE_CACHE_DIR, os.W_OK)
+except Exception:
+    _CACHE_WRITABLE = False
+
 # --- LKH ---------------------------------------------------------------------
-LKH_BIN_PATH = "/usr/local/bin/LKH"
+LKH_BIN_PATH = (
+    os.path.join(NATIVE_CACHE_DIR, "bin", "LKH") if _CACHE_WRITABLE
+    else "/usr/local/bin/LKH"
+)
 LKH_VERSION = "3.0.11"
 LKH_SOURCE_URL = f"http://webhotel4.ruc.dk/~keld/research/LKH-3/LKH-{LKH_VERSION}.tgz"
 LKH_WORK_DIR = "/tmp/lkh-install"
@@ -40,6 +53,8 @@ LKH_WORK_DIR = "/tmp/lkh-install"
 # --- Java 17 -----------------------------------------------------------------
 # Debian-bookworm on arm64 ships openjdk-17 at this path
 JAVA_HOME_CANDIDATES = [
+    os.path.join(NATIVE_CACHE_DIR, "jdk-17"),  # our persistent install (preferred)
+    "/opt/jdk-17",                              # legacy ephemeral fallback
     "/usr/lib/jvm/java-17-openjdk-arm64",
     "/usr/lib/jvm/java-17-openjdk-amd64",
     "/usr/lib/jvm/default-java",
@@ -86,7 +101,18 @@ def _install_lkh_sync() -> bool:
         if not os.path.isfile(compiled):
             logger.warning("[lkh-installer] compile finished but %s missing", compiled)
             return False
+        # Ensure the destination dir exists (e.g. /app/backend/.native_cache/bin)
+        os.makedirs(os.path.dirname(LKH_BIN_PATH), exist_ok=True)
         _run(["install", "-m", "755", compiled, LKH_BIN_PATH], timeout=10)
+        # Also expose on PATH for code paths that shell out to "LKH" without a
+        # full path (e.g. the `lkh` python package). Symlink into /usr/local/bin
+        # if writable; silently skip on read-only overlays.
+        try:
+            alias = "/usr/local/bin/LKH"
+            if LKH_BIN_PATH != alias and not os.path.exists(alias):
+                os.symlink(LKH_BIN_PATH, alias)
+        except Exception:
+            pass
         logger.info("[lkh-installer] OK — LKH installed at %s", LKH_BIN_PATH)
         return True
     except subprocess.TimeoutExpired as e:
@@ -171,7 +197,11 @@ def _try_apt_install_jdk() -> str | None:
 TEMURIN_VERSION = "17.0.13+11"
 TEMURIN_VERSION_URL = "17.0.13%2B11"
 TEMURIN_VERSION_FILE = "17.0.13_11"
-TEMURIN_INSTALL_DIR = "/opt/jdk-17"
+# Prefer persistent install on /app so replicas + restarts skip the ~30s download
+TEMURIN_INSTALL_DIR = (
+    os.path.join(NATIVE_CACHE_DIR, "jdk-17") if _CACHE_WRITABLE
+    else "/opt/jdk-17"
+)
 
 
 def _temurin_arch() -> str | None:

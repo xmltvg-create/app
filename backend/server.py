@@ -36,7 +36,12 @@ except Exception as _vroom_exc:
 
 LKH_AVAILABLE = True
 LKH_IMPORT_ERROR: Optional[str] = None
-LKH_SOLVER_PATH = "/usr/local/bin/LKH"
+try:
+    # Read persistent-cache-aware binary path from the installer module.
+    # Falls back to /usr/local/bin/LKH for dev environments without /app PVC.
+    from install_native_solvers import LKH_BIN_PATH as LKH_SOLVER_PATH  # type: ignore
+except Exception:
+    LKH_SOLVER_PATH = "/usr/local/bin/LKH"
 try:
     import lkh
     if not os.path.isfile(LKH_SOLVER_PATH):
