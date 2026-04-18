@@ -930,7 +930,7 @@ function processMessage(d) {
       if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
       // Ghost-split (gray completed + blue upcoming) only in driving mode. Hide the plain
-      // purple `route-line` behind it so the user sees distinct segments, not a continuous line.
+      // purple 'route-line' behind it so the user sees distinct segments, not a continuous line.
       if (map.getLayer('route-line')) map.setLayoutProperty('route-line','visibility',_drivingMode?'none':'visible');
       if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-upcoming-line'))  map.setLayoutProperty('route-upcoming-line','visibility',_drivingMode?'visible':'none');
