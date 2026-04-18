@@ -54,6 +54,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Persistent amber banner shows "Offline · N queued" / "Syncing · N queued" at top while any items are queued
   - Tap banner to expand a scrollable panel listing each queued stop (address/name), action (marking delivered vs reverting to pending) and "Xm ago" timestamp
   - Panel auto-refreshes every 3s via `getQueuedActions`; footer reassures "will sync the moment you're back online"
+  - **"Retry now" button** inside panel: manually triggers `flushSyncQueue()` for flaky-signal situations; shows spinner + disables during retry; re-hydrates panel state after flush
 
 ## Key Files
 | File | Purpose |

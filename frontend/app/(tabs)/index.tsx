@@ -1829,6 +1829,7 @@ export default function RouteScreen() {
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [bannerExpanded, setBannerExpanded] = useState<boolean>(false);
   const [queuedActions, setQueuedActions] = useState<QueueAction[]>([]);
+  const [isRetrying, setIsRetrying] = useState<boolean>(false);
   const queuedCount = pendingSyncIds.size;
 
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
@@ -2095,6 +2096,46 @@ export default function RouteScreen() {
                       </View>
                     );
                   })}
+                <View style={styles.offlineBannerActions}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={isRetrying || queuedActions.length === 0}
+                    onPress={async () => {
+                      if (isRetrying) return;
+                      setIsRetrying(true);
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      try {
+                        const drained = await flushSyncQueue();
+                        if (drained > 0) {
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                          fetchStops();
+                        } else {
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                        }
+                        // Immediately re-hydrate so the panel reflects post-flush state
+                        const [queued, actions] = await Promise.all([getOfflineQueuedIds(), getQueuedActions()]);
+                        setPendingSyncIds(queued);
+                        setQueuedActions(actions);
+                      } finally {
+                        setIsRetrying(false);
+                      }
+                    }}
+                    style={[
+                      styles.offlineBannerRetryBtn,
+                      (isRetrying || queuedActions.length === 0) && { opacity: 0.55 },
+                    ]}
+                    data-testid="offline-banner-retry-btn"
+                  >
+                    {isRetrying ? (
+                      <ActivityIndicator size="small" color="#111827" />
+                    ) : (
+                      <Ionicons name="refresh" size={14} color="#111827" />
+                    )}
+                    <Text style={styles.offlineBannerRetryText}>
+                      {isRetrying ? 'Retrying…' : 'Retry now'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
                 <Text style={styles.offlineBannerFooter}>
                   {isOnline
                     ? 'Retrying automatically…'
@@ -2876,6 +2917,29 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     textAlign: 'center',
     paddingVertical: 6,
+  },
+  offlineBannerActions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  offlineBannerRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: '#fcd34d',   // amber-300
+    borderWidth: 1,
+    borderColor: '#f59e0b',       // amber-500
+  },
+  offlineBannerRetryText: {
+    color: '#111827',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
   celebrationCard: {
     position: 'absolute',
