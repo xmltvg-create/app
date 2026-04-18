@@ -1809,6 +1809,12 @@ export default function RouteScreen() {
     return () => { cancelled = true; clearInterval(t); };
   }, []);
 
+  // Offline state + queue counter for the persistent banner. Updated via the same
+  // NetInfo subscription used for reconnect drain; `queuedCount` is sourced from the
+  // 3-second hydration tick above so it self-corrects after flushes.
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const queuedCount = pendingSyncIds.size;
+
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
   // moment the device goes from offline → online we flush any queued stop actions,
   // then refetch stops so the UI syncs with the server's authoritative state. Makes
@@ -1818,11 +1824,11 @@ export default function RouteScreen() {
     let wasReachable: boolean | null = null;
     const unsub = NetInfo.addEventListener((state) => {
       const reachable = state.isConnected === true && state.isInternetReachable !== false;
+      setIsOnline(reachable);
       if (reachable && wasReachable === false) {
         (async () => {
           const drained = await flushSyncQueue();
           if (drained > 0) {
-            // Refetch so stale completion state reconciles with whatever the server accepted
             fetchStops();
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           }
@@ -2007,6 +2013,19 @@ export default function RouteScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Offline banner — persistent thin bar at the top while device is offline OR while
+          queued actions haven't drained yet. Reassures the driver that taps are being
+          saved; hides the moment everything is synced. */}
+      {(!isOnline || queuedCount > 0) && (
+        <View style={[styles.offlineBanner, { top: insets.top }]} pointerEvents="none" data-testid="offline-banner">
+          <Ionicons name={isOnline ? 'cloud-upload' : 'cloud-offline'} size={14} color="#111827" />
+          <Text style={styles.offlineBannerText}>
+            {isOnline
+              ? `Syncing · ${queuedCount} queued`
+              : `Offline${queuedCount > 0 ? ` · ${queuedCount} queued` : ''}`}
+          </Text>
+        </View>
+      )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
       <View style={styles.mapContainer} onLayout={(e) => {
         mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
@@ -2713,6 +2732,23 @@ export default function RouteScreen() {
 }
 
 const styles = StyleSheet.create({
+  offlineBanner: {
+    position: 'absolute',
+    left: 12, right: 12,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 6, paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: '#fbbf24',   // amber-400 — visible but not alarming
+    zIndex: 10000,
+    elevation: 10,
+  },
+  offlineBannerText: {
+    color: '#111827',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   celebrationCard: {
     position: 'absolute',
     top: 60,
