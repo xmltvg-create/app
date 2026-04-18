@@ -683,6 +683,13 @@ function initLayers() {
     paint:{'line-color':'#2563eb','line-width':6,'line-opacity':0.92},
     layout:{'line-join':'round','line-cap':'round','visibility':'none'}
   });
+  // Animated chase-arrow: a thin white dashed overlay that flows along the blue upcoming line
+  // to give the driver an unmistakable sense of direction of travel at a glance.
+  map.addLayer({
+    id:'route-chase', type:'line', source:'route-upcoming',
+    paint:{'line-color':'#ffffff','line-width':2.5,'line-opacity':0.85,'line-dasharray':[0,4,3]},
+    layout:{'line-join':'round','line-cap':'round','visibility':'none'}
+  });
 
   // ── Traveled path ────────────────────────────────────────────────────────
   map.addSource('traveled',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
@@ -770,6 +777,12 @@ function animatePulse(time) {
     _pulseLastTime = time;
     _pulseFrame = (_pulseFrame + 1) % _dashSeq.length;
     if (map.getLayer('route-pulse')) map.setPaintProperty('route-pulse','line-dasharray',_dashSeq[_pulseFrame]);
+    // Chase-arrow overlay: same dash sequence, offset so it feels like a *separate* flowing marker
+    // rather than duplicating the pulse. Visually reads as direction of travel.
+    if (map.getLayer('route-chase')) {
+      var chaseIdx = (_pulseFrame + Math.floor(_dashSeq.length / 2)) % _dashSeq.length;
+      map.setPaintProperty('route-chase','line-dasharray',_dashSeq[chaseIdx]);
+    }
   }
   _pulseRAF = requestAnimationFrame(animatePulse);
 }
@@ -905,6 +918,7 @@ function processMessage(d) {
       if (map.getLayer('route-line')) map.setLayoutProperty('route-line','visibility',_drivingMode?'none':'visible');
       if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-upcoming-line'))  map.setLayoutProperty('route-upcoming-line','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('route-chase'))          map.setLayoutProperty('route-chase','visibility',_drivingMode?'visible':'none');
       // Seed the upcoming line with the full route so it's visible before the first GPS lineSlice tick.
       if (_drivingMode && _fullRouteCoords.length >= 2) {
         if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
