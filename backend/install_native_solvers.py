@@ -112,20 +112,38 @@ def _detect_java_home() -> str | None:
 
 
 def _install_java_sync() -> str | None:
-    """Install openjdk-17-jre-headless via apt and return the JAVA_HOME path."""
+    """Install OpenJDK 17 JRE and return the JAVA_HOME path.
+
+    Strategy: try apt-get first (fast, ~60 s on Debian where the package
+    exists), fall back to a static Adoptium Temurin tarball download that
+    works regardless of the container's apt sources (used in the Emergent
+    production image where openjdk-17 isn't in /etc/apt/sources.list).
+    """
     detected = _detect_java_home()
     if detected:
         logger.info("[jdk-installer] Java already present at %s — skipping", detected)
         return detected
 
-    if subprocess.call(["which", "apt-get"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
-        logger.warning("[jdk-installer] apt-get not available — cannot install JDK")
-        return None
+    # Attempt 1 — apt-get (fast, native package manager)
+    detected = _try_apt_install_jdk()
+    if detected:
+        return detected
 
+    # Attempt 2 — static Temurin tarball (works where apt doesn't have the pkg)
+    detected = _try_temurin_tarball_install()
+    if detected:
+        return detected
+
+    logger.warning("[jdk-installer] both apt-get and tarball install failed — Timefold will stay disabled")
+    return None
+
+
+def _try_apt_install_jdk() -> str | None:
+    if subprocess.call(["which", "apt-get"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+        return None
     try:
-        logger.info("[jdk-installer] running apt-get install openjdk-17-jre-headless (~60s)...")
+        logger.info("[jdk-installer] trying apt-get install openjdk-17-jre-headless...")
         env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-        # Separate update + install so we surface the real error
         subprocess.run(
             ["apt-get", "install", "-y", "--no-install-recommends", "openjdk-17-jre-headless"],
             timeout=300, check=True,
@@ -133,9 +151,9 @@ def _install_java_sync() -> str | None:
         )
         detected = _detect_java_home()
         if detected:
-            logger.info("[jdk-installer] OK — JAVA_HOME=%s", detected)
+            logger.info("[jdk-installer] apt-get OK — JAVA_HOME=%s", detected)
             return detected
-        logger.warning("[jdk-installer] apt-get succeeded but JAVA_HOME not detectable")
+        logger.warning("[jdk-installer] apt-get returned success but JAVA_HOME not detectable")
         return None
     except subprocess.TimeoutExpired:
         logger.warning("[jdk-installer] apt-get timed out after 5 min")
@@ -145,7 +163,61 @@ def _install_java_sync() -> str | None:
         logger.warning("[jdk-installer] apt-get failed: %s", stderr)
         return None
     except Exception as e:
-        logger.warning("[jdk-installer] unexpected failure: %s", e)
+        logger.warning("[jdk-installer] apt-get unexpected failure: %s", e)
+        return None
+
+
+# Pinned LTS; arm64 = aarch64 CPU, x64 = x86_64. URL encode '+' as %2B.
+TEMURIN_VERSION = "17.0.13+11"
+TEMURIN_VERSION_URL = "17.0.13%2B11"
+TEMURIN_VERSION_FILE = "17.0.13_11"
+TEMURIN_INSTALL_DIR = "/opt/jdk-17"
+
+
+def _temurin_arch() -> str | None:
+    """Map Python's uname -m to Temurin's release-asset architecture slug."""
+    import platform
+    m = platform.machine().lower()
+    if m in ("aarch64", "arm64"):
+        return "aarch64"
+    if m in ("x86_64", "amd64"):
+        return "x64"
+    return None
+
+
+def _try_temurin_tarball_install() -> str | None:
+    arch = _temurin_arch()
+    if not arch:
+        logger.warning("[jdk-installer] unsupported CPU arch for Temurin fallback")
+        return None
+
+    asset = f"OpenJDK17U-jre_{arch}_linux_hotspot_{TEMURIN_VERSION_FILE}.tar.gz"
+    url = (
+        "https://github.com/adoptium/temurin17-binaries/releases/download/"
+        f"jdk-{TEMURIN_VERSION_URL}/{asset}"
+    )
+    tarball = f"/tmp/{asset}"
+
+    try:
+        logger.info("[jdk-installer] downloading Temurin JRE 17 (%s, ~45 MB) from Adoptium...", arch)
+        urllib.request.urlretrieve(url, tarball)
+
+        logger.info("[jdk-installer] extracting to %s...", TEMURIN_INSTALL_DIR)
+        os.makedirs(TEMURIN_INSTALL_DIR, exist_ok=True)
+        _run(["tar", "xzf", tarball, "-C", TEMURIN_INSTALL_DIR, "--strip-components=1"], timeout=60)
+
+        java_bin = os.path.join(TEMURIN_INSTALL_DIR, "bin", "java")
+        if not os.path.isfile(java_bin):
+            logger.warning("[jdk-installer] tarball extracted but %s missing", java_bin)
+            return None
+
+        # Add to JAVA_HOME_CANDIDATES so _detect_java_home picks it up on restarts
+        if TEMURIN_INSTALL_DIR not in JAVA_HOME_CANDIDATES:
+            JAVA_HOME_CANDIDATES.insert(0, TEMURIN_INSTALL_DIR)
+        logger.info("[jdk-installer] Temurin OK — JAVA_HOME=%s", TEMURIN_INSTALL_DIR)
+        return TEMURIN_INSTALL_DIR
+    except Exception as e:
+        logger.warning("[jdk-installer] Temurin tarball install failed: %s", e)
         return None
 
 
