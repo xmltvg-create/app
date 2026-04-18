@@ -44,6 +44,16 @@ export async function enqueue(action: Omit<QueueAction, 'ts'>): Promise<void> {
   await writeQueue(filtered);
 }
 
+/** Remove a pending action before it gets flushed. Used when a driver realises they
+ *  tapped the wrong stop while offline and wants to dismiss the queued PATCH. */
+export async function removeById(id: string): Promise<void> {
+  const q = await readQueue();
+  const filtered = q.filter((a) => a.id !== id);
+  if (filtered.length !== q.length) {
+    await writeQueue(filtered);
+  }
+}
+
 export async function getQueuedIds(): Promise<Set<string>> {
   const q = await readQueue();
   return new Set(q.map((a) => a.id));

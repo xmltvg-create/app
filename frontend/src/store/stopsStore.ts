@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { enqueue, flush, getQueuedIds } from '../utils/syncQueue';
+import { enqueue, flush, getQueuedIds, removeById as removeQueuedById, getQueuedActions } from '../utils/syncQueue';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -188,6 +188,10 @@ interface StopsStore {
   archiveRoute: () => Promise<boolean>;
   /** Drain any queued offline actions right now. Safe to call anytime. */
   flushSyncQueue: () => Promise<number>;
+  /** Dismiss a pending queued action (remove from AsyncStorage) and revert the
+   *  optimistic local flip so the UI matches what the server will say on next fetch.
+   *  Returns true if something was actually dismissed. */
+  dismissQueuedAction: (id: string) => Promise<boolean>;
 }
 
 const getAuthHeaders = async (): Promise<HeadersInit> => {
@@ -493,5 +497,28 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       console.error('Sync queue flush error:', error);
       return 0;
     }
+  },
+
+  dismissQueuedAction: async (id: string) => {
+    // Find what op was queued so we know how to revert the optimistic flip.
+    const actions = await getQueuedActions();
+    const action = actions.find((a) => a.id === id);
+    if (!action) return false;
+    // Remove from the persisted queue first.
+    await removeQueuedById(id);
+    // Revert the optimistic local state: a queued 'complete' means we flipped to
+    // completed=true optimistically → revert to false. And vice-versa for 'uncomplete'.
+    set((state) => ({
+      stops: state.stops.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              completed: action.op !== 'complete',
+              delivery_status: action.op === 'complete' ? 'pending' : 'delivered',
+            }
+          : s
+      ),
+    }));
+    return true;
   },
 }));

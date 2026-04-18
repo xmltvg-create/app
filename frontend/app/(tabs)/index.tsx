@@ -30,7 +30,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { getQueuedIds as getOfflineQueuedIds, getQueuedActions, flush as flushOfflineQueue, type QueueAction } from '../../src/utils/syncQueue';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
@@ -76,7 +76,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction } = useStopsStore();
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -2073,27 +2073,64 @@ export default function RouteScreen() {
                       : `Stop ${action.id.slice(0, 6)}`;
                     const isComplete = action.op === 'complete';
                     return (
-                      <View
+                      <Swipeable
                         key={action.id}
-                        style={styles.offlineBannerRow}
-                        data-testid={`offline-queue-row-${action.id}`}
+                        friction={1.8}
+                        rightThreshold={48}
+                        overshootRight={false}
+                        renderRightActions={(_progress, dragX) => {
+                          const scale = dragX.interpolate({
+                            inputRange: [-120, -48, 0],
+                            outputRange: [1, 0.9, 0.6],
+                            extrapolate: 'clamp',
+                          });
+                          const opacity = dragX.interpolate({
+                            inputRange: [-80, -24, 0],
+                            outputRange: [1, 0.6, 0],
+                            extrapolate: 'clamp',
+                          });
+                          return (
+                            <Animated.View style={[styles.offlineBannerSwipeAction, { opacity }]}>
+                              <Animated.View style={{ transform: [{ scale }], alignItems: 'center' }}>
+                                <Ionicons name="trash-outline" size={18} color="#fff" />
+                                <Text style={styles.offlineBannerSwipeActionText}>Dismiss</Text>
+                              </Animated.View>
+                            </Animated.View>
+                          );
+                        }}
+                        onSwipeableOpen={async (direction) => {
+                          if (direction !== 'right') return;
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                          const ok = await dismissQueuedAction(action.id);
+                          if (ok) {
+                            // Refresh local panel state immediately so the row disappears
+                            const [queued, actions] = await Promise.all([getOfflineQueuedIds(), getQueuedActions()]);
+                            setPendingSyncIds(queued);
+                            setQueuedActions(actions);
+                          }
+                        }}
                       >
-                        <View style={[
-                          styles.offlineBannerDot,
-                          { backgroundColor: isComplete ? '#10b981' : '#6b7280' },
-                        ]} />
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.offlineBannerRowLabel} numberOfLines={1}>
-                            {label}
-                          </Text>
-                          <Text style={styles.offlineBannerRowMeta} numberOfLines={1}>
-                            {isComplete ? 'Marking delivered' : 'Reverting to pending'}
-                            {' · '}
-                            {formatRelativeTime(action.ts)}
-                          </Text>
+                        <View
+                          style={[styles.offlineBannerRow, { backgroundColor: '#fffbeb' }]}
+                          data-testid={`offline-queue-row-${action.id}`}
+                        >
+                          <View style={[
+                            styles.offlineBannerDot,
+                            { backgroundColor: isComplete ? '#10b981' : '#6b7280' },
+                          ]} />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.offlineBannerRowLabel} numberOfLines={1}>
+                              {label}
+                            </Text>
+                            <Text style={styles.offlineBannerRowMeta} numberOfLines={1}>
+                              {isComplete ? 'Marking delivered' : 'Reverting to pending'}
+                              {' · '}
+                              {formatRelativeTime(action.ts)}
+                            </Text>
+                          </View>
+                          <Ionicons name="swap-horizontal" size={14} color="#78350f" />
                         </View>
-                        <Ionicons name="time-outline" size={14} color="#78350f" />
-                      </View>
+                      </Swipeable>
                     );
                   })}
                 <View style={styles.offlineBannerActions}>
@@ -2940,6 +2977,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.3,
+  },
+  offlineBannerSwipeAction: {
+    backgroundColor: '#dc2626',    // red-600
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 96,
+    paddingHorizontal: 8,
+    marginVertical: 0,
+  },
+  offlineBannerSwipeActionText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    marginTop: 2,
   },
   celebrationCard: {
     position: 'absolute',
