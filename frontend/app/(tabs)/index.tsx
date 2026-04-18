@@ -536,22 +536,45 @@ export default function RouteScreen() {
       const fromCurrent = result.started_from_current_location
         ? '✓ Started from your current location\n'
         : '⚠ Did NOT start from current location (GPS missing or denied)\n';
+      const alertButtons: any[] = [
+        { text: 'Done', style: 'cancel' },
+        {
+          text: 'Refine',
+          style: 'default',
+          onPress: () => { enterRefineMode(); },
+        },
+      ];
+      // Offer a one-tap retry when GPS was missing: re-fetch location then re-run optimize
+      if (!result.started_from_current_location) {
+        alertButtons.splice(1, 0, {
+          text: 'Retry with GPS',
+          style: 'default',
+          onPress: async () => {
+            try {
+              const { status } = await Location.requestForegroundPermissionsAsync();
+              if (status !== 'granted') {
+                Alert.alert('Permission denied', 'Enable Location in Settings and try again.');
+                return;
+              }
+              const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest });
+              const fresh = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+              setCurrentLocation(fresh);
+              currentLocationRef.current = fresh;
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              await runOptimization(fresh);
+            } catch (e) {
+              Alert.alert('GPS Unavailable', 'Could not get a fresh location fix. Move to an open area and try again.');
+            }
+          },
+        });
+      }
       Alert.alert(
         'Route Optimized',
         fromCurrent +
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
         `${result.reasoning}${shadowText}`,
-        [
-          { text: 'Done', style: 'cancel' },
-          { 
-            text: 'Refine', 
-            style: 'default',
-            onPress: () => {
-              enterRefineMode();
-            }
-          }
-        ]
+        alertButtons,
       );
       
       // Check if there's a nearby stop that's not first in the optimized route
