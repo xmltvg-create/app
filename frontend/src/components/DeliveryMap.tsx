@@ -576,6 +576,24 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       mapRef.current?.fitBounds(bounds, { padding, duration: 500 });
     },
     getMap: () => mapRef.current?.getMap() ?? null,
+
+    // ── Native-only methods — exposed as no-op stubs on web so callers from the
+    //    shared `app/(tabs)/index.tsx` don't crash with "X is not a function".
+    //    These features (parcel tiles, lasso drawing, section polygons,
+    //    imperative WebView messaging) only have implementations inside the
+    //    injected MapLibre HTML in DeliveryMap.native.tsx.
+    sendMessage: (_msg: object) => {},
+    toggleParcels: (_enabled: boolean) => {},
+    setDrawingMode: (_on: boolean) => {},
+    clearLasso: () => {},
+    addSectionPolygon: (
+      _sectionId: number,
+      _polygon: number[][],
+      _color: string,
+      _label: string,
+    ) => {},
+    removeSectionPolygon: (_sectionId: number) => {},
+    clearAllSectionPolygons: () => {},
   }));
 
   // ── (c) Smooth camera follow with flyTo easing ────────────────────────────
