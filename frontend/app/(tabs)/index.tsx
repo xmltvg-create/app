@@ -388,6 +388,18 @@ export default function RouteScreen() {
     }
   };
 
+  // Route geometry only depends on stop positions (id, order, lat/lng), not completion flags.
+  // Without this signature, flipping `completed` on a stop would re-trigger a full Mapbox
+  // directions fetch for ~78 stops — which is the big lag the driver feels when they tap
+  // "Delivered" or the green tick.
+  const routeSignature = useMemo(() => {
+    return stops
+      .slice()
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((s) => `${s.id}:${s.latitude?.toFixed(5)}:${s.longitude?.toFixed(5)}`)
+      .join('|');
+  }, [stops]);
+
   useEffect(() => {
     if (stops.length >= 2) {
       fetchRouteDirections();
@@ -395,7 +407,8 @@ export default function RouteScreen() {
       setRouteGeometry(null);
       setRouteStats(null);
     }
-  }, [stops]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSignature]);
 
   // Helper to calculate distance between two points in meters
   const runOptimization = async (userLocation: { latitude: number; longitude: number } | null) => {
@@ -1314,7 +1327,10 @@ export default function RouteScreen() {
       stopId: currentLeg.to_stop!.id 
     }]);
     
-    await completeStop(currentLeg.to_stop.id);
+    // Fire-and-forget — the store does an optimistic update then PATCHes the server in
+    // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
+    // to every tap of the Delivered / green-tick button.
+    completeStop(currentLeg.to_stop.id);
     syncNavCompletion(currentLeg.to_stop.id, true);
     speakInstruction('Delivered! Moving to next stop.');
     
