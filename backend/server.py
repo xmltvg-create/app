@@ -6991,6 +6991,53 @@ async def get_housenumbers_bbox(
     return Response(content=body, media_type="application/json", headers=headers_resp)
 
 
+# ── Prewarm the housenumbers cache along a route ─────────────────────────────
+# Called by the app when the driver taps "Start Navigation" — we fire a handful
+# of small bbox fetches (one per stop) so by the time the driver reaches the
+# curb the property-number layer already has the local addresses in-memory.
+# The endpoint returns fast: individual fetches are kicked off concurrently
+# with a combined budget, and the breaker logic in /api/housenumbers ensures
+# we never exceed a couple of seconds even when upstream is dead.
+class HouseNumberPrewarmReq(BaseModel):
+    # List of [lng, lat] pairs — typically the optimised route's stops.
+    coordinates: List[List[float]]
+    # Half-side of the bbox around each point, in degrees. Default 0.002 deg
+    # ≈ 220 m — big enough to cover an entire cul-de-sac.
+    radius: float = 0.002
+
+
+@api_router.post("/housenumbers/prewarm")
+async def prewarm_housenumbers(req: HouseNumberPrewarmReq):
+    """Concurrently warm the housenumbers cache for each stop in a route."""
+    coords = [c for c in (req.coordinates or []) if isinstance(c, list) and len(c) >= 2]
+    if not coords:
+        return {"warmed": 0, "skipped": 0}
+
+    # Cap to protect the server — 80 is already a huge single-driver route.
+    coords = coords[:80]
+    radius = max(0.0005, min(req.radius, 0.01))
+
+    async def _warm_one(lng: float, lat: float) -> bool:
+        """Hit get_housenumbers_bbox directly so we reuse its cache + breakers."""
+        try:
+            resp = await get_housenumbers_bbox(
+                bbox=f"{lng - radius},{lat - radius},{lng + radius},{lat + radius}",
+                limit=200,
+            )
+            # Treat any 2xx as "warmed" (even empty results are cached).
+            return bool(resp and getattr(resp, "status_code", 200) < 400)
+        except Exception:
+            return False
+
+    tasks = [asyncio.create_task(_warm_one(float(c[0]), float(c[1]))) for c in coords]
+    try:
+        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=8.0)
+    except asyncio.TimeoutError:
+        results = []
+    warmed = sum(1 for r in results if r is True)
+    return {"warmed": warmed, "skipped": len(coords) - warmed, "total": len(coords)}
+
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 

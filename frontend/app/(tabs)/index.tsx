@@ -1079,6 +1079,26 @@ export default function RouteScreen() {
     setShowAlgorithmPicker(false);
     setViewMode('navigating');
     setSidebarExpanded(false);
+
+    // Fire-and-forget: pre-warm the housenumbers cache for every stop so the
+    // property-number overlay appears instantly at each curb without waiting
+    // for an on-device moveend → backend fetch roundtrip. Runs in parallel
+    // with the live-tracking startup so it never blocks navigation.
+    try {
+      const coords = stops
+        .filter((s) => typeof s.longitude === 'number' && typeof s.latitude === 'number')
+        .slice(0, 80)
+        .map((s) => [s.longitude, s.latitude]);
+      if (coords.length > 0 && BACKEND_URL) {
+        fetch(`${BACKEND_URL}/api/housenumbers/prewarm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ coordinates: coords }),
+        }).catch(() => {
+          /* silent — prewarm is best-effort */
+        });
+      }
+    } catch { /* noop */ }
     
     Animated.spring(sidebarAnim, {
       toValue: 0,
