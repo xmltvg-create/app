@@ -1330,8 +1330,10 @@ export default function RouteScreen() {
     // Fire-and-forget — the store does an optimistic update then PATCHes the server in
     // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
     // to every tap of the Delivered / green-tick button.
-    completeStop(currentLeg.to_stop.id);
-    syncNavCompletion(currentLeg.to_stop.id, true);
+    const stopId = currentLeg.to_stop.id;
+    markPending(stopId, true);
+    completeStop(stopId).finally(() => markPending(stopId, false));
+    syncNavCompletion(stopId, true);
     speakInstruction('Delivered! Moving to next stop.');
     
     moveToNextStop();
@@ -1770,6 +1772,19 @@ export default function RouteScreen() {
   } | null>(null);
   const celebrationCardAnim = useRef(new Animated.Value(0)).current;
 
+  // ── Background-sync indicator ──
+  // Stops whose PATCH /complete (or /uncomplete) hasn't finished yet. Drives a tiny
+  // orange dot on the pin so the driver knows an action is still syncing — useful
+  // when offline/weak signal, where the optimistic flip could be silently reverted.
+  const [pendingSyncIds, setPendingSyncIds] = useState<Set<string>>(new Set());
+  const markPending = useCallback((id: string, pending: boolean) => {
+    setPendingSyncIds((prev) => {
+      const next = new Set(prev);
+      if (pending) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
+
   // Start session clock at first completion of a route
   useEffect(() => {
     if (completedCount > 0 && routeSessionStartRef.current === null) {
@@ -1881,8 +1896,10 @@ export default function RouteScreen() {
         name: s.name,
         order: s.order ?? idx,
         completed: s.completed ?? false,
+        // Tiny orange "syncing" dot on the pin while the optimistic action is awaiting server ack.
+        pending: pendingSyncIds.has(s.id),
       }));
-  }, [viewMode, stops, navigationData?.stops]);
+  }, [viewMode, stops, navigationData?.stops, pendingSyncIds]);
 
   // Route line coordinates for the map
   const mapRouteCoordinates: number[][] | null = useMemo(() => {

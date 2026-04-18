@@ -659,6 +659,22 @@ function initLayers() {
     }
   });
 
+  // Background-sync dot — small orange circle overlaid on any pin whose action (complete/uncomplete)
+  // is still awaiting server ack. Only painted when pending===true; invisible otherwise so it has
+  // zero visual impact on normal pins. Placed offset to the top-right of the pin head.
+  map.addLayer({
+    id: 'stops-pending-dot', type: 'circle', source: 'stops',
+    filter: ['==', ['get', 'pending'], true],
+    paint: {
+      'circle-color': '#f97316',       // orange-500
+      'circle-radius': 4,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+      'circle-translate': [10, -26],   // shift to top-right corner of the pin head (screen pixels)
+      'circle-translate-anchor': 'viewport',
+    },
+  });
+
   // ── Route source ─────────────────────────────────────────────────────────
   map.addSource('route', {type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#6366f1','line-width':5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
@@ -1184,7 +1200,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     const features = stops.map(s => ({
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
-      properties: { id: s.id, order: s.order, completed: !!s.completed, name: s.name || '' },
+      properties: { id: s.id, order: s.order, completed: !!s.completed, name: s.name || '', pending: !!(s as any).pending },
     }));
     sendMsg({ type: 'updateStops', features });
   }, [stops, mapReady, sendMsg]);
