@@ -59,6 +59,19 @@ const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 const AUTO_REROUTE_DEVIATION_METERS = 40;
 const AUTO_REROUTE_COOLDOWN_MS = 12000;
 
+// Human-friendly "queued X ago" labels for the offline banner panel.
+function formatRelativeTime(ts: number): string {
+  const secs = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (secs < 5) return 'just now';
+  if (secs < 60) return `${secs}s ago`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
 export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
@@ -1793,7 +1806,7 @@ export default function RouteScreen() {
   useEffect(() => {
     let cancelled = false;
     const syncQueued = async () => {
-      const queued = await getOfflineQueuedIds();
+      const [queued, actions] = await Promise.all([getOfflineQueuedIds(), getQueuedActions()]);
       if (cancelled) return;
       setPendingSyncIds((prev) => {
         // Union of (currently-in-flight on this tab) + (persisted queue from storage)
@@ -1803,6 +1816,7 @@ export default function RouteScreen() {
         [...prev].forEach((id) => { if (!queued.has(id)) merged.delete(id); });
         return merged;
       });
+      setQueuedActions(actions);
     };
     syncQueued();
     const t = setInterval(syncQueued, 3000);
@@ -2017,15 +2031,78 @@ export default function RouteScreen() {
     <View style={styles.container}>
       {/* Offline banner — persistent thin bar at the top while device is offline OR while
           queued actions haven't drained yet. Reassures the driver that taps are being
-          saved; hides the moment everything is synced. */}
+          saved; hides the moment everything is synced. Tap to expand and see exactly
+          which stops and actions are pending sync. */}
       {(!isOnline || queuedCount > 0) && (
-        <View style={[styles.offlineBanner, { top: insets.top }]} pointerEvents="none" data-testid="offline-banner">
-          <Ionicons name={isOnline ? 'cloud-upload' : 'cloud-offline'} size={14} color="#111827" />
-          <Text style={styles.offlineBannerText}>
-            {isOnline
-              ? `Syncing · ${queuedCount} queued`
-              : `Offline${queuedCount > 0 ? ` · ${queuedCount} queued` : ''}`}
-          </Text>
+        <View style={[styles.offlineBannerWrap, { top: insets.top }]} data-testid="offline-banner-wrap">
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              setBannerExpanded((v) => !v);
+              Haptics.selectionAsync();
+            }}
+            style={styles.offlineBanner}
+            data-testid="offline-banner"
+          >
+            <Ionicons name={isOnline ? 'cloud-upload' : 'cloud-offline'} size={14} color="#111827" />
+            <Text style={styles.offlineBannerText}>
+              {isOnline
+                ? `Syncing · ${queuedCount} queued`
+                : `Offline${queuedCount > 0 ? ` · ${queuedCount} queued` : ''}`}
+            </Text>
+            {queuedActions.length > 0 && (
+              <Ionicons
+                name={bannerExpanded ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color="#111827"
+                style={{ marginLeft: 2 }}
+              />
+            )}
+          </TouchableOpacity>
+          {bannerExpanded && queuedActions.length > 0 && (
+            <View style={styles.offlineBannerPanel} data-testid="offline-banner-panel">
+              <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+                {queuedActions
+                  .slice()
+                  .sort((a, b) => b.ts - a.ts)
+                  .map((action) => {
+                    const stop = stops.find((s) => s.id === action.id);
+                    const label = stop
+                      ? (stop.name || stop.address || `Stop ${stop.id.slice(0, 6)}`)
+                      : `Stop ${action.id.slice(0, 6)}`;
+                    const isComplete = action.op === 'complete';
+                    return (
+                      <View
+                        key={action.id}
+                        style={styles.offlineBannerRow}
+                        data-testid={`offline-queue-row-${action.id}`}
+                      >
+                        <View style={[
+                          styles.offlineBannerDot,
+                          { backgroundColor: isComplete ? '#10b981' : '#6b7280' },
+                        ]} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.offlineBannerRowLabel} numberOfLines={1}>
+                            {label}
+                          </Text>
+                          <Text style={styles.offlineBannerRowMeta} numberOfLines={1}>
+                            {isComplete ? 'Marking delivered' : 'Reverting to pending'}
+                            {' · '}
+                            {formatRelativeTime(action.ts)}
+                          </Text>
+                        </View>
+                        <Ionicons name="time-outline" size={14} color="#78350f" />
+                      </View>
+                    );
+                  })}
+                <Text style={styles.offlineBannerFooter}>
+                  {isOnline
+                    ? 'Retrying automatically…'
+                    : 'Will sync the moment you\'re back online.'}
+                </Text>
+              </ScrollView>
+            </View>
+          )}
         </View>
       )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
@@ -2734,22 +2811,71 @@ export default function RouteScreen() {
 }
 
 const styles = StyleSheet.create({
-  offlineBanner: {
+  offlineBannerWrap: {
     position: 'absolute',
     left: 12, right: 12,
+    alignItems: 'center',
+    zIndex: 10000,
+    elevation: 10,
+  },
+  offlineBanner: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8,
     paddingVertical: 6, paddingHorizontal: 12,
     borderRadius: 999,
     backgroundColor: '#fbbf24',   // amber-400 — visible but not alarming
-    zIndex: 10000,
-    elevation: 10,
   },
   offlineBannerText: {
     color: '#111827',
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.3,
+  },
+  offlineBannerPanel: {
+    marginTop: 6,
+    alignSelf: 'stretch',
+    backgroundColor: '#fffbeb',   // amber-50
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#fcd34d',       // amber-300
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  offlineBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#fde68a',  // amber-200
+  },
+  offlineBannerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  offlineBannerRowLabel: {
+    color: '#111827',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  offlineBannerRowMeta: {
+    color: '#78350f',             // amber-900
+    fontSize: 11,
+    marginTop: 2,
+  },
+  offlineBannerFooter: {
+    color: '#78350f',
+    fontSize: 11,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    paddingVertical: 6,
   },
   celebrationCard: {
     position: 'absolute',
