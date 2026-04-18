@@ -2342,6 +2342,9 @@ export default function RouteScreen() {
           totalWeight={totalWeight}
           routeStats={routeStats}
           routeFromCurrent={routeFromCurrent}
+          optimizing={optimizing}
+          optimizationHubs={optimizationHubs}
+          stopsCollapsed={stopsCollapsed}
           isDragMode={isDragMode}
           refreshing={refreshing}
           currentLocation={currentLocation}
