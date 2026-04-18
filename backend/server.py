@@ -6777,6 +6777,175 @@ async def get_address_tile(z: int, x: int, y: int):
     upstream_down_headers = {**headers, "X-Upstream-Status": "unavailable", "Cache-Control": "public, max-age=60"}
     return Response(content=empty, media_type="application/json", headers=upstream_down_headers)
 
+# ── House-number bbox query ────────────────────────────────────────────────
+# Fetches address points in a lon/lat bbox for the driving-mode property-number
+# layer (`<HouseNumberLayer />`). Returns GeoJSON Point features with a
+# normalised `housenumber` property so the MapLibre `text-field: ['get',
+# 'housenumber']` works without client-side post-processing.
+_HOUSENUMBER_CACHE: Dict[str, bytes] = {}
+_HOUSENUMBER_CACHE_LIMIT = 256  # simple FIFO cap
+
+_OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",      # community mirror
+    "https://overpass.private.coffee/api/interpreter",    # second community mirror
+]
+
+
+async def _fetch_housenumbers_overpass(
+    lon_min: float, lat_min: float, lon_max: float, lat_max: float, limit: int,
+) -> Optional[Dict[str, Any]]:
+    """Worldwide OSM fallback — queries `addr:housenumber` nodes via Overpass.
+    Returns a GeoJSON FeatureCollection with `properties.housenumber` set, or
+    None if every endpoint failed.
+
+    Hard time budget: 12 s total across all mirrors. Overpass is famously
+    overloaded in peak hours; we prefer returning empty over hanging the UI.
+    """
+    import time as _t
+    deadline = _t.monotonic() + 12.0
+    # Overpass bbox order is (south, west, north, east).
+    q = (
+        f'[out:json][timeout:8];'
+        f'node["addr:housenumber"]({lat_min},{lon_min},{lat_max},{lon_max});'
+        f'out {max(50, min(limit, 1000))};'
+    )
+    for url in _OVERPASS_ENDPOINTS:
+        remaining = deadline - _t.monotonic()
+        if remaining < 2.0:
+            break  # budget exhausted — don't start another attempt
+        try:
+            async with httpx.AsyncClient(timeout=remaining) as client:
+                resp = await client.post(url, data={"data": q})
+                if resp.status_code != 200:
+                    logger.info("Overpass %s returned HTTP %d — trying next mirror", url, resp.status_code)
+                    continue
+                data = resp.json()
+        except Exception as e:
+            logger.warning("Overpass endpoint %s failed: %s", url, e)
+            continue
+
+        features = []
+        for el in data.get("elements", []) or []:
+            try:
+                hn = (el.get("tags") or {}).get("addr:housenumber")
+                if not hn:
+                    continue
+                features.append({
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [el["lon"], el["lat"]]},
+                    "properties": {
+                        "housenumber": str(hn).strip(),
+                        "street_name": (el.get("tags") or {}).get("addr:street"),
+                    },
+                })
+            except Exception:
+                continue
+        return {"type": "FeatureCollection", "features": features}
+    return None
+
+
+def _snap_bbox(lon_min: float, lat_min: float, lon_max: float, lat_max: float,
+               precision: int = 4) -> str:
+    """Round bbox to N decimal places for a cache-friendly key (~11 m at 4dp)."""
+    return (
+        f"{round(lon_min, precision):.{precision}f},"
+        f"{round(lat_min, precision):.{precision}f},"
+        f"{round(lon_max, precision):.{precision}f},"
+        f"{round(lat_max, precision):.{precision}f}"
+    )
+
+
+@api_router.get("/housenumbers")
+async def get_housenumbers_bbox(
+    bbox: str,
+    limit: int = 400,
+):
+    """Return address points inside `bbox` (lon_min,lat_min,lon_max,lat_max).
+
+    Optimised for the driving-mode property-number layer — capped at `limit`
+    features so a driver zooming out briefly never pulls a huge payload.
+    """
+    empty = b'{"type":"FeatureCollection","features":[]}'
+    headers_resp = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300"}
+
+    try:
+        parts = [float(p) for p in bbox.split(",")]
+        if len(parts) != 4:
+            raise ValueError("bbox must be 4 comma-separated numbers")
+        lon_min, lat_min, lon_max, lat_max = parts
+    except Exception:
+        return Response(
+            content=b'{"error":"bbox must be lon_min,lat_min,lon_max,lat_max"}',
+            status_code=400, media_type="application/json", headers=headers_resp,
+        )
+
+    # Hard guard: reject impractically-large bboxes (avoid hammering upstream)
+    span_lon = lon_max - lon_min
+    span_lat = lat_max - lat_min
+    if span_lon <= 0 or span_lat <= 0 or span_lon > 0.05 or span_lat > 0.05:
+        # 0.05 deg ≈ ~5 km — street-level use only
+        return Response(content=empty, media_type="application/json", headers=headers_resp)
+
+    cache_key = _snap_bbox(lon_min, lat_min, lon_max, lat_max) + f":{limit}"
+    cached = _HOUSENUMBER_CACHE.get(cache_key)
+    if cached is not None:
+        return Response(content=cached, media_type="application/json", headers=headers_resp)
+
+    params = {
+        "where": "1=1",
+        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "outSR": "4326",
+        "outFields": "street_number,street_name,street_type",
+        "f": "geojson",
+        "resultRecordCount": str(max(50, min(limit, 1000))),
+    }
+    payload: Optional[Dict[str, Any]] = None
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
+            if resp.status_code == 200:
+                try:
+                    payload = resp.json()
+                except Exception:
+                    payload = None
+    except Exception as e:
+        logger.warning("housenumbers ArcGIS fetch failed %s: %s", cache_key, e)
+
+    # If QLD ArcGIS returned nothing (maintenance, outside QLD, etc.), fall
+    # back to Overpass API — a worldwide OSM endpoint returning addr:housenumber
+    # nodes in the same bbox. Free, no auth, ~200ms typical response.
+    if not payload or not payload.get("features"):
+        payload = await _fetch_housenumbers_overpass(
+            lon_min, lat_min, lon_max, lat_max, int(limit)
+        )
+        if payload is None:
+            return Response(content=empty, media_type="application/json", headers=headers_resp)
+
+    # Normalise `street_number` → `housenumber` so the MapLibre symbol layer's
+    # `text-field: ['get','housenumber']` renders without extra client logic.
+    for feat in payload.get("features", []) or []:
+        props = feat.get("properties") or {}
+        sn = props.get("street_number")
+        if sn is not None and str(sn).strip():
+            props["housenumber"] = str(sn).strip()
+        feat["properties"] = props
+
+    import json as _json
+    body = _json.dumps(payload).encode("utf-8")
+
+    # FIFO cache trim
+    if len(_HOUSENUMBER_CACHE) >= _HOUSENUMBER_CACHE_LIMIT:
+        to_drop = list(_HOUSENUMBER_CACHE.keys())[: _HOUSENUMBER_CACHE_LIMIT // 4]
+        for k in to_drop:
+            _HOUSENUMBER_CACHE.pop(k, None)
+    _HOUSENUMBER_CACHE[cache_key] = body
+
+    return Response(content=body, media_type="application/json", headers=headers_resp)
+
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 
