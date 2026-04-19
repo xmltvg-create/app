@@ -420,7 +420,7 @@ function updateRouteGhost(driverLng, driverLat) {
 
     var driverPt = turf.point([driverLng, driverLat]);
     var snapped = turf.nearestPointOnLine(forward, driverPt, {units:'kilometers'});
-    // `location` is distance along the forward slice, so add the base offset.
+    // snapped.properties.location is distance along the forward slice, so add the base offset.
     var candidate = _routeProgressKm + (snapped.properties.location || 0);
 
     // Enforce monotonicity and cap per-tick jump (defends against bad GPS).

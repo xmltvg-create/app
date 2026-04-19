@@ -70,6 +70,44 @@ function main() {
   const elapsed = ((Date.now() - started) / 1000).toFixed(1);
   console.log(dim(`[check-props] Scan finished in ${elapsed}s`));
 
+  // ── Babel parse (matches Metro's parser) ───────────────────────────────
+  // TypeScript is more lenient than Babel about template-literal contents —
+  // e.g. TS tolerates a backtick character inside a `//` comment that sits
+  // *inside* another template literal, but Babel (and therefore Metro's
+  // production bundler) bails with "Missing semicolon". This crashes the EAS
+  // build long after CI is green, so we run a Babel parse pass here to catch
+  // it at preflight time.
+  let babelOffenders = 0;
+  try {
+    const babel = require('@babel/parser');
+    const tsSources = parsed.fileNames.filter((f) => /\.(t|j)sx?$/.test(f));
+    for (const file of tsSources) {
+      const src = ts.sys.readFile(file);
+      if (!src) continue;
+      try {
+        babel.parse(src, {
+          sourceType: 'module',
+          plugins: ['jsx', 'typescript'],
+          errorRecovery: false,
+        });
+      } catch (e) {
+        babelOffenders++;
+        const rel = path.relative(ROOT, file);
+        console.error('');
+        console.error(red(bold(`[check-props] Babel parse FAILED — ${rel}`)));
+        console.error('    ' + (e && e.message ? e.message : String(e)));
+      }
+    }
+  } catch (e) {
+    // @babel/parser not installed — skip this check silently (TS still ran)
+    console.log(dim('[check-props] @babel/parser unavailable, skipping Metro-parity check'));
+  }
+  if (babelOffenders > 0) {
+    console.error('');
+    console.error(red(bold(`[check-props] FAILED — ${babelOffenders} file(s) would crash the EAS Metro bundler`)));
+    process.exit(1);
+  }
+
   if (offenders.length === 0) {
     console.log(green(bold('[check-props] OK ')) + '— no release-crash errors detected (props, imports, identifiers).');
     process.exit(0);
