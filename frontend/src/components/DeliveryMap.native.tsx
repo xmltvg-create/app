@@ -283,6 +283,10 @@ var _backendUrl = '${process.env.EXPO_PUBLIC_BACKEND_URL || ''}';
 var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
 var _fullRouteCoords = []; // full route polyline — used for ghost-split in driving mode
+var _routeProgressKm = 0;  // monotonic distance along _fullRouteCoords (km)
+                            // Prevents Turf.nearestPointOnLine from snapping
+                            // to a later pass when the route doubles back.
+var _routeTotalKm = 0;     // cached total length of _fullRouteCoords (km)
 var _smoothedZoom = 16.5;  // lerp-smoothed zoom target
 // ── Puck heading smoother ──
 // GPS ticks arrive ~every 800ms. We lerp the displayed bearing toward the latest
@@ -356,23 +360,68 @@ function clearAllSectionPolys(){
   post({type:'log',msg:'clearAllSectionPolys'});
 }
 
-// ── (5) Route Ghosting — Turf.js line-slice ──────────────────────────────
+// ── (5) Route Ghosting — Turf.js line-slice with monotonic progress ───────
 // Splits the full route into completed (gray) and upcoming (primary blue)
 // segments at the driver's nearest snapped point on the line.
 // Called on every drivingCamera tick — runs only in driving mode.
+//
+// BUG (fixed): turf.nearestPointOnLine searches the whole polyline, so when
+// the route doubles back (passes the same street twice) it could snap to a
+// later or earlier pass and the split would jump around — users saw the
+// upcoming blue line "looping" through streets they had already left.
+//
+// FIX: track a monotonic _routeProgressKm along the line. Each tick we
+//   (a) slice the remaining polyline (progress -> end),
+//   (b) find the nearest point on that forward slice only,
+//   (c) move progress forward by that offset, but cap the single-tick jump
+//       to 300 m so a transient bad GPS fix cannot teleport us past a whole
+//       loop,
+//   (d) rebuild completed/upcoming with turf.lineSliceAlong(line, 0, p) and
+//       turf.lineSliceAlong(line, p, total).
+// Progress is reset to 0 whenever _fullRouteCoords changes.
+var _MAX_PROGRESS_JUMP_KM = 0.3;   // one tick can advance ≤ 300 m
+var _SNAP_LOOKAHEAD_KM = 0.5;      // only search the next 500 m of route
 function updateRouteGhost(driverLng, driverLat) {
   if (!_drivingMode || _fullRouteCoords.length < 2) return;
   if (typeof turf === 'undefined') return;
   try {
-    var line     = turf.lineString(_fullRouteCoords);
+    var line = turf.lineString(_fullRouteCoords);
+    if (_routeTotalKm <= 0) _routeTotalKm = turf.length(line, {units:'kilometers'});
+    if (_routeProgressKm >= _routeTotalKm) _routeProgressKm = _routeTotalKm;
+
+    // Search window: from current progress to min(progress + lookahead, total)
+    var windowEnd = Math.min(_routeProgressKm + _SNAP_LOOKAHEAD_KM, _routeTotalKm);
+    var forward;
+    if (windowEnd > _routeProgressKm + 0.001) {
+      forward = turf.lineSliceAlong(line, _routeProgressKm, windowEnd, {units:'kilometers'});
+    } else {
+      forward = line; // guard degenerate case near the end
+    }
+
     var driverPt = turf.point([driverLng, driverLat]);
-    var snapped  = turf.nearestPointOnLine(line, driverPt);
+    var snapped = turf.nearestPointOnLine(forward, driverPt, {units:'kilometers'});
+    // `location` is distance along the forward slice, so add the base offset.
+    var candidate = _routeProgressKm + (snapped.properties.location || 0);
 
-    var startPt  = turf.point(_fullRouteCoords[0]);
-    var endPt    = turf.point(_fullRouteCoords[_fullRouteCoords.length - 1]);
+    // Enforce monotonicity and cap per-tick jump (defends against bad GPS).
+    if (candidate > _routeProgressKm) {
+      var jump = candidate - _routeProgressKm;
+      if (jump > _MAX_PROGRESS_JUMP_KM) jump = _MAX_PROGRESS_JUMP_KM;
+      _routeProgressKm += jump;
+    }
+    if (_routeProgressKm > _routeTotalKm) _routeProgressKm = _routeTotalKm;
 
-    var completed = turf.lineSlice(startPt, snapped, line);
-    var upcoming  = turf.lineSlice(snapped, endPt, line);
+    var completed, upcoming;
+    if (_routeProgressKm <= 0.0005) {
+      completed = {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}};
+      upcoming = line;
+    } else if (_routeTotalKm - _routeProgressKm <= 0.0005) {
+      completed = line;
+      upcoming = {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}};
+    } else {
+      completed = turf.lineSliceAlong(line, 0, _routeProgressKm, {units:'kilometers'});
+      upcoming = turf.lineSliceAlong(line, _routeProgressKm, _routeTotalKm, {units:'kilometers'});
+    }
 
     if (map.getSource('route-completed')) map.getSource('route-completed').setData(completed);
     if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData(upcoming);
@@ -868,6 +917,9 @@ function processMessage(d) {
     }
     if (d.type === 'updateRoute' && map.getSource('route')) {
       _fullRouteCoords = d.coordinates || [];
+      // Reset progress tracking — new polyline means we must re-snap from 0.
+      _routeProgressKm = 0;
+      _routeTotalKm = 0;
       map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
     }
     if (d.type === 'updateTraveled' && map.getSource('traveled')) {
@@ -960,6 +1012,9 @@ function processMessage(d) {
     if (d.type === 'setDrivingMode') {
       _drivingMode = !!d.enabled;
       if(d.backendUrl) _backendUrl = d.backendUrl;
+      // Reset route progress — each driving session starts fresh at the line origin.
+      _routeProgressKm = 0;
+      _routeTotalKm = 0;
       if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');

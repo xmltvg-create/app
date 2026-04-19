@@ -1089,11 +1089,17 @@ export default function RouteScreen() {
         .filter((s) => typeof s.longitude === 'number' && typeof s.latitude === 'number')
         .slice(0, 80)
         .map((s) => [s.longitude, s.latitude]);
+      // Route polyline (OSRM geometry) — lets the backend sample every ~200 m
+      // so the whole driving corridor is cached, not only the stops.
+      const polyline: number[][] | undefined =
+        (navigationData as any)?.coordinates ||
+        (navigationData as any)?.geometry?.coordinates ||
+        undefined;
       if (coords.length > 0 && BACKEND_URL) {
         fetch(`${BACKEND_URL}/api/housenumbers/prewarm`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ coordinates: coords }),
+          body: JSON.stringify({ coordinates: coords, polyline }),
         }).catch(() => {
           /* silent — prewarm is best-effort */
         });

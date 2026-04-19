@@ -7001,41 +7001,125 @@ async def get_housenumbers_bbox(
 class HouseNumberPrewarmReq(BaseModel):
     # List of [lng, lat] pairs — typically the optimised route's stops.
     coordinates: List[List[float]]
+    # Optional OSRM/route polyline [[lng, lat], …]. When provided, the backend
+    # samples it every ~200 m so drivers see numbers flow naturally along
+    # the whole corridor (not just at each stop).
+    polyline: Optional[List[List[float]]] = None
     # Half-side of the bbox around each point, in degrees. Default 0.002 deg
     # ≈ 220 m — big enough to cover an entire cul-de-sac.
     radius: float = 0.002
+    # Sampling distance along the polyline, in metres.
+    sample_spacing_m: float = 200.0
+
+
+def _sample_polyline(coords: List[List[float]], spacing_m: float) -> List[List[float]]:
+    """Walk the polyline and emit a point every `spacing_m` metres.
+
+    Uses an equirectangular approximation (fast, accurate within 0.1% at the
+    sub-km distances we care about). Endpoints are always kept so we never
+    miss the first/last property on the route.
+    """
+    import math
+    if not coords or len(coords) < 2:
+        return list(coords or [])
+    out: List[List[float]] = [coords[0]]
+    accumulated = 0.0
+    # metres per degree of longitude varies with latitude — recompute as we go.
+    prev = coords[0]
+    for pt in coords[1:]:
+        lon1, lat1 = prev[0], prev[1]
+        lon2, lat2 = pt[0], pt[1]
+        lat_mid = math.radians((lat1 + lat2) * 0.5)
+        dx = (lon2 - lon1) * math.cos(lat_mid) * 111_320.0
+        dy = (lat2 - lat1) * 110_540.0
+        seg_len = math.hypot(dx, dy)
+        if seg_len <= 0:
+            prev = pt
+            continue
+        # Walk along the segment laying down samples.
+        while accumulated + seg_len >= spacing_m:
+            remaining = spacing_m - accumulated
+            t = remaining / seg_len
+            lon = lon1 + (lon2 - lon1) * t
+            lat = lat1 + (lat2 - lat1) * t
+            out.append([lon, lat])
+            # Advance to the new point and continue with the rest of the segment.
+            lon1, lat1 = lon, lat
+            # Recompute remaining length of this segment.
+            dx2 = (lon2 - lon1) * math.cos(lat_mid) * 111_320.0
+            dy2 = (lat2 - lat1) * 110_540.0
+            seg_len = math.hypot(dx2, dy2)
+            accumulated = 0.0
+        accumulated += seg_len
+        prev = pt
+    if out[-1] != coords[-1]:
+        out.append(coords[-1])
+    return out
 
 
 @api_router.post("/housenumbers/prewarm")
 async def prewarm_housenumbers(req: HouseNumberPrewarmReq):
-    """Concurrently warm the housenumbers cache for each stop in a route."""
-    coords = [c for c in (req.coordinates or []) if isinstance(c, list) and len(c) >= 2]
-    if not coords:
-        return {"warmed": 0, "skipped": 0}
+    """Concurrently warm the housenumbers cache for each stop in a route.
 
-    # Cap to protect the server — 80 is already a huge single-driver route.
-    coords = coords[:80]
+    When `polyline` is supplied the backend also samples it every
+    `sample_spacing_m` metres so the cache covers the full driving corridor.
+    Sampled points and stops share a deduplication layer keyed on the snapped
+    bbox — a neighbourhood won't get re-fetched twice even if the route
+    passes the same block from both directions.
+    """
+    stops = [c for c in (req.coordinates or []) if isinstance(c, list) and len(c) >= 2]
+    # Cap the number of stops — 80 is already a huge single-driver route.
+    stops = stops[:80]
     radius = max(0.0005, min(req.radius, 0.01))
 
+    # Build the full list of points to warm: stops first (they matter most)
+    # followed by sampled route points.
+    all_points: List[List[float]] = list(stops)
+    if req.polyline:
+        sampled = _sample_polyline(
+            [c for c in req.polyline if isinstance(c, list) and len(c) >= 2],
+            max(50.0, min(req.sample_spacing_m, 1000.0)),
+        )
+        all_points.extend(sampled)
+
+    if not all_points:
+        return {"warmed": 0, "skipped": 0, "total": 0}
+
+    # Dedup by snapped bbox key (4 dp ≈ 11 m) so neighbouring points that fall
+    # inside each other's radius don't double-fetch.
+    seen: set = set()
+    unique_points: List[List[float]] = []
+    for p in all_points:
+        key = _snap_bbox(p[0] - radius, p[1] - radius, p[0] + radius, p[1] + radius)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_points.append(p)
+        if len(unique_points) >= 200:
+            break  # hard cap — protects the server
+
     async def _warm_one(lng: float, lat: float) -> bool:
-        """Hit get_housenumbers_bbox directly so we reuse its cache + breakers."""
         try:
             resp = await get_housenumbers_bbox(
                 bbox=f"{lng - radius},{lat - radius},{lng + radius},{lat + radius}",
                 limit=200,
             )
-            # Treat any 2xx as "warmed" (even empty results are cached).
             return bool(resp and getattr(resp, "status_code", 200) < 400)
         except Exception:
             return False
 
-    tasks = [asyncio.create_task(_warm_one(float(c[0]), float(c[1]))) for c in coords]
+    tasks = [asyncio.create_task(_warm_one(float(c[0]), float(c[1]))) for c in unique_points]
     try:
-        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=8.0)
+        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10.0)
     except asyncio.TimeoutError:
         results = []
     warmed = sum(1 for r in results if r is True)
-    return {"warmed": warmed, "skipped": len(coords) - warmed, "total": len(coords)}
+    return {
+        "warmed": warmed,
+        "skipped": len(unique_points) - warmed,
+        "total": len(unique_points),
+        "sampled_from_route": max(0, len(unique_points) - len(stops)),
+    }
 
 
 _building_tile_db = None
