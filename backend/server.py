@@ -942,13 +942,12 @@ async def export_route_gpx(route_id: str, current_user: User = Depends(get_curre
     if not route:
         raise HTTPException(status_code=404, detail="Route not found")
 
-    coords = normalise_line_coordinates(
-        (route.get("geometry") or {}).get("coordinates") or []
-    )
     stops = route.get("stops") or []
     name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
 
-    # GPX 1.1 format — <wpt> for each stop, single <trk>/<trkseg> for the line.
+    # GPX 1.1 — waypoints only (no <trkseg>). A full trackline would duplicate
+    # the routing engine's output and many GPS devices treat trackpoints very
+    # differently from user-planned routes; waypoints are the universal truth.
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<gpx version="1.1" creator="PathPilot" xmlns="http://www.topografix.com/GPX/1/1">',
@@ -962,11 +961,6 @@ async def export_route_gpx(route_id: str, current_user: User = Depends(get_curre
         lines.append(
             f'  <wpt lat="{lat}" lon="{lng}"><name>{_escape_xml(s.get("name") or s.get("address") or "")}</name></wpt>'
         )
-    if coords:
-        lines.append(f"  <trk><name>{name}</name><trkseg>")
-        for lng, lat in coords:
-            lines.append(f'    <trkpt lat="{lat}" lon="{lng}"/>')
-        lines.append("  </trkseg></trk>")
     lines.append("</gpx>")
     body = "\n".join(lines).encode("utf-8")
     return Response(
@@ -985,12 +979,12 @@ async def export_route_kml(route_id: str, current_user: User = Depends(get_curre
     if not route:
         raise HTTPException(status_code=404, detail="Route not found")
 
-    coords = normalise_line_coordinates(
-        (route.get("geometry") or {}).get("coordinates") or []
-    )
     stops = route.get("stops") or []
     name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
 
+    # KML — placemarks for each stop only (no <LineString> track). GIS tools
+    # and Google Earth will render clean pins the user can reorder / click;
+    # a track polyline would pin the user to our routing engine's decisions.
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
@@ -1005,12 +999,6 @@ async def export_route_kml(route_id: str, current_user: User = Depends(get_curre
         label = _escape_xml(s.get("name") or s.get("address") or "")
         lines.append(
             f"  <Placemark><name>{label}</name><Point><coordinates>{lng},{lat},0</coordinates></Point></Placemark>"
-        )
-    if coords:
-        coord_str = " ".join(f"{lng},{lat},0" for lng, lat in coords)
-        lines.append(
-            f"  <Placemark><name>{name} (route)</name><LineString><tessellate>1</tessellate>"
-            f"<coordinates>{coord_str}</coordinates></LineString></Placemark>"
         )
     lines.append("</Document></kml>")
     body = "\n".join(lines).encode("utf-8")

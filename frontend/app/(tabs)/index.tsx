@@ -2016,13 +2016,16 @@ export default function RouteScreen() {
 
   // Route line coordinates for the map
   const mapRouteCoordinates: number[][] | null = useMemo(() => {
+    // Only render the driver→next-stop live segment. In planning mode we show
+    // *just the pins* — no full optimised polyline — and in navigation mode
+    // we show only the live directions to the current leg's target stop (no
+    // fallback to the remaining-route polyline, which would display a loop
+    // through every future stop).
     if (viewMode === 'navigating') {
-      // In navigation: show the live route segment (driver → next stop)
-      return liveRoute?.geometry?.coordinates ?? routeGeometry?.coordinates ?? null;
+      return liveRoute?.geometry?.coordinates ?? null;
     }
-    // In planning: show the full optimized route
-    return routeGeometry?.coordinates ?? null;
-  }, [viewMode, liveRoute?.geometry?.coordinates, routeGeometry?.coordinates]);
+    return null;
+  }, [viewMode, liveRoute?.geometry?.coordinates]);
 
   // Driver location for the map (only in navigation mode)
   const mapDriverLocation: DriverLocation | null = useMemo(() => {
