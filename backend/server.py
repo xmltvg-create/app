@@ -16,6 +16,7 @@ from haversine import haversine, Unit
 import pandas as pd
 import io
 import asyncio
+import math
 from openlocationcode import openlocationcode as olc
 
 ORTOOLS_AVAILABLE = True
@@ -866,6 +867,158 @@ async def delete_route_history(route_id: str, current_user: User = Depends(get_c
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Route not found")
     return {"deleted": True, "route_id": route_id}
+
+
+# ── Route geometry normaliser (Python port of src/utils/routeGeometry.ts) ───
+# Same contract as the frontend utility: validate shape, auto-flip [lat, lng]
+# pairs if detected, strip non-finite + out-of-range values, dedupe coincident
+# vertices. Used by the GPX / KML exporters so downstream GPS tooling never
+# receives a malformed polyline.
+def _looks_like_latlng_swap(coords: List[List[float]]) -> bool:
+    sample = coords[:8]
+    first_inside_lat = 0
+    second_outside_lat = 0
+    for p in sample:
+        if not isinstance(p, (list, tuple)) or len(p) < 2:
+            continue
+        a, b = p[0], p[1]
+        if not (isinstance(a, (int, float)) and isinstance(b, (int, float))):
+            continue
+        if abs(a) <= 90:
+            first_inside_lat += 1
+        if 90 < abs(b) <= 180:
+            second_outside_lat += 1
+    return first_inside_lat == len(sample) and second_outside_lat >= 1
+
+
+def normalise_line_coordinates(
+    coords: Optional[List[List[float]]], auto_flip: bool = True
+) -> List[List[float]]:
+    if not coords:
+        return []
+    should_flip = auto_flip and _looks_like_latlng_swap(coords)
+    out: List[List[float]] = []
+    prev: Optional[List[float]] = None
+    for raw in coords:
+        if not isinstance(raw, (list, tuple)) or len(raw) < 2:
+            continue
+        lng = raw[1] if should_flip else raw[0]
+        lat = raw[0] if should_flip else raw[1]
+        try:
+            lng = float(lng)
+            lat = float(lat)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(lng) and math.isfinite(lat)):
+            continue
+        if lng < -180 or lng > 180 or lat < -90 or lat > 90:
+            continue
+        if prev and prev[0] == lng and prev[1] == lat:
+            continue
+        out.append([lng, lat])
+        prev = [lng, lat]
+    return out
+
+
+def _escape_xml(s: Any) -> str:
+    if s is None:
+        return ""
+    return (
+        str(s)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
+@api_router.get("/routes/history/{route_id}/export.gpx")
+async def export_route_gpx(route_id: str, current_user: User = Depends(get_current_user)):
+    """Export a saved route as GPX (Garmin, Strava, Komoot, most GPS devices)."""
+    route = await db.route_history.find_one(
+        {"id": route_id, "user_id": current_user.user_id}, {"_id": 0}
+    )
+    if not route:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    coords = normalise_line_coordinates(
+        (route.get("geometry") or {}).get("coordinates") or []
+    )
+    stops = route.get("stops") or []
+    name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
+
+    # GPX 1.1 format — <wpt> for each stop, single <trk>/<trkseg> for the line.
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<gpx version="1.1" creator="PathPilot" xmlns="http://www.topografix.com/GPX/1/1">',
+        f"  <metadata><name>{name}</name></metadata>",
+    ]
+    for s in stops:
+        try:
+            lat, lng = float(s.get("latitude")), float(s.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        lines.append(
+            f'  <wpt lat="{lat}" lon="{lng}"><name>{_escape_xml(s.get("name") or s.get("address") or "")}</name></wpt>'
+        )
+    if coords:
+        lines.append(f"  <trk><name>{name}</name><trkseg>")
+        for lng, lat in coords:
+            lines.append(f'    <trkpt lat="{lat}" lon="{lng}"/>')
+        lines.append("  </trkseg></trk>")
+    lines.append("</gpx>")
+    body = "\n".join(lines).encode("utf-8")
+    return Response(
+        content=body,
+        media_type="application/gpx+xml",
+        headers={"Content-Disposition": f'attachment; filename="route-{route_id[:8]}.gpx"'},
+    )
+
+
+@api_router.get("/routes/history/{route_id}/export.kml")
+async def export_route_kml(route_id: str, current_user: User = Depends(get_current_user)):
+    """Export a saved route as KML (Google Earth, Google My Maps, most GIS tools)."""
+    route = await db.route_history.find_one(
+        {"id": route_id, "user_id": current_user.user_id}, {"_id": 0}
+    )
+    if not route:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    coords = normalise_line_coordinates(
+        (route.get("geometry") or {}).get("coordinates") or []
+    )
+    stops = route.get("stops") or []
+    name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
+        f"  <name>{name}</name>",
+    ]
+    # Stops as Placemarks (KML expects lng,lat[,alt] — opposite of GPX).
+    for s in stops:
+        try:
+            lat, lng = float(s.get("latitude")), float(s.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        label = _escape_xml(s.get("name") or s.get("address") or "")
+        lines.append(
+            f"  <Placemark><name>{label}</name><Point><coordinates>{lng},{lat},0</coordinates></Point></Placemark>"
+        )
+    if coords:
+        coord_str = " ".join(f"{lng},{lat},0" for lng, lat in coords)
+        lines.append(
+            f"  <Placemark><name>{name} (route)</name><LineString><tessellate>1</tessellate>"
+            f"<coordinates>{coord_str}</coordinates></LineString></Placemark>"
+        )
+    lines.append("</Document></kml>")
+    body = "\n".join(lines).encode("utf-8")
+    return Response(
+        content=body,
+        media_type="application/vnd.google-earth.kml+xml",
+        headers={"Content-Disposition": f'attachment; filename="route-{route_id[:8]}.kml"'},
+    )
 
 
 @api_router.post("/routes/history/{route_id}/resume")
