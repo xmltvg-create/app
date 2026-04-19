@@ -2313,6 +2313,14 @@ export default function RouteScreen() {
             instruction: currentStep.voice_instruction || currentStep.instruction || 'Continue',
             distance: currentStep.distance != null ? formatDistance(currentStep.distance) : '',
           } : null}
+          nextStopCoord={
+            viewMode === 'navigating' && navigationData?.legs?.[currentLegIndex]?.to_stop
+              ? [
+                  Number(navigationData.legs[currentLegIndex].to_stop.longitude),
+                  Number(navigationData.legs[currentLegIndex].to_stop.latitude),
+                ]
+              : null
+          }
         />
       </View>
 

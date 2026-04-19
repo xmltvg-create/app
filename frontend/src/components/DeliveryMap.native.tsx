@@ -72,6 +72,10 @@ interface DeliveryMapProps {
   etaMinutes?: number | null;
   distanceRemaining?: string | null;
   nextTurn?: NextTurnInfo | null;
+  /** [lng, lat] of the stop the driver is currently heading toward. When
+      set (navigation mode) the map renders a pulsing amber ring so the
+      driver can spot the target at a glance. Null/undefined hides it. */
+  nextStopCoord?: [number, number] | null;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -773,6 +777,38 @@ function initLayers() {
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
 
+  // ── Next-stop pulse ring ─────────────────────────────────────────────────
+  // A single-feature source, updated from RN whenever the current leg index
+  // changes. Two circle layers on top of the source give a ring effect:
+  //   • outer: large, animated radius + decaying opacity (the "pulse")
+  //   • inner: tighter high-opacity ring to anchor the driver's eye
+  // The pulse radius + opacity are updated on the drivingCamera rAF loop so
+  // it runs only in driving mode — zero idle cost otherwise. The ring sits
+  // BELOW the stop icons so the numbered pin remains the primary hit-target.
+  map.addSource('next-stop', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
+  map.addLayer({
+    id: 'next-stop-pulse', type: 'circle', source: 'next-stop',
+    paint: {
+      'circle-color': '#f59e0b',           // amber-500 — pops against any map style
+      'circle-radius': 18,                 // animated on each tick
+      'circle-opacity': 0.35,              // animated on each tick
+      'circle-stroke-color': '#f59e0b',
+      'circle-stroke-width': 2,
+      'circle-stroke-opacity': 0.8,
+    },
+    layout: {'visibility': 'none'},        // shown only in driving mode
+  });
+  map.addLayer({
+    id: 'next-stop-core', type: 'circle', source: 'next-stop',
+    paint: {
+      'circle-color': '#ffffff',
+      'circle-radius': 7,
+      'circle-stroke-color': '#f59e0b',
+      'circle-stroke-width': 3,
+    },
+    layout: {'visibility': 'none'},
+  });
+
   // Primary symbol layer — uses pre-loaded canvas images
   map.addLayer({
     id: 'stops-icon', type: 'symbol', source: 'stops',
@@ -926,6 +962,17 @@ function animatePulse(time) {
       map.setPaintProperty('route-chase','line-dasharray',_dashSeq[chaseIdx]);
     }
   }
+  // ── Next-stop pulse: smoothly expanding ring (20→34 px) with fading opacity.
+  // Driven directly off the rAF time argument (continuous, not stepped) so it
+  // looks natural even when the dash animation above is gated to 12 fps.
+  if (map.getLayer('next-stop-pulse')) {
+    var phase = (time % 1600) / 1600;        // 0→1 over 1.6 s
+    var r = 18 + phase * 16;                   // 18 → 34 px
+    var op = 0.45 * (1 - phase);               // fade to 0 as it grows
+    map.setPaintProperty('next-stop-pulse','circle-radius', r);
+    map.setPaintProperty('next-stop-pulse','circle-opacity', op);
+    map.setPaintProperty('next-stop-pulse','circle-stroke-opacity', Math.max(0, 0.8 * (1 - phase)));
+  }
   _pulseRAF = requestAnimationFrame(animatePulse);
 }
 
@@ -979,6 +1026,18 @@ function processMessage(d) {
       // carry properties.housenumber — the layer's text-field expression reads
       // this directly. Sent by RN after fetching /api/housenumbers on idle.
       map.getSource('house-numbers').setData(d.data || {type:'FeatureCollection',features:[]});
+    }
+    if (d.type === 'setNextStop' && map.getSource('next-stop')) {
+      // RN pushes {lng, lat} of the current leg's to_stop whenever
+      // currentLegIndex changes. Pass null/undefined to hide the ring.
+      var features = [];
+      if (typeof d.lng === 'number' && typeof d.lat === 'number') {
+        features.push({
+          type: 'Feature', properties: {},
+          geometry: { type: 'Point', coordinates: [d.lng, d.lat] },
+        });
+      }
+      map.getSource('next-stop').setData({type:'FeatureCollection', features: features});
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
       if (!d.location) {
@@ -1073,6 +1132,9 @@ function processMessage(d) {
       if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-upcoming-line'))  map.setLayoutProperty('route-upcoming-line','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-chase'))          map.setLayoutProperty('route-chase','visibility',_drivingMode?'visible':'none');
+      // Next-stop pulse ring (amber) — strongest visual anchor on the map.
+      if (map.getLayer('next-stop-pulse')) map.setLayoutProperty('next-stop-pulse','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('next-stop-core'))  map.setLayoutProperty('next-stop-core','visibility',_drivingMode?'visible':'none');
       // Seed the upcoming line with the full route so it's visible before the first GPS lineSlice tick.
       if (_drivingMode && _fullRouteCoords.length >= 2) {
         if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
@@ -1229,7 +1291,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     initialCenter = [153.0251, -27.4698], initialZoom = 12,
     followDriver, onStopClick, onCameraIdle, onMapReady,
     onLassoComplete, drawingMode,
-    speed, etaMinutes, distanceRemaining, nextTurn,
+    speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord,
   } = props;
 
   const webViewRef = useRef<WebView>(null);
@@ -1402,6 +1464,19 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       turn: nextTurn?.instruction ?? null,
     });
   }, [speed, etaMinutes, distanceRemaining, nextTurn, mapReady, sendMsg]);
+
+  // ── Next-stop pulse ring ──────────────────────────────────────────────────
+  // Pushes the current leg's destination coord into the WebView whenever the
+  // parent advances currentLegIndex. The map renders a pulsing amber ring on
+  // top of that point so drivers spot their target in a glance.
+  useEffect(() => {
+    if (!mapReady) return;
+    if (nextStopCoord && Array.isArray(nextStopCoord) && nextStopCoord.length >= 2) {
+      sendMsg({ type: 'setNextStop', lng: nextStopCoord[0], lat: nextStopCoord[1] });
+    } else {
+      sendMsg({ type: 'setNextStop', lng: null, lat: null });
+    }
+  }, [nextStopCoord, mapReady, sendMsg]);
 
   // ── Handle messages from WebView ──────────────────────────────────────────
   // Track last-fetched bbox key to suppress duplicate fetches across moveends.
