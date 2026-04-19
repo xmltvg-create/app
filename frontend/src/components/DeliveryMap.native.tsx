@@ -103,13 +103,33 @@ function buildHtml(center: [number, number], zoom: number): string {
   .hud .speed{font-size:28px;font-weight:700}
   .hud .unit{font-size:12px;opacity:0.7}
   .hud .turn{margin-top:6px;font-size:13px;opacity:0.9;border-top:1px solid rgba(255,255,255,0.2);padding-top:6px}
+  /* Progress ring — sits to the right of the speedometer, shows % of route
+     completed. Driven by _routeProgressKm inside updateRouteGhost, so it
+     stays perfectly in sync with the blue/gray line split on the map. */
+  .hud .ring-wrap{display:flex;align-items:center;gap:10px}
+  .hud .ring{position:relative;width:44px;height:44px;flex-shrink:0}
+  .hud .ring svg{transform:rotate(-90deg);width:44px;height:44px}
+  .hud .ring circle.track{fill:none;stroke:rgba(255,255,255,0.18);stroke-width:4}
+  .hud .ring circle.fill{fill:none;stroke:#22c55e;stroke-width:4;stroke-linecap:round;
+    stroke-dasharray:125.66;stroke-dashoffset:125.66;transition:stroke-dashoffset 0.35s ease-out}
+  .hud .ring .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:11px;font-weight:600;letter-spacing:-0.2px}
 </style>
 </head><body>
 <div id="map"></div>
 <div id="draw-overlay"></div>
 <div id="hud" class="hud">
   <div class="row">
-    <div><span id="hud-speed" class="speed">0</span><span class="unit"> km/h</span></div>
+    <div class="ring-wrap">
+      <div><span id="hud-speed" class="speed">0</span><span class="unit"> km/h</span></div>
+      <!-- Route-progress ring: circumference is 2πr = 125.66 for r=20. The
+           stroke-dashoffset is driven in JS from (1 - progress/total) * 125.66.
+           The label shows the same percentage as integer text inside. -->
+      <div id="hud-ring" class="ring" style="display:none">
+        <svg viewBox="0 0 44 44"><circle class="track" cx="22" cy="22" r="20"></circle><circle id="hud-ring-fill" class="fill" cx="22" cy="22" r="20"></circle></svg>
+        <div id="hud-ring-pct" class="pct">0%</div>
+      </div>
+    </div>
     <div style="text-align:right">
       <div id="hud-eta"></div>
       <div id="hud-dist" style="opacity:0.7;font-size:12px"></div>
@@ -425,6 +445,14 @@ function updateRouteGhost(driverLng, driverLat) {
 
     if (map.getSource('route-completed')) map.getSource('route-completed').setData(completed);
     if (map.getSource('route-upcoming'))  map.getSource('route-upcoming').setData(upcoming);
+
+    // Drive the progress ring in the HUD. Circumference for r=20 is 2πr ≈ 125.66;
+    // stroke-dashoffset interpolates between full (not yet started) and 0 (done).
+    var pct = _routeTotalKm > 0 ? Math.min(1, _routeProgressKm / _routeTotalKm) : 0;
+    var ringFill = document.getElementById('hud-ring-fill');
+    var ringPct = document.getElementById('hud-ring-pct');
+    if (ringFill) ringFill.style.strokeDashoffset = (125.66 * (1 - pct)).toFixed(2);
+    if (ringPct) ringPct.textContent = Math.round(pct * 100) + '%';
   } catch(e) {
     // Turf can fail on degenerate geometries — silently fall back to full route
   }
@@ -1032,6 +1060,13 @@ function processMessage(d) {
       // Start/stop pulse animation
       if (_drivingMode && !_pulseRAF) { _pulseRAF = requestAnimationFrame(animatePulse); }
       if (!_drivingMode && _pulseRAF) { cancelAnimationFrame(_pulseRAF); _pulseRAF = null; }
+      // Progress ring — visible only in driving mode, reset to 0% on entry/exit
+      var ringEl = document.getElementById('hud-ring');
+      var ringFillEl = document.getElementById('hud-ring-fill');
+      var ringPctEl = document.getElementById('hud-ring-pct');
+      if (ringEl) ringEl.style.display = _drivingMode ? 'block' : 'none';
+      if (ringFillEl) ringFillEl.style.strokeDashoffset = '125.66';
+      if (ringPctEl) ringPctEl.textContent = '0%';
       // Load building tiles immediately when entering driving mode
       if (_drivingMode) loadBuildingTiles();
       // Reset camera to 2D when exiting
@@ -1056,6 +1091,11 @@ function processMessage(d) {
       if (map.getSource('route-upcoming')) {
         map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
       }
+      // Snap the progress ring to 100% on completion.
+      var celebRingFill = document.getElementById('hud-ring-fill');
+      var celebRingPct = document.getElementById('hud-ring-pct');
+      if (celebRingFill) celebRingFill.style.strokeDashoffset = '0';
+      if (celebRingPct) celebRingPct.textContent = '100%';
       // Ensure the completed line is visible even in non-driving mode so the driver sees it post-route.
       if (map.getLayer('route-completed-line')) map.setLayoutProperty('route-completed-line','visibility','visible');
       if (map.getLayer('route-line'))           map.setLayoutProperty('route-line','visibility','none');
