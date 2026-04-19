@@ -1,5 +1,5 @@
-import React, { useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Animated, PanResponder } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Animated, PanResponder, Modal, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { Stop } from '../../store/stopsStore';
@@ -51,6 +51,12 @@ interface NavigationPanelProps {
       at the ends of the route. */
   canPreviewNext?: boolean;
   canPreviewPrev?: boolean;
+  /** Full list of legs from the navigation data. Used to render the
+      long-press "jump to stop" menu. When omitted, the feature is disabled. */
+  legs?: any[];
+  /** Jump directly to stop index `i` without altering its completion state.
+      Same contract as onPreviewNextStop but takes an explicit target. */
+  onJumpToStop?: (index: number) => void;
 }
 
 export const NavigationPanel: React.FC<NavigationPanelProps> = ({
@@ -85,7 +91,24 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onPreviewPrevStop,
   canPreviewNext = true,
   canPreviewPrev = true,
+  legs,
+  onJumpToStop,
 }) => {
+  // Long-press-to-jump menu — opened by holding the big stop-number badge.
+  // Gives drivers a way to teleport to any stop without swiping through each one.
+  const [isJumpOpen, setIsJumpOpen] = useState(false);
+  const openJumpMenu = () => {
+    if (!legs || legs.length <= 1 || !onJumpToStop) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setIsJumpOpen(true);
+  };
+  const handleJump = (idx: number) => {
+    setIsJumpOpen(false);
+    if (onJumpToStop && idx !== currentLegIndex) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onJumpToStop(idx);
+    }
+  };
   const realStops = (stops as any[]).filter((s: any) => !s.is_current_location);
   const totalStops = realStops.length || stops.length;
   const currentStopNumber = currentLegIndex + 1;
@@ -259,10 +282,15 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           )}
           {/* Stop Info */}
           <View style={styles.immersiveStopRow}>
-            <View style={styles.immersiveStopBadge}>
+            <Pressable
+              onLongPress={openJumpMenu}
+              delayLongPress={400}
+              style={styles.immersiveStopBadge}
+              testID="nav-stop-badge"
+            >
               <Text style={styles.immersiveStopNum}>{currentStopNumber}</Text>
               <Text style={styles.immersiveStopOf}>/{totalStops}</Text>
-            </View>
+            </Pressable>
             {colocatedCount > 1 && (
               <View style={styles.navMultiplierBadge} data-testid="nav-multiplier-badge">
                 <Text style={styles.navMultiplierText}>x{colocatedCount}</Text>
@@ -391,6 +419,12 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             testID="immersive-expand-button"
           >
             <View style={styles.immersiveMinimalBadge}>
+              <Pressable
+                onLongPress={openJumpMenu}
+                delayLongPress={400}
+                style={StyleSheet.absoluteFill}
+                testID="nav-stop-badge-minimal"
+              />
               <Text style={styles.immersiveMinimalBadgeText}>{currentStopNumber}</Text>
             </View>
             {colocatedCount > 1 && (
@@ -416,6 +450,71 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           </View>
         </Animated.View>
       )}
+
+      {/* Jump-to-stop menu — opened by long-pressing the stop-number badge.
+          Renders every leg as a tappable row showing stop #, name/address, and
+          a small badge if it is already completed. Tapping a row calls
+          onJumpToStop(idx) on the parent (pure navigation; no side effects). */}
+      <Modal
+        visible={isJumpOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsJumpOpen(false)}
+      >
+        <Pressable
+          style={styles.jumpMenuBackdrop}
+          onPress={() => setIsJumpOpen(false)}
+          testID="jump-menu-backdrop"
+        >
+          <Pressable style={styles.jumpMenuCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.jumpMenuHeader}>
+              <Text style={styles.jumpMenuTitle}>Jump to stop</Text>
+              <TouchableOpacity onPress={() => setIsJumpOpen(false)} hitSlop={12}>
+                <Ionicons name="close" size={22} color="#9ca3af" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 360 }}>
+              {(legs || []).map((lg: any, idx: number) => {
+                const s = lg?.to_stop;
+                if (!s) return null;
+                const isCurrent = idx === currentLegIndex;
+                const isDone = !!s.completed || s.delivery_status === 'delivered';
+                const isFailed = s.delivery_status === 'failed';
+                return (
+                  <TouchableOpacity
+                    key={`${s.id || idx}-${idx}`}
+                    style={[styles.jumpMenuRow, isCurrent && styles.jumpMenuRowCurrent]}
+                    onPress={() => handleJump(idx)}
+                    testID={`jump-menu-row-${idx}`}
+                  >
+                    <View style={[
+                      styles.jumpMenuNum,
+                      isDone && styles.jumpMenuNumDone,
+                      isFailed && styles.jumpMenuNumFailed,
+                      isCurrent && styles.jumpMenuNumCurrent,
+                    ]}>
+                      <Text style={styles.jumpMenuNumText}>{idx + 1}</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={styles.jumpMenuName} numberOfLines={1}>
+                        {s.name || s.address || 'Unnamed stop'}
+                      </Text>
+                      {!!s.address && !!s.name && (
+                        <Text style={styles.jumpMenuAddress} numberOfLines={1}>{s.address}</Text>
+                      )}
+                    </View>
+                    {isDone && <Ionicons name="checkmark-circle" size={18} color="#22c55e" />}
+                    {isFailed && <Ionicons name="close-circle" size={18} color="#ef4444" />}
+                    {isCurrent && !isDone && !isFailed && (
+                      <Ionicons name="radio-button-on" size={18} color="#3b82f6" />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </>
   );
 };
@@ -480,6 +579,21 @@ const styles = StyleSheet.create({
   // Swipe-hint chevrons — absolute-positioned inside the panel, centred vertically.
   swipeHintLeft:  { position: 'absolute', left: 6,  top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
   swipeHintRight: { position: 'absolute', right: 6, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
+  // Jump-to-stop Modal
+  jumpMenuBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end', padding: 16 },
+  jumpMenuCard: { backgroundColor: '#111827', borderRadius: 14, padding: 12, marginBottom: 20,
+                  borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  jumpMenuHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, paddingBottom: 10 },
+  jumpMenuTitle: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  jumpMenuRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 4, borderRadius: 10 },
+  jumpMenuRowCurrent: { backgroundColor: 'rgba(59,130,246,0.12)' },
+  jumpMenuNum: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#374151', alignItems: 'center', justifyContent: 'center' },
+  jumpMenuNumCurrent: { backgroundColor: '#3b82f6' },
+  jumpMenuNumDone:    { backgroundColor: '#16a34a' },
+  jumpMenuNumFailed:  { backgroundColor: '#ef4444' },
+  jumpMenuNumText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  jumpMenuName: { color: '#f3f4f6', fontSize: 14, fontWeight: '600' },
+  jumpMenuAddress: { color: '#9ca3af', fontSize: 12, marginTop: 1 },
 });
 
 export default NavigationPanel;

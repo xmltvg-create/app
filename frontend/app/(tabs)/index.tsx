@@ -2366,6 +2366,12 @@ export default function RouteScreen() {
           }}
           canPreviewNext={currentLegIndex < (navigationData?.legs?.length || 0) - 1}
           canPreviewPrev={currentLegIndex > 0}
+          legs={navigationData?.legs || []}
+          onJumpToStop={(idx: number) => {
+            const max = (navigationData?.legs?.length || 0) - 1;
+            const clamped = Math.max(0, Math.min(idx, max));
+            setCurrentLegIndex(clamped);
+          }}
         />
       )}
 
