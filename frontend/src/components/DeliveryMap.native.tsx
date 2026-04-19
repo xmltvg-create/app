@@ -454,7 +454,28 @@ function updateRouteGhost(driverLng, driverLat) {
     if (ringFill) ringFill.style.strokeDashoffset = (125.66 * (1 - pct)).toFixed(2);
     if (ringPct) ringPct.textContent = Math.round(pct * 100) + '%';
   } catch(e) {
-    // Turf can fail on degenerate geometries — silently fall back to full route
+    // Turf can fail on degenerate geometries — the classic cases are:
+    //   (a) driver snapped to the exact first/last vertex -> lineSliceAlong
+    //       returns an empty LineString and the layer vanishes
+    //   (b) polyline has coincident duplicate points -> length goes NaN
+    //   (c) turf global not yet loaded (rare race at startup)
+    //
+    // Defensive fallback: render the FULL route as "upcoming" and clear
+    // "completed" so the driver never sees a missing line. Better to show
+    // an imperfect split than a blank map mid-drive.
+    try {
+      if (map.getSource('route-upcoming')) {
+        map.getSource('route-upcoming').setData({
+          type:'Feature', properties:{},
+          geometry:{ type:'LineString', coordinates: _fullRouteCoords.slice() },
+        });
+      }
+      if (map.getSource('route-completed')) {
+        map.getSource('route-completed').setData({
+          type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates: [] },
+        });
+      }
+    } catch(_) { /* last-resort: give up silently */ }
   }
 }
 

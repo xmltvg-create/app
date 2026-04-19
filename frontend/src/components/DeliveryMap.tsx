@@ -23,6 +23,7 @@ import type { LayerProps } from 'react-map-gl/maplibre';
 import type { MapLibreEvent } from 'maplibre-gl';
 import { HouseNumberLayer } from './map/HouseNumberLayer';
 import { useHouseNumbersInView } from '../hooks/useHouseNumbersInView';
+import { toRouteFeatureCollection } from '../utils/routeGeometry';
 
 // Only import CSS on web (expo-router auto-strips this on native builds)
 if (Platform.OS === 'web') {
@@ -386,21 +387,24 @@ function buildStopsGeoJSON(stops: DeliveryStop[]): GeoJSON.FeatureCollection {
   };
 }
 
+/**
+ * Build a rendering-safe GeoJSON FeatureCollection for a route polyline.
+ *
+ * Hardened against the four classic MapLibre line-rendering failure modes:
+ *   • Wrong shape — caller accidentally passes a raw `number[][]` as `data`
+ *     (fixed here — we always wrap into a FeatureCollection<LineString>).
+ *   • Swapped axes — backends that hand us [lat, lng] instead of the spec's
+ *     [lng, lat]. We run a cheap heuristic sampler and flip them if so.
+ *   • Non-finite or out-of-range values — silently dropped (no `NaN`
+ *     coordinates slip through into the WebGL buffer).
+ *   • Stale reference — the returned object / array / coordinate tuple are
+ *     ALL freshly allocated, so MapLibre's source diff will always trigger
+ *     a repaint even when the logical content is unchanged by 1–2 points.
+ *
+ * For deep docs see `utils/routeGeometry.ts`.
+ */
 function buildLineGeoJSON(coordinates: number[][] | null): GeoJSON.FeatureCollection {
-  if (!coordinates || coordinates.length < 2) {
-    return { type: 'FeatureCollection', features: [] };
-  }
-  return {
-    type: 'FeatureCollection',
-    features: [{
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'LineString',
-        coordinates,
-      },
-    }],
-  };
+  return toRouteFeatureCollection(coordinates, { autoFlipLatLng: true });
 }
 
 function buildDriverGeoJSON(loc: DriverLocation | null): GeoJSON.FeatureCollection {
