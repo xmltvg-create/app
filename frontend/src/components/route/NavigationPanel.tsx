@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import React, { useMemo, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Animated, PanResponder } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { Stop } from '../../store/stopsStore';
 import { ViewMode } from '../../types/route';
@@ -40,6 +41,16 @@ interface NavigationPanelProps {
   onShareETA: () => void;
   onCallCustomer: () => void;
   getSuburbColor: (suburb?: string) => string;
+  /** Called when the driver swipes the stop card LEFT — move to the next stop
+      (card index + 1) without altering its completion state. */
+  onPreviewNextStop?: () => void;
+  /** Called when the driver swipes the stop card RIGHT — move to the previous
+      stop (card index − 1) without altering its completion state. */
+  onPreviewPrevStop?: () => void;
+  /** Whether a next/prev stop exists — used to disable the swipe rubber-band
+      at the ends of the route. */
+  canPreviewNext?: boolean;
+  canPreviewPrev?: boolean;
 }
 
 export const NavigationPanel: React.FC<NavigationPanelProps> = ({
@@ -70,6 +81,10 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onOpenSidebar,
   onShareETA,
   onCallCustomer,
+  onPreviewNextStop,
+  onPreviewPrevStop,
+  canPreviewNext = true,
+  canPreviewPrev = true,
 }) => {
   const realStops = (stops as any[]).filter((s: any) => !s.is_current_location);
   const totalStops = realStops.length || stops.length;
@@ -88,6 +103,73 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
       return `${Number(s.latitude).toFixed(5)},${Number(s.longitude).toFixed(5)}` === key;
     }).length || 1;
   }, [currentLeg?.to_stop, realStops]);
+
+  // ── Horizontal swipe between stops (preview-only, no completion side-effects)
+  //
+  // UX:
+  //   swipe LEFT  → onPreviewNextStop (advance card to next stop)
+  //   swipe RIGHT → onPreviewPrevStop (go back to previous stop)
+  //
+  // We deliberately do NOT mark the current stop delivered/failed — the driver
+  // keeps full control of its status via the dedicated buttons. This gesture
+  // only changes WHICH card is on screen so the driver can peek at upcoming
+  // or previous stops without losing their place.
+  //
+  // Implementation notes:
+  //   • Uses PanResponder (no extra lib) so it works in Expo Go + EAS builds.
+  //   • `moveX > moveY * 1.4` gate prevents hijacking vertical scrolls on the
+  //     notes or scroll list inside the card.
+  //   • Threshold = 70 px OR flick velocity > 0.4 — matches platform feel.
+  //   • Rubber-bands resistance at ends of the route (no previous/next stop).
+  //   • Light haptic fires on commit; medium haptic if swipe hits end.
+  const swipeX = useRef(new Animated.Value(0)).current;
+  const swipeResponder = useMemo(
+    () => PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) =>
+        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+      onPanResponderMove: (_e, g) => {
+        // Rubber-band at the edges: damp the drag to 40% when no sibling stop.
+        const atEdge =
+          (g.dx > 0 && !canPreviewPrev) || (g.dx < 0 && !canPreviewNext);
+        swipeX.setValue(atEdge ? g.dx * 0.4 : g.dx);
+      },
+      onPanResponderRelease: (_e, g) => {
+        const fastFlick = Math.abs(g.vx) > 0.4 && Math.abs(g.dx) > 20;
+        const farDrag = Math.abs(g.dx) > 70;
+        const committed = fastFlick || farDrag;
+        if (committed && g.dx < 0 && canPreviewNext && onPreviewNextStop) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          // Animate card out to the left, then reset (new card snaps in at 0).
+          Animated.timing(swipeX, { toValue: -500, duration: 160, useNativeDriver: true })
+            .start(() => { swipeX.setValue(0); onPreviewNextStop(); });
+          return;
+        }
+        if (committed && g.dx > 0 && canPreviewPrev && onPreviewPrevStop) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          Animated.timing(swipeX, { toValue: 500, duration: 160, useNativeDriver: true })
+            .start(() => { swipeX.setValue(0); onPreviewPrevStop(); });
+          return;
+        }
+        if (committed) {
+          // Tried to swipe past the first/last stop — warning haptic.
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        }
+        // Spring back to resting position.
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: true }).start();
+      },
+    }),
+    [swipeX, canPreviewNext, canPreviewPrev, onPreviewNextStop, onPreviewPrevStop],
+  );
+
+  // Subtle opacity fade at the extremes of the drag — signals the swipe is active.
+  const swipeOpacity = swipeX.interpolate({
+    inputRange: [-200, 0, 200],
+    outputRange: [0.6, 1, 0.6],
+    extrapolate: 'clamp',
+  });
 
   return (
     <>
@@ -141,7 +223,40 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
 
       {/* Expandable Bottom Panel - Tap to expand */}
       {!immersiveMode ? (
-        <View style={[styles.immersiveBottomFull, { paddingBottom: insets.bottom + 8 }]}>
+        <Animated.View
+          style={[
+            styles.immersiveBottomFull,
+            { paddingBottom: insets.bottom + 8 },
+            { transform: [{ translateX: swipeX }], opacity: swipeOpacity },
+          ]}
+          {...swipeResponder.panHandlers}
+          testID="nav-stop-card"
+        >
+          {/* Swipe hint chevrons — fade in when the driver starts dragging,
+              so the gesture is discoverable without taking screen real-estate
+              at rest. */}
+          {canPreviewPrev && (
+            <Animated.View
+              style={[
+                styles.swipeHintLeft,
+                { opacity: swipeX.interpolate({ inputRange: [0, 60], outputRange: [0, 1], extrapolate: 'clamp' }) },
+              ]}
+              pointerEvents="none"
+            >
+              <Ionicons name="chevron-back" size={22} color="#60a5fa" />
+            </Animated.View>
+          )}
+          {canPreviewNext && (
+            <Animated.View
+              style={[
+                styles.swipeHintRight,
+                { opacity: swipeX.interpolate({ inputRange: [-60, 0], outputRange: [1, 0], extrapolate: 'clamp' }) },
+              ]}
+              pointerEvents="none"
+            >
+              <Ionicons name="chevron-forward" size={22} color="#60a5fa" />
+            </Animated.View>
+          )}
           {/* Stop Info */}
           <View style={styles.immersiveStopRow}>
             <View style={styles.immersiveStopBadge}>
@@ -257,10 +372,18 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               <Ionicons name="close" size={24} color="#ef4444" />
             </TouchableOpacity>
           </View>
-        </View>
+        </Animated.View>
       ) : (
         /* Persistent Waypoint Overlay - Compact destination info */
-        <View style={[styles.immersiveBottomMinimal, { paddingBottom: insets.bottom + 8 }]} testID="immersive-bottom-minimal">
+        <Animated.View
+          style={[
+            styles.immersiveBottomMinimal,
+            { paddingBottom: insets.bottom + 8 },
+            { transform: [{ translateX: swipeX }], opacity: swipeOpacity },
+          ]}
+          {...swipeResponder.panHandlers}
+          testID="immersive-bottom-minimal"
+        >
           <TouchableOpacity 
             style={styles.immersiveMinimalInfoExpanded}
             onPress={() => setImmersiveMode(false)}
@@ -291,7 +414,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               <Ionicons name="checkmark" size={26} color="#fff" />
             </TouchableOpacity>
           </View>
-        </View>
+        </Animated.View>
       )}
     </>
   );
@@ -354,6 +477,9 @@ const styles = StyleSheet.create({
   navMultiplierText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   navMultiplierBadgeSmall: { backgroundColor: '#3b82f6', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, marginRight: 4 },
   navMultiplierTextSmall: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  // Swipe-hint chevrons — absolute-positioned inside the panel, centred vertically.
+  swipeHintLeft:  { position: 'absolute', left: 6,  top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
+  swipeHintRight: { position: 'absolute', right: 6, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
 });
 
 export default NavigationPanel;

@@ -2356,6 +2356,16 @@ export default function RouteScreen() {
           onShareETA={handleShareETA}
           onCallCustomer={handleCallCustomer}
           getSuburbColor={getSuburbColor}
+          // Swipe-to-preview between stops — purely navigational; no complete/fail side effects.
+          onPreviewNextStop={() => {
+            const max = (navigationData?.legs?.length || 0) - 1;
+            if (currentLegIndex < max) setCurrentLegIndex(currentLegIndex + 1);
+          }}
+          onPreviewPrevStop={() => {
+            if (currentLegIndex > 0) setCurrentLegIndex(currentLegIndex - 1);
+          }}
+          canPreviewNext={currentLegIndex < (navigationData?.legs?.length || 0) - 1}
+          canPreviewPrev={currentLegIndex > 0}
         />
       )}
 
