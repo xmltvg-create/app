@@ -1206,10 +1206,26 @@ export default function RouteScreen() {
           distanceInterval: 0, // fire on time interval even when stationary
         },
         (location) => {
+          // ── Freeze-on-stop bearing (Google-Maps-style) ──
+          // GPS course-over-ground is meaningless when the vehicle is stationary
+          // (it's often null/-1/random on various devices). Without this, the
+          // puck flips to north (`|| 0`) every time the driver stops at a light,
+          // and the next compass tick rotates the camera off the road.
+          // Only accept a new heading when we're confidently moving.
+          const MOVING_SPEED_MPS = 1.4;
+          const rawSpeed = Math.max(0, location.coords.speed ?? 0);
+          const rawGpsHeading = location.coords.heading;
+          const hasValidCourse =
+            rawSpeed >= MOVING_SPEED_MPS &&
+            typeof rawGpsHeading === 'number' &&
+            rawGpsHeading >= 0;
+          const lastHeading = currentLocationRef.current?.heading ?? 0;
+          const newHeading = hasValidCourse ? (rawGpsHeading as number) : lastHeading;
+
           const newLocation = {
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
-            heading: location.coords.heading || 0,
+            heading: newHeading,
           };
 
           // GPS data flows to map via driverLocation prop — no injection needed

@@ -41,6 +41,14 @@ export function useNavigationCamera(
   const posSubRef   = useRef<Location.LocationSubscription | null>(null);
   const headSubRef  = useRef<Location.LocationSubscription | null>(null);
   const lastFireRef = useRef(0);
+  // Have we ever seen a valid GPS course? Once we have, we stop trusting the
+  // magnetometer entirely — in-vehicle metal & electrical interference make it
+  // useless, and it was rotating the puck while the driver was stopped.
+  const hasGpsCourseRef = useRef(false);
+
+  // Speed threshold below which we FREEZE the bearing. Google Maps uses ~2 km/h
+  // (~0.56 m/s); we use 1.4 m/s (~5 km/h) so brief coasting doesn't jitter.
+  const MOVING_SPEED_MPS = 1.4;
 
   // Keep a stable reference so the async callbacks don't close over stale fns
   const sendRef  = useRef(sendMessage);
@@ -55,15 +63,20 @@ export function useNavigationCamera(
       headSubRef.current?.remove();
       posSubRef.current  = null;
       headSubRef.current = null;
+      hasGpsCourseRef.current = false;
       return;
     }
 
     let alive = true;
 
     (async () => {
-      // ── 1. Compass heading ─────────────────────────────────────────────
+      // ── 1. Compass heading (fallback ONLY — used until the first valid GPS
+      //       course arrives, so the puck points roughly correctly before the
+      //       vehicle starts moving). Once GPS gives us a real course, we stop
+      //       accepting magnetometer updates.
       headSubRef.current = await Location.watchHeadingAsync((h) => {
         if (!alive) return;
+        if (hasGpsCourseRef.current) return;  // GPS is authoritative once moving
         headingRef.current = h.trueHeading ?? h.magHeading ?? 0;
       });
 
@@ -82,10 +95,20 @@ export function useNavigationCamera(
           if (now - lastFireRef.current < 220) return;
           lastFireRef.current = now;
 
-          const { latitude, longitude, speed } = location.coords;
+          const { latitude, longitude, speed, heading: gpsHeading } = location.coords;
           const speedMps = Math.max(0, speed ?? 0);
 
           optsRef.current.onSpeedUpdate?.(Math.round(speedMps * 3.6));
+
+          // ── Bearing selection (Google-Maps-style) ──
+          // While moving: trust GPS course-over-ground (robust, never drifts).
+          // While stopped: FREEZE bearing at its last moving value — do NOT let
+          // the magnetometer keep rotating the puck / camera.
+          if (speedMps >= MOVING_SPEED_MPS && typeof gpsHeading === 'number' && gpsHeading >= 0) {
+            headingRef.current = gpsHeading;
+            hasGpsCourseRef.current = true;
+          }
+          // else: headingRef stays at its last good value (frozen)
 
           // Send raw GPS — the WebView computes pixel-space look-ahead offset
           sendRef.current({
@@ -105,6 +128,7 @@ export function useNavigationCamera(
       headSubRef.current?.remove();
       posSubRef.current  = null;
       headSubRef.current = null;
+      hasGpsCourseRef.current = false;
     };
   // Only re-run when enabled/mapReady flip — not on every render
   // eslint-disable-next-line react-hooks/exhaustive-deps

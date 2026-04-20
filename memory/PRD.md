@@ -54,6 +54,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Frontend `formatQualityBadge()` helper injects a "📈 Saved X km (Y%) vs greedy baseline" line into all three optimize Alert dialogs (primary, celebratory, and refine)
   - Verified locally: 20-stop random matrix → OR-Tools saves 3.84 km / 9.5% vs NN baseline
 
+- [x] **Freeze-on-stop navigation bearing** (2026-04-20):
+  - Fixed the puck/camera rotating away from the direction of travel whenever the driver came to a complete stop. Root cause: magnetometer kept firing while stationary (metal/EMF drift), and GPS course (`|| 0`) snapped to north when the fix was null/invalid at speed=0.
+  - `useNavigationCamera.ts` — now uses **GPS course-over-ground** when `speed ≥ 1.4 m/s`; magnetometer becomes a fallback used only until the first valid GPS course arrives; once GPS is authoritative, compass updates are ignored.
+  - `app/(tabs)/index.tsx` `startLiveTracking` — same freeze-on-stop logic: `newLocation.heading` retains the last valid bearing while stopped instead of flipping to 0/north.
+  - Matches Google Maps / Waze behavior: puck stays pointed forward at red lights, only rotates during actual turns.
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`
