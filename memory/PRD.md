@@ -43,6 +43,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - [x] `formatDistance` updated in route.ts + types.ts — rounded to nearest 50m/100m/0.5km (2026-04-16)
 - [x] Voice phrases use full words: "1 kilometre", "300 metres" instead of "1.0 km", "847 m" (2026-04-16)
 
+- [x] **High-Performance VRP Matrix Sparsification** (2026-04-20):
+  - `vrp_solver.py` + `osrm_matrix_service.py` reference modules (GLS metaheuristic, soft TW, tiered objective)
+  - `sparsify_matrix` vectorised prune pass integrated into `ortools_tsp_solve` in `server.py` (N≥20, 3× median non-zero threshold, depot row/col preserved → always feasible)
+  - NumPy int conversion + clipping replaces nested Python loops (faster for large matrices)
+  - Strictly single-driver (`RoutingIndexManager(N, 1, ...)`) per user constraint — verified end-to-end for N=10/50/100
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`

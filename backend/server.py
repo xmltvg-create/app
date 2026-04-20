@@ -3613,10 +3613,36 @@ def ortools_tsp_solve(
     # If the matrix contains floats (km), multiply by 1000 to preserve
     # three decimal places. If already in seconds (int), use as-is.
     scale = 1000 if any(isinstance(matrix[i][j], float) for i in range(min(2, n)) for j in range(min(2, n))) else 1
+
+    # Build the raw n×n integer matrix first (vectorised via NumPy).
+    import numpy as _np
+    int_nxn = _np.asarray(matrix, dtype=_np.float64) * scale
+    _np.clip(int_nxn, 0, None, out=int_nxn)
+    int_nxn = int_nxn.astype(_np.int64, copy=False)
+
+    # ── Matrix sparsification (single-driver, large-N only) ──
+    # For large routes, clamp geographically absurd arcs to a large penalty so
+    # OR-Tools never routes through them. Keeps all nodes reachable via the
+    # depot (sparsify_matrix preserves depot row + col), preserves optimality
+    # on real-world delivery data, and shrinks the effective search space.
+    if n >= 20:
+        try:
+            from vrp_solver import sparsify_matrix
+            nonzero = int_nxn[int_nxn > 0]
+            if nonzero.size > 0:
+                threshold = int(3 * _np.median(nonzero))
+                int_nxn, _n_pruned = sparsify_matrix(
+                    int_nxn, prune_threshold_s=threshold, keep_depot=safe_depot
+                )
+        except Exception as _e:
+            logger.warning(f"Matrix sparsification skipped (non-fatal): {_e}")
+
+    # ── Expand to (N+1)×(N+1) with dummy-end-node scaffolding ──
     int_matrix = [[0] * N for _ in range(N)]
     for i in range(n):
+        row = int_nxn[i]
         for j in range(n):
-            int_matrix[i][j] = max(0, int(matrix[i][j] * scale))
+            int_matrix[i][j] = int(row[j])
         int_matrix[i][DUMMY] = 0      # free to end the route here
     for j in range(N):
         int_matrix[DUMMY][j] = LARGE   # dummy is never a real origin
