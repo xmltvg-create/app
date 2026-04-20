@@ -847,26 +847,35 @@ function initLayers() {
 
   // ── Route source ─────────────────────────────────────────────────────────
   map.addSource('route', {type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
-  map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#1e3a8a','line-width':5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
+  // White casing UNDER the main route line — adds the subtle outline that
+  // makes the blue "pop" on light basemaps (Google-Maps style).
+  map.addLayer({id:'route-line-casing',type:'line',source:'route',paint:{'line-color':'#ffffff','line-width':11,'line-opacity':0.9},layout:{'line-join':'round','line-cap':'round'}});
+  map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#1a73e8','line-width':8,'line-opacity':1},layout:{'line-join':'round','line-cap':'round'}});
   // Animated pulse overlay for driving mode
   map.addLayer({
     id: 'route-pulse', type: 'line', source: 'route',
-    paint: {'line-color':'#3b82f6','line-width':3,'line-opacity':0.6,'line-dasharray':[0,4,3]},
+    paint: {'line-color':'#60a5fa','line-width':3,'line-opacity':0.7,'line-dasharray':[0,4,3]},
     layout: {'line-join':'round','line-cap':'round','visibility':'none'}
   });
 
-  // ── (3) Ghost route layers — completed (gray) + upcoming (dark blue) ─────
+  // ── (3) Ghost route layers — completed (gray) + upcoming (cobalt-blue) ────
   // Visible only in driving mode; replaced by Turf lineSlice on each GPS tick
   map.addSource('route-completed',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({
     id:'route-completed-line',type:'line',source:'route-completed',
-    paint:{'line-color':'#6b7280','line-width':4,'line-opacity':0.45},
+    paint:{'line-color':'#6b7280','line-width':5,'line-opacity':0.45},
     layout:{'line-join':'round','line-cap':'round','visibility':'none'}
   });
   map.addSource('route-upcoming',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
+  // White casing + main line for upcoming segment (same Google-Maps treatment)
+  map.addLayer({
+    id:'route-upcoming-casing',type:'line',source:'route-upcoming',
+    paint:{'line-color':'#ffffff','line-width':12,'line-opacity':0.9},
+    layout:{'line-join':'round','line-cap':'round','visibility':'none'}
+  });
   map.addLayer({
     id:'route-upcoming-line',type:'line',source:'route-upcoming',
-    paint:{'line-color':'#1e3a8a','line-width':6,'line-opacity':0.94},
+    paint:{'line-color':'#1a73e8','line-width':9,'line-opacity':1},
     layout:{'line-join':'round','line-cap':'round','visibility':'none'}
   });
   // Animated chase-arrow: a thin white dashed overlay that flows along the blue upcoming line
