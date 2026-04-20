@@ -57,9 +57,13 @@
       "typedRoutes": true
     },
     "updates": {
-      "enabled": false,
+      "enabled": true,
+      "url": "https://u.expo.dev/9fc0bd68-319e-4ba8-8339-1d0d10c8e78f",
       "fallbackToCacheTimeout": 0,
-      "checkAutomatically": "NEVER"
+      "checkAutomatically": "ON_LOAD"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     },
     "extra": {
       "router": {},

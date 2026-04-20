@@ -18,20 +18,24 @@ export default function RootLayout() {
         });
     }
 
-    // Suppress update errors by catching them silently
-    const handleUpdateError = async () => {
+    // Check for OTA updates on app launch (native builds only).
+    // Silent + non-blocking — if the user is offline or an update isn't available,
+    // we just continue with the embedded bundle. If one IS available we fetch it
+    // and reload the app so the user is on the latest JS next cold start.
+    const checkForOtaUpdate = async () => {
+      if (Platform.OS === 'web' || __DEV__) return;          // skip in Expo Go / dev
+      if (!Updates.isEnabled) return;                         // respect app.json toggle
       try {
-        // Don't check for updates, just handle any existing errors
-        if (process.env.NODE_ENV !== 'production') {
-          console.log('Development mode - updates disabled');
+        const result = await Updates.checkForUpdateAsync();
+        if (result.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
         }
       } catch (error) {
-        console.warn('Update check suppressed:', error);
-        // Silently ignore update errors
+        console.warn('[OTA] Update check failed (non-fatal):', error);
       }
     };
-    
-    handleUpdateError();
+    checkForOtaUpdate();
 
     return () => {
       if (Platform.OS !== 'web' && !isWebRuntime) {
