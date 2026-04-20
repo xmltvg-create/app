@@ -60,6 +60,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `app/(tabs)/index.tsx` `startLiveTracking` — same freeze-on-stop logic: `newLocation.heading` retains the last valid bearing while stopped instead of flipping to 0/north.
   - Matches Google Maps / Waze behavior: puck stays pointed forward at red lights, only rotates during actual turns.
 
+- [x] **Paused indicator pill** (2026-04-20):
+  - Shows a subtle "⏸ Paused · M:SS" pill after the vehicle has been stationary for ≥10 s while navigating (threshold: speed < 3 km/h).
+  - Animated fade-in (260 ms) + 1 Hz elapsed timer; clears the instant the vehicle starts moving again.
+  - Intentionally does **not** rotate the camera or change the view — matches Google Maps' pattern of "notice but don't disorient".
+  - `data-testid="paused-indicator-pill"` for automated tests.
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`

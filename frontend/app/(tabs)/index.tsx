@@ -1891,6 +1891,16 @@ export default function RouteScreen() {
   } | null>(null);
   const celebrationCardAnim = useRef(new Animated.Value(0)).current;
 
+  // ── Paused indicator ──
+  // Shows a subtle "Paused · M:SS" pill after the vehicle has been stationary
+  // for ≥10 s while navigating. Purely informational; does NOT rotate the
+  // camera or puck (that bug was already fixed — see useNavigationCamera).
+  const PAUSED_SPEED_THRESHOLD_KMH = 3; // below this is considered "stopped"
+  const PAUSED_SHOW_AFTER_MS = 10_000;  // wait 10 s before surfacing the pill
+  const pausedSinceRef = useRef<number | null>(null);
+  const [pausedSeconds, setPausedSeconds] = useState<number | null>(null);
+  const pausedPillOpacity = useRef(new Animated.Value(0)).current;
+
   // ── Background-sync indicator ──
   // Stops whose PATCH /complete (or /uncomplete) hasn't finished yet. Drives a tiny
   // orange dot on the pin so the driver knows an action is still syncing — useful
@@ -2010,6 +2020,48 @@ export default function RouteScreen() {
       sendToMap({ type: 'resetCompletionCelebration' });
     }
   }, [completedCount, stops.length, sendToMap, routeStats, celebrationCardAnim]);
+
+  // ── Track "paused" state while navigating ──
+  // Driven by `currentSpeed` (km/h, already smoothed upstream). When the vehicle
+  // drops below the threshold, record the timestamp and start a 1 Hz tick that
+  // surfaces "Paused · M:SS" after 10 s. When moving again, clear everything
+  // immediately. We intentionally don't touch the camera — this is a pure
+  // status indicator, not a view change.
+  useEffect(() => {
+    if (!isNavigating) {
+      pausedSinceRef.current = null;
+      if (pausedSeconds !== null) setPausedSeconds(null);
+      return;
+    }
+    if (currentSpeed >= PAUSED_SPEED_THRESHOLD_KMH) {
+      if (pausedSinceRef.current !== null) {
+        pausedSinceRef.current = null;
+        setPausedSeconds(null);
+      }
+      return;
+    }
+    // Speed is below threshold — start (or continue) the pause timer
+    if (pausedSinceRef.current === null) pausedSinceRef.current = Date.now();
+    const tick = () => {
+      if (pausedSinceRef.current === null) return;
+      const elapsed = Date.now() - pausedSinceRef.current;
+      if (elapsed >= PAUSED_SHOW_AFTER_MS) {
+        setPausedSeconds(Math.floor(elapsed / 1000));
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [isNavigating, currentSpeed, pausedSeconds]);
+
+  // Fade the pill in / out whenever its visibility flips
+  useEffect(() => {
+    Animated.timing(pausedPillOpacity, {
+      toValue: pausedSeconds !== null ? 1 : 0,
+      duration: 260,
+      useNativeDriver: true,
+    }).start();
+  }, [pausedSeconds, pausedPillOpacity]);
   const totalWeight = stops.reduce((sum, stop) => sum + (stop.weight || 0), 0);
   const currentLeg = navigationData?.legs[currentLegIndex];
   const currentStep = liveRoute?.steps?.[0];
@@ -2789,6 +2841,21 @@ export default function RouteScreen() {
         </Animated.View>
       )}
 
+      {/* Paused indicator pill — surfaces after 10 s of stationary while navigating.
+          Purely informational, pointerEvents=none so map interaction isn't blocked. */}
+      {pausedSeconds !== null && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.pausedPill, { opacity: pausedPillOpacity }]}
+          data-testid="paused-indicator-pill"
+        >
+          <Ionicons name="pause-circle" size={14} color="#fbbf24" />
+          <Text style={styles.pausedPillText}>
+            Paused · {Math.floor(pausedSeconds / 60)}:{String(pausedSeconds % 60).padStart(2, '0')}
+          </Text>
+        </Animated.View>
+      )}
+
       {/* Route History Modal */}
       <HistoryModal
         visible={showHistoryModal}
@@ -3291,6 +3358,32 @@ const styles = StyleSheet.create({
   },
   celebrationStatsLine: {
     color: '#e5e7eb', fontSize: 13, fontWeight: '500',
+  },
+  pausedPill: {
+    position: 'absolute',
+    top: 58,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(17, 24, 39, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.35)',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    zIndex: 9998,
+  },
+  pausedPillText: {
+    color: '#fde68a',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   container: {
     flex: 1,
