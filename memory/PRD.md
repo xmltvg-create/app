@@ -143,10 +143,8 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 | `/app/tiles/buildings.db` | 64MB SQLite building tile cache |
 
 ## Upcoming Tasks
-- P0: EAS production build deployment verification (user must trigger)
-- P1: Swipe-to-deliver gesture
+- P0: ✅ Import screen JSON-parse crash fix — OTA published to production (2026-04-20)
 - P1: Photo proof of delivery (camera + GPS/timestamp)
-- P2: Next 3 stops preview strip
 - P2: Customer Contact Bar auto-expand (<200m)
 - P2: Speed Limit Warning flash
 - P2: Refactor `server.py` + `index.tsx` (massive files need decomposition)
@@ -157,3 +155,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - P3: Route Line Mode Toggle
 - P3: Offline Mode
 - P3: Re-generate building tiles with tilemaker (ARM64 bug pending)
+
+## Environment Notes (fork recurrence)
+- ARM64 container: `qemu-user-static` must be installed for `eas update` (Hermes x86_64 binary).
+  - Install: `apt-get install -y qemu-user-static binfmt-support`
+  - Then run: `cd /app/frontend && node scripts/patch-hermesc-arm64.js`
+  - This wraps `hermesc` in a qemu shim. Shim is idempotent (also runs as yarn postinstall).
+- OSRM boost libs: `/etc/supervisor/conf.d/osrm.conf` auto-installs `libboost*` on restart.
+- Ngrok patches: `node_modules/@expo/ngrok/src/client.js` + `@expo/cli/.../AsyncNgrok.js` — don't reinstall without re-patching.
+- OTA channel: APK is on `production` channel. Always push updates with `eas update --branch production`.
+

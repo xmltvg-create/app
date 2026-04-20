@@ -62,6 +62,47 @@ export default function ImportScreen() {
     return token ? { 'Authorization': `Bearer ${token}` } : {};
   };
 
+  // Safely parse a response body that may be JSON, HTML, or plain text
+  // (e.g. ingress returns "413 Payload Too Large" as text, not JSON).
+  const safeParseJSON = async (response: Response): Promise<any | null> => {
+    try {
+      const text = await response.text();
+      if (!text) return null;
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { __raw: text };
+      }
+    } catch {
+      return null;
+    }
+  };
+
+  const extractErrorMessage = async (
+    response: Response,
+    fallback: string,
+  ): Promise<string> => {
+    const status = response.status;
+    if (status === 413) {
+      return 'File is too large. Please split it into smaller files (try < 5 MB).';
+    }
+    const parsed = await safeParseJSON(response);
+    if (parsed) {
+      if (typeof parsed === 'string') return parsed;
+      if (parsed.detail) {
+        return typeof parsed.detail === 'string'
+          ? parsed.detail
+          : JSON.stringify(parsed.detail);
+      }
+      if (parsed.message) return String(parsed.message);
+      if (parsed.__raw) {
+        const trimmed = String(parsed.__raw).trim().slice(0, 200);
+        if (trimmed) return `${fallback} (${status}): ${trimmed}`;
+      }
+    }
+    return `${fallback} (${status})`;
+  };
+
   const pickFile = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -115,7 +156,10 @@ export default function ImportScreen() {
         throw new Error(await extractErrorMessage(response, 'Upload failed'));
       }
 
-      const data = await response.json();
+      const data = await safeParseJSON(response);
+      if (!data || data.__raw) {
+        throw new Error('Server returned an invalid response. Please try again.');
+      }
       setPreviewData(data);
       
       // Use backend-provided suggested_mapping (bypasses mobile JS cache issues)
@@ -190,7 +234,10 @@ export default function ImportScreen() {
         throw new Error(await extractErrorMessage(response, 'Import failed'));
       }
 
-      const result = await response.json();
+      const result = await safeParseJSON(response);
+      if (!result || result.__raw) {
+        throw new Error('Server returned an invalid response. Please try again.');
+      }
       setImportResult(result);
       setStep('done');
       
