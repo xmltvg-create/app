@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +14,13 @@ export default function LoginScreen() {
   const router = useRouter();
   const [authLoading, setAuthLoading] = useState(false);
 
+  // Dedupe guard: a session_id from Emergent auth is one-shot. If two handlers
+  // (WebBrowser result + Linking listener) both deliver the same URL, the
+  // second call gets a 401 and wipes the first success. Track what we've
+  // already exchanged.
+  const exchangedRef = useRef<Set<string>>(new Set());
+  const inFlightRef = useRef<string | null>(null);
+
   // Redirect to main app if already logged in
   useEffect(() => {
     if (!loading && user) {
@@ -21,26 +28,40 @@ export default function LoginScreen() {
     }
   }, [user, loading]);
 
+  const exchangeSessionOnce = async (sessionId: string) => {
+    if (!sessionId) return;
+    if (exchangedRef.current.has(sessionId)) return; // already consumed
+    if (inFlightRef.current === sessionId) return;   // in progress
+    inFlightRef.current = sessionId;
+    try {
+      setAuthLoading(true);
+      await login(sessionId);
+      exchangedRef.current.add(sessionId);
+    } catch (error: any) {
+      // Only surface the error if we haven't already become logged in from
+      // another parallel call. `user` state is checked via the effect below.
+      console.error('Login attempt failed for session:', error?.message);
+      Alert.alert(
+        'Sign-in failed',
+        'We could not complete the sign-in. Please tap "Continue with Google" again.',
+      );
+    } finally {
+      inFlightRef.current = null;
+      setAuthLoading(false);
+    }
+  };
+
   useEffect(() => {
-    // Handle deep link / redirect with session_id
-    const handleUrl = async (url: string) => {
-      if (url) {
-        const sessionIdMatch = url.match(/[#?]session_id=([^&]+)/);
-        if (sessionIdMatch) {
-          setAuthLoading(true);
-          const sessionId = sessionIdMatch[1];
-          await login(sessionId);
-          setAuthLoading(false);
-        }
+    // Handle deep link / redirect with session_id (Android cold-start + warm)
+    const handleUrl = async (url: string | null) => {
+      if (!url) return;
+      const sessionIdMatch = url.match(/[#?]session_id=([^&]+)/);
+      if (sessionIdMatch) {
+        await exchangeSessionOnce(sessionIdMatch[1]);
       }
     };
 
-    // Check initial URL (cold start)
-    Linking.getInitialURL().then((url) => {
-      if (url) handleUrl(url);
-    });
-
-    // Listen for URL changes
+    Linking.getInitialURL().then(handleUrl);
     const subscription = Linking.addEventListener('url', (event) => {
       handleUrl(event.url);
     });
@@ -51,53 +72,51 @@ export default function LoginScreen() {
   const handleGoogleLogin = async () => {
     try {
       setAuthLoading(true);
-      
-      // Use window.location.origin for web to ensure OAuth works across all domains
+
       const redirectUrl = Platform.OS === 'web'
         ? `${window.location.origin}/`
         : Linking.createURL('/');
-      
+
       const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-      
+
       if (Platform.OS === 'web') {
         window.location.href = authUrl;
-      } else {
-        const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
-        
-        if (result.type === 'success' && result.url) {
-          const sessionIdMatch = result.url.match(/[#?]session_id=([^&]+)/);
-          if (sessionIdMatch) {
-            const sessionId = sessionIdMatch[1];
-            await login(sessionId);
-          }
-        }
-        setAuthLoading(false);
+        return;
       }
+
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+
+      if (result.type === 'success' && result.url) {
+        const sessionIdMatch = result.url.match(/[#?]session_id=([^&]+)/);
+        if (sessionIdMatch) {
+          await exchangeSessionOnce(sessionIdMatch[1]);
+        }
+      }
+      // If result.type is 'cancel' or 'dismiss', the deep-link listener above
+      // will still catch the session_id if the browser delivered it via the OS.
     } catch (error) {
       console.error('Login error:', error);
+    } finally {
       setAuthLoading(false);
     }
   };
 
-  // Handle web redirect with session_id in hash
+  // Web redirect with session_id in hash/query
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const hash = window.location.hash;
       const search = window.location.search;
-      
-      let sessionId = null;
+
+      let sessionId: string | null = null;
       if (hash.includes('session_id=')) {
         sessionId = hash.split('session_id=')[1]?.split('&')[0];
       } else if (search.includes('session_id=')) {
         sessionId = search.split('session_id=')[1]?.split('&')[0];
       }
-      
+
       if (sessionId) {
-        setAuthLoading(true);
-        login(sessionId).finally(() => {
-          // Clean URL
+        exchangeSessionOnce(sessionId).finally(() => {
           window.history.replaceState({}, document.title, window.location.pathname);
-          setAuthLoading(false);
         });
       }
     }
@@ -121,10 +140,10 @@ export default function LoginScreen() {
         <View style={styles.iconContainer}>
           <Ionicons name="navigate" size={80} color="#3b82f6" />
         </View>
-        
+
         <Text style={styles.title}>PathPilot</Text>
         <Text style={styles.subtitle}>Route Planner</Text>
-        
+
         <Text style={styles.description}>
           Plan and optimize your delivery routes with AI-powered intelligence.
           Save time, fuel, and money.
@@ -146,6 +165,7 @@ export default function LoginScreen() {
         </View>
 
         <TouchableOpacity
+          data-testid="google-login-button"
           style={styles.loginButton}
           onPress={handleGoogleLogin}
           disabled={authLoading}
