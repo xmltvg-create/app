@@ -1075,6 +1075,22 @@ function processMessage(d) {
       _routeProgressKm = 0;
       _routeTotalKm = 0;
       map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+      // In driving mode the user sees route-upcoming / route-completed (not
+      // 'route' which is hidden). Seed the split sources with the new leg so
+      // the polyline immediately shows the NEW destination instead of the
+      // stale previous leg pointing at the just-completed stop.
+      if (_drivingMode) {
+        if (map.getSource('route-upcoming')) {
+          map.getSource('route-upcoming').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+        }
+        if (map.getSource('route-completed')) {
+          map.getSource('route-completed').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}});
+        }
+        // If we know the driver, immediately compute the correct split.
+        if (_puckLocation && _fullRouteCoords.length >= 2) {
+          updateRouteGhost(_puckLocation.longitude, _puckLocation.latitude);
+        }
+      }
     }
     if (d.type === 'updateTraveled' && map.getSource('traveled')) {
       map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
@@ -1155,6 +1171,12 @@ function processMessage(d) {
       writeDriverFeature();
       // Kick off the bearing animation if not already running
       if (!_puckAnimRAF) _puckAnimRAF = requestAnimationFrame(animateBearing);
+
+      // Progress the gray/blue split polyline along the route as the driver
+      // moves. Safe no-op outside driving mode or when route hasn't loaded.
+      if (_drivingMode && _fullRouteCoords.length >= 2) {
+        updateRouteGhost(_puckLocation.longitude, _puckLocation.latitude);
+      }
     }
 
     // ── (1) Navigation Camera POV + (2) Dynamic Bearing ──────────────────
