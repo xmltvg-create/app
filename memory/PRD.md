@@ -79,6 +79,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `_layout.tsx` still has the `checkForUpdateAsync → reloadAsync` flow in place — gated on `Updates.isEnabled`, so it no-ops cleanly while disabled. Will activate automatically when OTA is properly enabled later.
   - **Correct sequence for next time**: run `eas update:configure` FIRST (writes `url` + `runtimeVersion` into app.json against a real channel), then `eas build`.
 
+- [x] **EAS OTA (expo-updates) fully wired** (2026-04-21):
+  - Confirmed the `production` channel (`019daad9-ecee-7ecb-94a5-634a460eed23`) exists + is Active on Expo's servers and is pointed at the `production` branch.
+  - `app.json` has `updates.enabled: true`, `updates.url: https://u.expo.dev/9e2548a1-6e51-4ae4-b8da-33eb0616460e`, `runtimeVersion.policy: "appVersion"` — matches the EAS project ID.
+  - `eas.json` preview + production build profiles both target `"channel": "production"` (dev targets its own `development` channel).
+  - `app/_layout.tsx` runs `Updates.checkForUpdateAsync → fetchUpdateAsync → reloadAsync` on startup, gated on `Updates.isEnabled` so dev builds silently no-op.
+  - `yarn prebuild:check` passes clean with OTA enabled (previous revert was needed only when the channel hadn't been provisioned yet — now it has).
+  - **Usage after next APK install**: any JS-only change can be pushed with `eas update --branch production --message "..."` and drivers pick it up on next app launch. No rebuild, no Play-Store review.
+
 - [x] **EAS garbage-filename killer — permanent hardening** (2026-04-21):
   - Root cause of the Apr 21 build failure: a 0-byte file with non-printable bytes in its name (`0190f84040d0c3394038`) reappeared at `/app/frontend/` top level, causing EAS's tar `lstat` to die during the "Compressing project files" phase.
   - Removed the offending file, then hardened the pipeline so this class of bug can never silently slip through again:
