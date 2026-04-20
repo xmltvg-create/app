@@ -298,11 +298,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </View>
       </View>
 
-      {/* Stats Summary */}
+      {/* Stats Summary — merged compact row (counts + route stats inline) */}
       <View style={styles.statsCompact}>
         <View style={styles.statCompactItem}>
           <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(59, 130, 246, 0.2)' }]}>
-            <Ionicons name="location" size={16} color="#3b82f6" />
+            <Ionicons name="location" size={13} color="#3b82f6" />
           </View>
           <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
             {sidebarExpanded ? stops.length : ''}
@@ -310,7 +310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </View>
         <View style={styles.statCompactItem}>
           <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(16, 185, 129, 0.2)' }]}>
-            <Ionicons name="checkmark-circle" size={16} color="#10b981" />
+            <Ionicons name="checkmark-circle" size={13} color="#10b981" />
           </View>
           <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
             {sidebarExpanded ? completedCount : ''}
@@ -318,80 +318,82 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </View>
         <View style={styles.statCompactItem}>
           <View style={[styles.statCompactIcon, { backgroundColor: 'rgba(245, 158, 11, 0.2)' }]}>
-            <Ionicons name="cube" size={16} color="#f59e0b" />
+            <Ionicons name="cube" size={13} color="#f59e0b" />
           </View>
           <Animated.Text style={[styles.statCompactValue, { opacity: contentOpacity }]}>
-            {sidebarExpanded ? (totalWeight > 0 ? `${totalWeight.toFixed(1)} kg` : '0 kg') : ''}
+            {sidebarExpanded ? (totalWeight > 0 ? `${totalWeight.toFixed(1)}kg` : '0kg') : ''}
           </Animated.Text>
         </View>
+        {sidebarExpanded && routeStats && (
+          <>
+            <View style={styles.statsDivider} />
+            <Animated.View style={[styles.statCompactItem, { opacity: contentOpacity }]}>
+              <Ionicons name="navigate" size={12} color="#f59e0b" style={{ marginRight: 3 }} />
+              <Text style={styles.statCompactValue} data-testid="sidebar-route-distance">
+                {formatDistance(routeStats.distance)}
+              </Text>
+              {routeFromCurrent === true && (
+                <Ionicons name="checkmark-circle" size={10} color="#10b981" style={{ marginLeft: 3 }} data-testid="route-gps-ok-icon" />
+              )}
+              {routeFromCurrent === false && (
+                <Ionicons name="warning" size={10} color="#f59e0b" style={{ marginLeft: 3 }} data-testid="route-gps-missing-icon" />
+              )}
+            </Animated.View>
+            <Animated.View style={[styles.statCompactItem, { opacity: contentOpacity }]}>
+              <Ionicons name="time" size={12} color="#8b5cf6" style={{ marginRight: 3 }} />
+              <Text style={styles.statCompactValue} data-testid="sidebar-route-duration">
+                {formatDuration(routeStats.duration)}
+              </Text>
+            </Animated.View>
+          </>
+        )}
       </View>
 
       {/* Expanded Content */}
       <Animated.View style={[styles.expandedContent, { opacity: contentOpacity }]}>
         {sidebarExpanded && (
           <>
-            {/* Route Stats */}
-            <View style={styles.routeStats}>
-              <View style={styles.routeStatRow}>
-                <Ionicons name="navigate" size={14} color="#f59e0b" />
-                <Text style={styles.routeStatText}>
-                  {routeStats ? formatDistance(routeStats.distance) : '-- km'}
-                </Text>
-                {/* Tiny persistent GPS-status indicator. Hide when there's no route yet. */}
-                {routeStats && routeFromCurrent === true && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={12}
-                    color="#10b981"
-                    style={{ marginLeft: 4 }}
-                    data-testid="route-gps-ok-icon"
-                  />
-                )}
-                {routeStats && routeFromCurrent === false && (
-                  <Ionicons
-                    name="warning"
-                    size={12}
-                    color="#f59e0b"
-                    style={{ marginLeft: 4 }}
-                    data-testid="route-gps-missing-icon"
-                  />
-                )}
-              </View>
-              <View style={styles.routeStatRow}>
-                <Ionicons name="time" size={14} color="#8b5cf6" />
-                <Text style={styles.routeStatText}>
-                  {routeStats ? formatDuration(routeStats.duration) : '-- min'}
-                </Text>
-              </View>
-            </View>
-
-            {/* Action Buttons */}
+            {/* Action Buttons — slim 2-col grid for secondary, full-width for primary */}
             <View style={styles.sidebarActions}>
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={onAddStop}
-              >
-                <Ionicons name="add-circle" size={20} color="#3b82f6" />
-                <Text style={styles.actionBtnText}>Add Stop</Text>
-              </TouchableOpacity>
+              <View style={styles.actionRow2col}>
+                <TouchableOpacity
+                  style={[styles.actionBtnMini, styles.actionBtnHalf]}
+                  onPress={onAddStop}
+                  data-testid="add-stop-btn"
+                >
+                  <Ionicons name="add-circle" size={16} color="#3b82f6" />
+                  <Text style={styles.actionBtnMiniText}>Add Stop</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtnMini, styles.actionBtnHalf]}
+                  onPress={onImport}
+                  data-testid="import-btn"
+                >
+                  <Ionicons name="cloud-upload" size={16} color="#8b5cf6" />
+                  <Text style={styles.actionBtnMiniText}>Import</Text>
+                </TouchableOpacity>
+              </View>
 
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={onImport}
-              >
-                <Ionicons name="cloud-upload" size={20} color="#8b5cf6" />
-                <Text style={styles.actionBtnText}>Import</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={onExport}
-                disabled={stops.length === 0}
-                data-testid="export-xlsx-btn"
-              >
-                <Ionicons name="download-outline" size={20} color={stops.length > 0 ? "#059669" : "#94a3b8"} />
-                <Text style={[styles.actionBtnText, stops.length === 0 && { color: '#94a3b8' }]}>Export</Text>
-              </TouchableOpacity>
+              <View style={styles.actionRow2col}>
+                <TouchableOpacity
+                  style={[styles.actionBtnMini, styles.actionBtnHalf, stops.length === 0 && styles.actionBtnDisabled]}
+                  onPress={onExport}
+                  disabled={stops.length === 0}
+                  data-testid="export-xlsx-btn"
+                >
+                  <Ionicons name="download-outline" size={16} color={stops.length > 0 ? "#059669" : "#94a3b8"} />
+                  <Text style={[styles.actionBtnMiniText, stops.length === 0 && { color: '#94a3b8' }]}>Export</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtnMini, styles.actionBtnHalf, stops.length < 2 && styles.actionBtnDisabled]}
+                  onPress={onBenchmark}
+                  disabled={stops.length < 2}
+                  data-testid="benchmark-btn"
+                >
+                  <Ionicons name="speedometer" size={16} color="#818cf8" />
+                  <Text style={styles.actionBtnMiniText}>Benchmark</Text>
+                </TouchableOpacity>
+              </View>
 
               {/* Optimize Button with Algorithm Selector */}
               <View style={styles.optimizeButtonContainer}>
@@ -404,9 +406,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <ActivityIndicator size="small" color="#fff" />
                   ) : (
                     <>
-                      <Ionicons name="sparkles" size={20} color="#fff" />
+                      <Ionicons name="sparkles" size={18} color="#fff" />
                       {currentLocation && (
-                        <Ionicons name="location" size={14} color="#86efac" style={{ marginLeft: -4, marginRight: 2 }} />
+                        <Ionicons name="location" size={12} color="#86efac" style={{ marginLeft: -4, marginRight: 2 }} />
                       )}
                     </>
                   )}
@@ -420,37 +422,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   disabled={stops.length < 2 || optimizing}
                   testID="algorithm-picker-dropdown"
                 >
-                  <Ionicons name="chevron-down" size={16} color="#fff" />
+                  <Ionicons name="chevron-down" size={14} color="#fff" />
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                style={[styles.actionBtn, stops.length < 2 && styles.actionBtnDisabled]}
-                onPress={onBenchmark}
-                disabled={stops.length < 2}
-                data-testid="benchmark-btn"
-              >
-                <Ionicons name="speedometer" size={20} color="#818cf8" />
-                <Text style={styles.actionBtnText}>Benchmark</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.actionBtnStart, stops.length < 2 && styles.actionBtnDisabled]}
-                onPress={onStartNavigation}
-                disabled={stops.length < 2}
-              >
-                <Ionicons name="navigate" size={20} color="#fff" />
-                <Text style={styles.actionBtnPrimaryText}>Start</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.actionBtnNewRoute, stops.length === 0 && styles.actionBtnDisabled]}
-                onPress={onNewRoute}
-                disabled={stops.length === 0}
-              >
-                <Ionicons name="refresh" size={20} color="#ef4444" />
-                <Text style={styles.actionBtnNewRouteText}>New Route</Text>
-              </TouchableOpacity>
+              <View style={styles.actionRow2col}>
+                <TouchableOpacity
+                  style={[styles.actionBtnStart, styles.actionBtnHalf, stops.length < 2 && styles.actionBtnDisabled]}
+                  onPress={onStartNavigation}
+                  disabled={stops.length < 2}
+                  data-testid="start-navigation-btn"
+                >
+                  <Ionicons name="navigate" size={16} color="#fff" />
+                  <Text style={styles.actionBtnPrimaryText}>Start</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtnNewRoute, styles.actionBtnHalf, stops.length === 0 && styles.actionBtnDisabled]}
+                  onPress={onNewRoute}
+                  disabled={stops.length === 0}
+                  data-testid="new-route-btn"
+                >
+                  <Ionicons name="refresh" size={14} color="#ef4444" />
+                  <Text style={styles.actionBtnNewRouteText}>New</Text>
+                </TouchableOpacity>
+              </View>
 
               {/* Clear Hubs Button - Only show when hubs exist */}
               {(optimizationHubs?.length ?? 0) > 0 && (
@@ -458,7 +453,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={styles.actionBtnClearHubs}
                   onPress={onClearHubs}
                 >
-                  <Ionicons name="pin" size={18} color="#ef4444" />
+                  <Ionicons name="pin" size={14} color="#ef4444" />
                   <Text style={styles.actionBtnClearHubsText}>Clear {optimizationHubs.length} Hub{optimizationHubs.length > 1 ? 's' : ''}</Text>
                 </TouchableOpacity>
               )}
@@ -626,20 +621,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingBottom: 12,
+    paddingBottom: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
   },
   sidebarTitle: {
     color: '#0f172a',
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
   toggleButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#f1f5f9',
     borderWidth: 1,
     borderColor: '#e2e8f0',
@@ -651,31 +646,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   profileButton: {
-    padding: 4,
+    padding: 3,
   },
   statsCompact: {
     flexDirection: 'row',
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
+    columnGap: 8,
+    rowGap: 4,
   },
   statCompactItem: {
     flexDirection: 'row',
     alignItems: 'center',
   },
+  statsDivider: {
+    width: 1,
+    height: 16,
+    backgroundColor: '#e2e8f0',
+  },
   statCompactIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 4,
     borderWidth: 1,
     borderColor: 'rgba(15, 23, 42, 0.06)',
   },
   statCompactValue: {
     color: '#0f172a',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
   },
   expandedContent: {
@@ -698,9 +703,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   sidebarActions: {
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
+  },
+  actionRow2col: {
+    flexDirection: 'row',
+    columnGap: 6,
+    marginBottom: 6,
   },
   actionBtn: {
     flexDirection: 'row',
@@ -713,6 +724,26 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
     marginBottom: 8,
   },
+  actionBtnMini: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ffffff',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  actionBtnHalf: {
+    flex: 1,
+  },
+  actionBtnMiniText: {
+    color: '#0f172a',
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 5,
+  },
   actionBtnText: {
     color: '#0f172a',
     fontSize: 14,
@@ -724,7 +755,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#3b82f6',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
   },
@@ -733,27 +764,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#10b981',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: 10,
-    marginBottom: 8,
   },
   actionBtnNewRoute: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
   },
   actionBtnNewRouteText: {
     color: '#ef4444',
-    fontSize: 13,
-    fontWeight: '500',
-    marginLeft: 6,
+    fontSize: 12,
+    fontWeight: '600',
+    marginLeft: 4,
   },
   actionBtnClearHubs: {
     flexDirection: 'row',
