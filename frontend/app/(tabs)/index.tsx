@@ -210,6 +210,7 @@ export default function RouteScreen() {
   // reset (the driver has re-optimised, added/removed stops, etc.).
   const lastNavRouteSignatureRef = useRef<string | null>(null);
   const lastNavLegIndexRef = useRef<number>(0);
+  const lastNavActiveStopIdRef = useRef<string | null>(null);
 
   // Hydrate the resume-position refs from AsyncStorage once per mount so the
   // driver can close the app overnight and still pick up where they left off.
@@ -227,6 +228,8 @@ export default function RouteScreen() {
         if (typeof parsed?.signature === 'string' && typeof parsed?.legIndex === 'number') {
           lastNavRouteSignatureRef.current = parsed.signature;
           lastNavLegIndexRef.current = parsed.legIndex;
+          lastNavActiveStopIdRef.current =
+            typeof parsed?.activeStopId === 'string' ? parsed.activeStopId : null;
         }
       } catch {
         /* corrupt JSON — silently ignore; driver just starts at 0 */
@@ -1122,6 +1125,22 @@ export default function RouteScreen() {
     
     // Fetch navigation data with current live location (prevents stale/static origin)
     await fetchNavigationData(userLocation || null);
+
+    // Re-align currentLegIndex by the SAVED stop ID. The backend rebuilds legs
+    // from the new GPS and filters out completed stops, so the numeric index
+    // captured before the exit may now point at a different stop. Find the
+    // leg whose to_stop.id matches what was active last time.
+    if (sameRoute && lastNavActiveStopIdRef.current) {
+      const freshLegs = navigationDataRef.current?.legs || [];
+      const matchIdx = freshLegs.findIndex(
+        (leg: any) => leg?.to_stop?.id === lastNavActiveStopIdRef.current,
+      );
+      if (matchIdx >= 0 && matchIdx !== resumeIdx) {
+        setCurrentLegIndex(matchIdx);
+        currentLegIndexRef.current = matchIdx;
+        progressObserverRef.current.setLegIndex(matchIdx);
+      }
+    }
     setShowAlgorithmPicker(false);
     setViewMode('navigating');
     setSidebarExpanded(false);
@@ -1163,10 +1182,16 @@ export default function RouteScreen() {
   };
 
   const stopNavigation = () => {
-    // Snapshot the current position so the driver can resume here if they
-    // restart this same route later. We key by an ordered list of stop IDs;
-    // if stops / order change, `startNavigation` will fall back to 0.
+    // Snapshot the current active stop so the driver can resume here if they
+    // restart this same route later. We key by stop ID (not numeric legIndex)
+    // because the backend's /api/navigation rebuilds legs from the NEW GPS on
+    // resume — so a legIndex captured "before" can point at a completely
+    // different stop "after" (collapsed waypoints, different origin). Stop ID
+    // is stable across rebuilds.
+    const activeLeg = navigationDataRef.current?.legs?.[currentLegIndexRef.current];
+    const activeStopId = activeLeg?.to_stop?.id ?? null;
     lastNavLegIndexRef.current = currentLegIndexRef.current;
+    lastNavActiveStopIdRef.current = activeStopId;
     lastNavRouteSignatureRef.current = stops.map((s: any) => s.id).join('|');
     // Persist across app-kill restarts too — 48 h freshness window enforced
     // on hydrate so we never surprise the driver with a stale resume.
@@ -1175,6 +1200,7 @@ export default function RouteScreen() {
       JSON.stringify({
         signature: lastNavRouteSignatureRef.current,
         legIndex: lastNavLegIndexRef.current,
+        activeStopId: lastNavActiveStopIdRef.current,
         savedAt: Date.now(),
       }),
     ).catch(() => { /* best-effort — resume still works in-memory this session */ });
