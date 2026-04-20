@@ -6,6 +6,24 @@ Production-ready service class that fetches a travel-time matrix from OSRM's
 `/table/v1/driving/` endpoint and converts it into the integer 2D matrix that
 Google OR-Tools' routing model expects.
 
+WHEN TO USE THIS MODULE
+-----------------------
+    OK — Standalone scripts, tests, CLI tools, and any NEW endpoint that
+    needs a clean N x N matrix with no existing async/cache/batch
+    infrastructure.
+
+WHEN NOT TO USE IT
+------------------
+    NOT FOR — The main FastAPI pipeline inside `server.py`. That file's
+    existing `_osrm_duration_matrix()` has three features this module
+    intentionally omits:
+        1. `httpx.AsyncClient` (matches the server's event loop)
+        2. Batching for N > ~100 coordinates (cross-batch stitching)
+        3. TTL cache + Haversine fallback for unfilled cells
+    Re-implementing those here would duplicate 120+ lines and produce two
+    drifting codebases.  Leave `server.py` alone — use this module only
+    for fresh integrations.
+
 Why a dedicated service?
     • OR-Tools will silently misbehave or throw `TypeError` if you hand it
       floats, `None`s, or a jagged matrix. Every real-world OSRM response

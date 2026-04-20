@@ -2215,6 +2215,11 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     OSRM demo server limit: ~100 coordinates per call.
     For >100 stops, batches into sub-matrices and stitches them together.
     Returns matrix of integer seconds, or None on failure.
+
+    NOTE: For scripts, tests, or new standalone endpoints, prefer
+    `osrm_matrix_service.OSRMMatrixService` — it has a cleaner API but lacks
+    the async + batching + TTL-cache + Haversine-fallback features this
+    function needs to serve production optimize requests.
     """
     n = len(stops)
     if n < 2 or not OSRM_URL:
