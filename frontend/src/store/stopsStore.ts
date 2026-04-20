@@ -442,6 +442,11 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
   benchmarkRoute: async (currentLatitude?: number, currentLongitude?: number) => {
     set({ benchmarking: true, lastBenchmark: null });
+    // 60s hard timeout — the backend caps its solver budget at 45s, so any
+    // legitimate run finishes well before this. If the server genuinely hangs
+    // (e.g. lost Mongo connection), we still want the spinner to stop.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60_000);
     try {
       const body: Record<string, unknown> = {};
       if (currentLatitude && currentLongitude) {
@@ -453,6 +458,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
       if (!response.ok) throw new Error('Benchmark failed');
       const data: BenchmarkResponse = await response.json();
@@ -462,6 +468,8 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       console.error('Benchmark error:', error);
       set({ benchmarking: false });
       return null;
+    } finally {
+      clearTimeout(timeoutId);
     }
   },
 

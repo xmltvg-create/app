@@ -6020,13 +6020,35 @@ async def benchmark_algorithms(
         LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a != "timefold"]
     algos_to_run = request.algorithms if request.algorithms else LOCAL_ALGORITHMS
 
-    # Run each algorithm (sequentially to avoid CPU contention skewing times)
-    results = []
-    for algo_id in algos_to_run:
-        if algo_id not in LOCAL_ALGORITHMS:
-            continue
-        r = _run_algorithm_benchmark(algo_id, stops, distance_matrix, start_index)
-        results.append(r)
+    # Run each algorithm (sequentially to avoid CPU contention skewing times).
+    # Wrapped in asyncio.to_thread so the event loop stays responsive — otherwise
+    # 129+ stops × 13 solvers blocks the entire FastAPI process for ~2 minutes,
+    # which both times out the K8s ingress and freezes all other requests.
+    # A 45s wall-time budget caps runaway benchmarks (esp. LKH / genetic on big
+    # routes); algorithms that don't fit in the budget come back as errors so
+    # the UI still shows partial results.
+    import time as _budget_time
+
+    def _run_all_algorithms() -> List[Dict[str, Any]]:
+        results_local: List[Dict[str, Any]] = []
+        budget_seconds = 45.0
+        started = _budget_time.perf_counter()
+        for algo_id in algos_to_run:
+            if algo_id not in LOCAL_ALGORITHMS:
+                continue
+            if _budget_time.perf_counter() - started > budget_seconds:
+                results_local.append({
+                    "algorithm": algo_id,
+                    "error": "Skipped (45s benchmark budget exceeded)",
+                    "time_ms": 0,
+                })
+                continue
+            results_local.append(
+                _run_algorithm_benchmark(algo_id, stops, distance_matrix, start_index)
+            )
+        return results_local
+
+    results = await asyncio.to_thread(_run_all_algorithms)
 
     # Sort by distance (best first), errors last
     successful = [r for r in results if r.get("error") is None]
