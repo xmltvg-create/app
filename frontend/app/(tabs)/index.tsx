@@ -427,11 +427,13 @@ export default function RouteScreen() {
           setNavigationData(data);
           // Sync observer with fresh navigation data
           progressObserverRef.current.setNavigationData(data);
+          return data;
         }
       }
     } catch (error) {
       console.error('Navigation fetch error:', error);
     }
+    return null;
   };
 
   // Route geometry only depends on stop positions (id, order, lat/lng), not completion flags.
@@ -1124,14 +1126,16 @@ export default function RouteScreen() {
     progressObserverRef.current.resetToFirstLeg();
     
     // Fetch navigation data with current live location (prevents stale/static origin)
-    await fetchNavigationData(userLocation || null);
+    const freshData = await fetchNavigationData(userLocation || null);
 
     // Re-align currentLegIndex by the SAVED stop ID. The backend rebuilds legs
     // from the new GPS and filters out completed stops, so the numeric index
     // captured before the exit may now point at a different stop. Find the
-    // leg whose to_stop.id matches what was active last time.
+    // leg whose to_stop.id matches what was active last time. We use the data
+    // returned directly from the fetch (not the ref) because state hasn't
+    // propagated to the ref yet on this tick.
     if (sameRoute && lastNavActiveStopIdRef.current) {
-      const freshLegs = navigationDataRef.current?.legs || [];
+      const freshLegs = freshData?.legs || [];
       const matchIdx = freshLegs.findIndex(
         (leg: any) => leg?.to_stop?.id === lastNavActiveStopIdRef.current,
       );
