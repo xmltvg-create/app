@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "PathPilot",
-    "slug": "pathpilot",
+    "slug": "routed",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -24,6 +24,9 @@
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "FOREGROUND_SERVICE",
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE"
@@ -59,13 +62,18 @@
     "updates": {
       "enabled": false,
       "fallbackToCacheTimeout": 0,
-      "checkAutomatically": "NEVER"
+      "checkAutomatically": "NEVER",
+      "url": "https://u.expo.dev/9e2548a1-6e51-4ae4-b8da-33eb0616460e"
     },
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "9fc0bd68-319e-4ba8-8339-1d0d10c8e78f"
+        "projectId": "9e2548a1-6e51-4ae4-b8da-33eb0616460e"
       }
+    },
+    "owner": "xxmltvguides-organization",
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }
