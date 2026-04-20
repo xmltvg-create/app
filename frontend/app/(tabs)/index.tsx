@@ -44,7 +44,7 @@ import { HistoryModal } from '../../src/components/route/HistoryModal';
 import { ViewMode, NavigationLeg, NavigationData, LiveRoute, OptimizationHub, DrawnSection } from '../../src/types/route';
 import {
   calculateDistance, formatDistance, formatDuration, getSuburbColor,
-  getManeuverIcon, isPointInPolygon, extractPhoneNumber, getGeocodeMetadataEntries,
+  getManeuverIcon, isPointInPolygon, extractPhoneNumber,
   SECTION_COLORS, ALERT_TYPES,
 } from '../../src/utils/route';
 import { RouteProgressObserver } from '../../src/utils/RouteProgressObserver';
@@ -92,10 +92,8 @@ export default function RouteScreen() {
   const [savingStopAddress, setSavingStopAddress] = useState(false);
   const [regeocodingStop, setRegeocodingStop] = useState(false);
   const [deletingStop, setDeletingStop] = useState(false);
-  const selectedStopMetadataEntries = useMemo(
-    () => getGeocodeMetadataEntries(selectedStopModal?.geocode_metadata),
-    [selectedStopModal?.geocode_metadata]
-  );
+  const [editingStopNotes, setEditingStopNotes] = useState('');
+  const [savingStopNotes, setSavingStopNotes] = useState(false);
 
   useEffect(() => {
     if (selectedStopModal?.address) {
@@ -103,7 +101,8 @@ export default function RouteScreen() {
     } else {
       setEditingStopAddress('');
     }
-  }, [selectedStopModal?.id, selectedStopModal?.address]);
+    setEditingStopNotes(selectedStopModal?.notes || '');
+  }, [selectedStopModal?.id, selectedStopModal?.address, selectedStopModal?.notes]);
   
   // Toggle suburb collapse/expand
   const toggleSuburbCollapse = (suburb: string) => {
@@ -1753,6 +1752,28 @@ export default function RouteScreen() {
     }
   };
 
+  const handleSaveStopNotes = async () => {
+    const selectedStopId = selectedStopModal?.id;
+    if (!selectedStopId) {
+      Alert.alert('No stop selected', 'Please reopen stop details and try again.');
+      return;
+    }
+
+    const nextNotes = editingStopNotes.trim();
+    setSavingStopNotes(true);
+    try {
+      await updateStop(selectedStopId, { notes: nextNotes });
+      setSelectedStopModal((prev: any) => (prev ? { ...prev, notes: nextNotes } : prev));
+      await fetchStops();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      console.error('Save stop notes error:', error);
+      Alert.alert('Update failed', 'Could not save the note.');
+    } finally {
+      setSavingStopNotes(false);
+    }
+  };
+
   const handleRegeocodeSelectedStop = async () => {
     const selectedStopId = selectedStopModal?.id;
     if (!selectedStopId) {
@@ -3007,24 +3028,41 @@ export default function RouteScreen() {
                     )}
                   </View>
 
-                  {viewMode !== 'navigating' && selectedStopMetadataEntries.length > 0 && (
-                    <View style={styles.stopModalMetaCard} testID="sidebar-stop-geocode-metadata-box">
-                      <View style={styles.stopModalMetaHeader}>
-                        <Ionicons name="information-circle-outline" size={16} color="#2563eb" />
-                        <Text style={styles.stopModalMetaTitle}>Geocoding Metadata</Text>
+                  {viewMode !== 'navigating' && (
+                    <View style={styles.stopModalNotesCard} testID="stop-notes-editor">
+                      <View style={styles.stopModalNotesHeader}>
+                        <Ionicons name="document-text-outline" size={16} color="#2563eb" />
+                        <Text style={styles.stopModalNotesTitle}>Notes</Text>
                       </View>
-                      <ScrollView style={styles.stopModalMetaList} nestedScrollEnabled>
-                        {selectedStopMetadataEntries.map((entry) => (
-                          <View
-                            key={entry.key}
-                            style={styles.stopModalMetaRow}
-                            testID={`sidebar-stop-geocode-meta-${entry.key}`}
-                          >
-                            <Text style={styles.stopModalMetaLabel}>{entry.label}</Text>
-                            <Text style={styles.stopModalMetaValue}>{entry.value}</Text>
-                          </View>
-                        ))}
-                      </ScrollView>
+                      <TextInput
+                        style={styles.stopModalNotesInput}
+                        placeholder="Gate code, parcel count, delivery instructions..."
+                        placeholderTextColor="#94a3b8"
+                        value={editingStopNotes}
+                        onChangeText={setEditingStopNotes}
+                        multiline
+                        numberOfLines={4}
+                        textAlignVertical="top"
+                        testID="stop-notes-input"
+                      />
+                      <TouchableOpacity
+                        style={[
+                          styles.stopModalNotesSaveBtn,
+                          (savingStopNotes || editingStopNotes.trim() === (selectedStopModal?.notes || '').trim()) && styles.stopModalAddressBtnDisabled,
+                        ]}
+                        onPress={handleSaveStopNotes}
+                        disabled={savingStopNotes || editingStopNotes.trim() === (selectedStopModal?.notes || '').trim()}
+                        testID="stop-notes-save-button"
+                      >
+                        {savingStopNotes ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <>
+                            <Ionicons name="save-outline" size={16} color="#fff" />
+                            <Text style={styles.stopModalAddressBtnText}>Save note</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
                     </View>
                   )}
                 </View>
@@ -4382,7 +4420,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  stopModalMetaCard: {
+  stopModalNotesCard: {
     marginTop: 16,
     borderRadius: 12,
     borderWidth: 1,
@@ -4390,31 +4428,39 @@ const styles = StyleSheet.create({
     backgroundColor: '#eff6ff',
     padding: 12,
   },
-  stopModalMetaHeader: {
+  stopModalNotesHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
   },
-  stopModalMetaTitle: {
+  stopModalNotesTitle: {
     color: '#1d4ed8',
     fontSize: 13,
     fontWeight: '700',
   },
-  stopModalMetaList: {
-    maxHeight: 160,
-    marginTop: 8,
+  stopModalNotesInput: {
+    marginTop: 10,
+    minHeight: 88,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#dbeafe',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#0f172a',
+    fontSize: 14,
+    lineHeight: 20,
   },
-  stopModalMetaRow: {
-    marginBottom: 8,
-  },
-  stopModalMetaLabel: {
-    color: '#1e3a8a',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  stopModalMetaValue: {
-    color: '#334155',
-    fontSize: 11,
-    marginTop: 2,
+  stopModalNotesSaveBtn: {
+    marginTop: 10,
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#2563eb',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   stopModalActions: {
 
