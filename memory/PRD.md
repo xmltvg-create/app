@@ -66,6 +66,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Intentionally does **not** rotate the camera or change the view — matches Google Maps' pattern of "notice but don't disorient".
   - `data-testid="paused-indicator-pill"` for automated tests.
 
+- [x] **Immersive bottom panel cleanup** (2026-04-20):
+  - Removed the map-style cycle button from the per-stop row (it's a map preference, not a stop control — was adding visual noise to every address line).
+  - Dropped the "Overview" icon from Quick Actions (redundant with the visible map; its `scan-outline` icon read as a barcode scanner).
+  - Quick Actions now 4 equal-width tiles (Call / Share / Reroute / Undo) with tiny text labels below each icon → drivers can tell them apart at a glance.
+  - Main Actions reordered to **Failed | Delivered | Skip** with text labels on the side buttons (were icon-only; both looked "negative"). Delivered stays the visually-dominant primary button.
+  - Tightened vertical padding (`16 → 14` top, `12 → 10` between rows) to reclaim ~15 px of screen.
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`

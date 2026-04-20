@@ -306,17 +306,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
             <TouchableOpacity 
               style={styles.immersiveVoiceBtn}
-              onPress={cycleMapStyle}
-            >
-              <Ionicons 
-                name={currentMapStyle === 'streets' ? 'map-outline' : currentMapStyle === 'satellite' ? 'earth' : 'globe-outline'} 
-                size={20} 
-                color={currentMapStyle === 'streets' ? '#64748b' : '#3b82f6'} 
-              />
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.immersiveVoiceBtn}
               onPress={() => setIsVoiceEnabled(!isVoiceEnabled)}
+              testID="immersive-voice-toggle"
             >
               <Ionicons 
                 name={isVoiceEnabled ? "volume-high" : "volume-mute"} 
@@ -350,54 +341,55 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
           ) : null}
 
-          {/* Quick Actions */}
+          {/* Quick Actions — 4 buttons with labels for clarity */}
           <View style={styles.immersiveQuickRow}>
+            <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onCallCustomer} testID="nav-quick-call">
+              <Ionicons name="call" size={18} color="#10b981" />
+              <Text style={styles.immersiveQuickLabel}>Call</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onShareETA} testID="nav-quick-share">
+              <Ionicons name="share-outline" size={18} color="#3b82f6" />
+              <Text style={styles.immersiveQuickLabel}>Share</Text>
+            </TouchableOpacity>
             <TouchableOpacity
               style={styles.immersiveQuickBtn}
-              onPress={onShowRouteOverview}
-              testID="navigation-overview-button"
-            >
-              <Ionicons name="scan-outline" size={20} color="#38bdf8" />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onCallCustomer}>
-              <Ionicons name="call" size={20} color="#10b981" />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.immersiveQuickBtn} onPress={onShareETA}>
-              <Ionicons name="share-outline" size={20} color="#3b82f6" />
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.immersiveQuickBtn} 
               onPress={onReroute}
               disabled={isRerouting}
+              testID="nav-quick-reroute"
             >
               {isRerouting ? (
                 <ActivityIndicator size="small" color="#f59e0b" />
               ) : (
-                <Ionicons name="refresh" size={20} color="#f59e0b" />
+                <Ionicons name="refresh" size={18} color="#f59e0b" />
               )}
+              <Text style={styles.immersiveQuickLabel}>Reroute</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
-              style={[styles.immersiveQuickBtn, !canUndo && { opacity: 0.4 }]} 
+            <TouchableOpacity
+              style={[styles.immersiveQuickBtn, !canUndo && { opacity: 0.4 }]}
               onPress={onUndoStop}
               disabled={!canUndo}
+              testID="nav-quick-undo"
             >
-              <Ionicons name="arrow-undo" size={20} color="#8b5cf6" />
+              <Ionicons name="arrow-undo" size={18} color="#8b5cf6" />
+              <Text style={styles.immersiveQuickLabel}>Undo</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Main Actions - Large buttons */}
+          {/* Main Actions — Failed | Delivered (primary) | Skip */}
           <View style={styles.immersiveMainActions}>
-            <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop}>
-              <Ionicons name="play-skip-forward" size={24} color="#f59e0b" />
+            <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed} testID="nav-main-failed">
+              <Ionicons name="close" size={22} color="#ef4444" />
+              <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
-            
-            <TouchableOpacity style={styles.immersiveDeliveredBtn} onPress={onMarkDelivered}>
-              <Ionicons name="checkmark" size={28} color="#fff" />
+
+            <TouchableOpacity style={styles.immersiveDeliveredBtn} onPress={onMarkDelivered} testID="nav-main-delivered">
+              <Ionicons name="checkmark" size={26} color="#fff" />
               <Text style={styles.immersiveDeliveredText}>Delivered</Text>
             </TouchableOpacity>
-            
-            <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed}>
-              <Ionicons name="close" size={24} color="#ef4444" />
+
+            <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
+              <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />
+              <Text style={styles.immersiveSideBtnLabel}>Skip</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -535,8 +527,8 @@ const styles = StyleSheet.create({
   immersiveStatsRow: { position: 'absolute', left: 16, flexDirection: 'row', gap: 8, zIndex: 99 },
   immersiveStatChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(30, 41, 59, 0.9)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
   immersiveStatText: { fontSize: 12, color: '#e2e8f0', fontWeight: '600' },
-  immersiveBottomFull: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#1e293b', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, zIndex: 100 },
-  immersiveStopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  immersiveBottomFull: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#1e293b', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 16, paddingTop: 14, zIndex: 100 },
+  immersiveStopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   immersiveStopBadge: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
   immersiveStopNum: { fontSize: 18, fontWeight: '800', color: '#fff' },
   immersiveStopOf: { fontSize: 10, color: 'rgba(255,255,255,0.6)', marginTop: -4 },
@@ -544,10 +536,10 @@ const styles = StyleSheet.create({
   immersiveStopName: { fontSize: 16, fontWeight: '700', color: '#fff' },
   immersiveStopAddress: { fontSize: 12, color: '#94a3b8', marginTop: 2 },
   immersiveVoiceBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center', marginLeft: 6 },
-  immersiveDetailsRow: { flexDirection: 'row', gap: 8, marginBottom: 12, flexWrap: 'wrap' },
+  immersiveDetailsRow: { flexDirection: 'row', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
   immersiveDetailChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   immersiveDetailText: { fontSize: 12, color: '#cbd5e1' },
-  immersiveNotesBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, marginBottom: 12 },
+  immersiveNotesBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, marginBottom: 10 },
   immersiveNotesText: { fontSize: 13, color: '#e2e8f0', lineHeight: 18, flex: 1 },
   immersiveMetaBox: { backgroundColor: 'rgba(15, 23, 42, 0.45)', borderWidth: 1, borderColor: 'rgba(96, 165, 250, 0.25)', borderRadius: 10, padding: 10, marginBottom: 12 },
   immersiveMetaHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
@@ -556,13 +548,15 @@ const styles = StyleSheet.create({
   immersiveMetaRow: { marginBottom: 8 },
   immersiveMetaLabel: { color: '#93c5fd', fontSize: 11, fontWeight: '700' },
   immersiveMetaValue: { color: '#dbeafe', fontSize: 11, marginTop: 2 },
-  immersiveQuickRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 12 },
-  immersiveQuickBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  immersiveSkipBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(245, 158, 11, 0.15)', justifyContent: 'center', alignItems: 'center' },
-  immersiveDeliveredBtn: { flex: 1, height: 48, borderRadius: 24, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  immersiveQuickRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 10, paddingHorizontal: 4 },
+  immersiveQuickBtn: { flex: 1, height: 54, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)', justifyContent: 'center', alignItems: 'center', gap: 2, marginHorizontal: 3 },
+  immersiveQuickLabel: { fontSize: 10, fontWeight: '600', color: '#94a3b8', letterSpacing: 0.3 },
+  immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  immersiveSkipBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(245, 158, 11, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
+  immersiveDeliveredBtn: { flex: 1, height: 56, borderRadius: 14, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   immersiveDeliveredText: { fontSize: 16, fontWeight: '700', color: '#fff' },
-  immersiveFailedBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(239, 68, 68, 0.15)', justifyContent: 'center', alignItems: 'center' },
+  immersiveFailedBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(239, 68, 68, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
+  immersiveSideBtnLabel: { fontSize: 10, fontWeight: '700', color: '#cbd5e1', letterSpacing: 0.3 },
   immersiveBottomMinimal: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(30, 41, 59, 0.95)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, zIndex: 100, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   immersiveMinimalInfoExpanded: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, marginRight: 12 },
   immersiveMinimalBadge: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center' },
