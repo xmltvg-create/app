@@ -5443,6 +5443,33 @@ async def optimize_route(
         if shadow.get("error") is None:
             shadow["savings_km"] = round(shadow["total_distance_km"] - haversine_distance, 3)
 
+    # ── Quality badge: optimized vs nearest-neighbor baseline ──
+    # NN is O(n²), always available, and is the universally-understood naïve
+    # greedy baseline. Showing "saved X km / Y% vs greedy" gives the driver
+    # instant visual proof the optimize button is worth tapping.
+    quality_badge = None
+    try:
+        if algorithm_used != "nearest_neighbor" and len(stops) >= 3:
+            nn_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            nn_indices = [stops.index(s) for s in nn_stops]
+            nn_km = sum(
+                distance_matrix[nn_indices[i]][nn_indices[i + 1]]
+                for i in range(len(nn_indices) - 1)
+            )
+            opt_km = total_distance if distance_source == "road" else haversine_distance
+            saved_km = nn_km - opt_km
+            saved_pct = (saved_km / nn_km * 100.0) if nn_km > 0 else 0.0
+            quality_badge = {
+                "baseline_algorithm": "nearest_neighbor",
+                "baseline_km": round(nn_km, 2),
+                "optimized_km": round(opt_km, 2),
+                "saved_km": round(saved_km, 2),
+                "saved_pct": round(saved_pct, 1),
+                "improved": saved_km > 0.05,
+            }
+    except Exception as _badge_err:
+        logger.debug(f"Quality badge computation skipped: {_badge_err}")
+
     all_output_stops = optimized_stops + completed_stops
     response_body = {
         "message": "Route optimized",
@@ -5454,6 +5481,7 @@ async def optimize_route(
         "started_from_current_location": current_loc_stop is not None,
         "stops": all_output_stops,
         "shadow": shadow,
+        "quality_badge": quality_badge,
     }
     # Include cluster overlay data when cluster_first is used
     if algorithm_used == "cluster_first" and cluster_info:

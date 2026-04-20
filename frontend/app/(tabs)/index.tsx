@@ -455,6 +455,16 @@ export default function RouteScreen() {
   }, [routeSignature]);
 
   // Helper to calculate distance between two points in meters
+  // Formats the backend quality_badge into a single friendly sentence.
+  // Returns an empty string when the optimizer didn't beat the naïve baseline.
+  const formatQualityBadge = (badge: any): string => {
+    if (!badge || !badge.improved) return '';
+    const savedKm = Math.max(0, badge.saved_km ?? 0);
+    const savedPct = Math.max(0, badge.saved_pct ?? 0);
+    if (savedKm < 0.1 || savedPct < 0.5) return '';
+    return `\n📈 Saved ${savedKm.toFixed(1)} km (${savedPct.toFixed(0)}%) vs greedy baseline`;
+  };
+
   const runOptimization = async (userLocation: { latitude: number; longitude: number } | null) => {
     const result = await optimizeRoute({
       algorithm: selectedAlgorithm,
@@ -634,7 +644,7 @@ export default function RouteScreen() {
         fromCurrent +
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
-        `${result.reasoning}${shadowText}`,
+        `${result.reasoning}${shadowText}${formatQualityBadge((result as any).quality_badge)}`,
         alertButtons,
       );
       
@@ -711,7 +721,7 @@ export default function RouteScreen() {
       
       Alert.alert(
         '✨ Route Optimized!',
-        `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km`,
+        `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km${formatQualityBadge((result as any).quality_badge)}`,
         [
           { text: 'Done', style: 'cancel' },
           { 
@@ -1043,7 +1053,7 @@ export default function RouteScreen() {
       exitRefineMode();
       Alert.alert(
         '✨ Route Refined!',
-        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km`,
+        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km${formatQualityBadge((result as any).quality_badge)}`,
         [{ text: 'Great!', style: 'default' }]
       );
       fetchRouteDirections();

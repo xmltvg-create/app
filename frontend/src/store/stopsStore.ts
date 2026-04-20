@@ -92,6 +92,16 @@ interface OptimizeResult {
   stops: Stop[];
   shadow?: ShadowResult | null;
   clusters?: ClusterInfo[];
+  quality_badge?: QualityBadge | null;
+}
+
+export interface QualityBadge {
+  baseline_algorithm: string;
+  baseline_km: number;
+  optimized_km: number;
+  saved_km: number;
+  saved_pct: number;
+  improved: boolean;
 }
 
 export interface ClusterInfo {

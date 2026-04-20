@@ -49,6 +49,11 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - NumPy int conversion + clipping replaces nested Python loops (faster for large matrices)
   - Strictly single-driver (`RoutingIndexManager(N, 1, ...)`) per user constraint — verified end-to-end for N=10/50/100
 
+- [x] **Optimization Quality Badge** (2026-04-20):
+  - Backend `/api/optimize` now returns a `quality_badge` field with `baseline_km`, `optimized_km`, `saved_km`, `saved_pct`, `improved` computed against a Nearest-Neighbor greedy baseline (≥3 stops, non-NN algorithms)
+  - Frontend `formatQualityBadge()` helper injects a "📈 Saved X km (Y%) vs greedy baseline" line into all three optimize Alert dialogs (primary, celebratory, and refine)
+  - Verified locally: 20-stop random matrix → OR-Tools saves 3.84 km / 9.5% vs NN baseline
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`
