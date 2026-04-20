@@ -1282,13 +1282,14 @@ function processMessage(d) {
     }
 
     if (d.type === 'updateHUD') {
-      var hud=document.getElementById('hud');
-      if(d.speed!=null){hud.style.display='block';document.getElementById('hud-speed').textContent=Math.round(d.speed);}
+      // HUD text/badges are rendered by the React-Native NavigationPanel —
+      // we keep the DOM nodes so the progress-ring painter can still update
+      // hud-ring-pct silently, but never toggle the outer .hud container to
+      // block (that caused "33 min / 40 km" to bleed through under the panel).
       if(d.eta!=null){document.getElementById('hud-eta').textContent=d.eta<1?'< 1 min':Math.round(d.eta)+' min';}
       if(d.distance){document.getElementById('hud-dist').textContent=d.distance;}
-      if(d.turn){document.getElementById('hud-turn').style.display='block';document.getElementById('hud-turn').textContent=d.turn;}
-      else{document.getElementById('hud-turn').style.display='none';}
-      if(d.speed==null&&d.eta==null){hud.style.display='none';}
+      if(d.speed!=null){document.getElementById('hud-speed').textContent=Math.round(d.speed);}
+      // turn & outer hud container deliberately left hidden — NavigationPanel owns them.
     }
   } catch(e) {
     post({type:'error',message:e.toString()});
