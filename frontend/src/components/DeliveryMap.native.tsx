@@ -847,15 +847,15 @@ function initLayers() {
 
   // ── Route source ─────────────────────────────────────────────────────────
   map.addSource('route', {type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
-  map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#6366f1','line-width':5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
+  map.addLayer({id:'route-line',type:'line',source:'route',paint:{'line-color':'#1e3a8a','line-width':5,'line-opacity':0.85},layout:{'line-join':'round','line-cap':'round'}});
   // Animated pulse overlay for driving mode
   map.addLayer({
     id: 'route-pulse', type: 'line', source: 'route',
-    paint: {'line-color':'#a5b4fc','line-width':3,'line-opacity':0.6,'line-dasharray':[0,4,3]},
+    paint: {'line-color':'#3b82f6','line-width':3,'line-opacity':0.6,'line-dasharray':[0,4,3]},
     layout: {'line-join':'round','line-cap':'round','visibility':'none'}
   });
 
-  // ── (3) Ghost route layers — completed (gray) + upcoming (blue) ───────────
+  // ── (3) Ghost route layers — completed (gray) + upcoming (dark blue) ─────
   // Visible only in driving mode; replaced by Turf lineSlice on each GPS tick
   map.addSource('route-completed',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({
@@ -866,7 +866,7 @@ function initLayers() {
   map.addSource('route-upcoming',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({
     id:'route-upcoming-line',type:'line',source:'route-upcoming',
-    paint:{'line-color':'#2563eb','line-width':6,'line-opacity':0.92},
+    paint:{'line-color':'#1e3a8a','line-width':6,'line-opacity':0.94},
     layout:{'line-join':'round','line-cap':'round','visibility':'none'}
   });
   // Animated chase-arrow: a thin white dashed overlay that flows along the blue upcoming line
