@@ -85,9 +85,9 @@ interface DeliveryMapProps {
   distanceRemaining?: string | null;
   /** HUD: next turn instruction */
   nextTurn?: NextTurnInfo | null;
-  /** Web no-op — only used by the native WebView for a pulsing ring.
-      Accepted so parent components can pass the same prop to both. */
   nextStopCoord?: [number, number] | null;
+  /** Web no-op — native-only. Parent passes same prop to both. */
+  nextStopColor?: string | null;
 }
 
 // ─── Map Styles ───────────────────────────────────────────────────────────────

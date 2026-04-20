@@ -2321,6 +2321,31 @@ export default function RouteScreen() {
                 ]
               : null
           }
+          nextStopColor={(() => {
+            // Colour the pulse ring by ETA vs the next stop's time window:
+            //   green → arriving comfortably within window (≥ 5 min buffer)
+            //   amber → no window set, or tight (< 5 min before window end)
+            //   red   → arriving AFTER window end
+            if (viewMode !== 'navigating') return null;
+            const tw = navigationData?.legs?.[currentLegIndex]?.to_stop?.time_window;
+            const etaSec = liveRoute?.duration;
+            if (!tw || !tw.end || typeof etaSec !== 'number') return '#f59e0b';
+            // Parse HH:MM for today; if already past, assume next day.
+            const parseHHMM = (s: string) => {
+              const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+              if (!m) return null;
+              const d = new Date();
+              d.setHours(parseInt(m[1], 10), parseInt(m[2], 10), 0, 0);
+              return d.getTime();
+            };
+            const endMs = parseHHMM(tw.end);
+            if (!endMs) return '#f59e0b';
+            const arrivalMs = Date.now() + etaSec * 1000;
+            const bufferMs = endMs - arrivalMs;
+            if (bufferMs < 0) return '#ef4444';           // red: late
+            if (bufferMs > 5 * 60 * 1000) return '#22c55e'; // green: ≥5 min buffer
+            return '#f59e0b';                              // amber: tight
+          })()}
         />
       </View>
 

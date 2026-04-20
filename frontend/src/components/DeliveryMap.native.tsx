@@ -76,6 +76,10 @@ interface DeliveryMapProps {
       set (navigation mode) the map renders a pulsing amber ring so the
       driver can spot the target at a glance. Null/undefined hides it. */
   nextStopCoord?: [number, number] | null;
+  /** Hex colour for the next-stop ring. Defaults to amber. Parent passes
+      green when the driver is comfortably on-time, amber when tight, red
+      when overrunning the stop's time-window. */
+  nextStopColor?: string | null;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -1028,7 +1032,7 @@ function processMessage(d) {
       map.getSource('house-numbers').setData(d.data || {type:'FeatureCollection',features:[]});
     }
     if (d.type === 'setNextStop' && map.getSource('next-stop')) {
-      // RN pushes {lng, lat} of the current leg's to_stop whenever
+      // RN pushes {lng, lat, color} of the current leg's to_stop whenever
       // currentLegIndex changes. Pass null/undefined to hide the ring.
       var features = [];
       if (typeof d.lng === 'number' && typeof d.lat === 'number') {
@@ -1038,6 +1042,17 @@ function processMessage(d) {
         });
       }
       map.getSource('next-stop').setData({type:'FeatureCollection', features: features});
+      // Colour coding — amber default, green=on-time, red=late. Parent derives
+      // from ETA vs the stop's time_window. Applied to both the pulsing ring
+      // and the static core border for a unified look.
+      var color = (typeof d.color === 'string' && d.color.length > 0) ? d.color : '#f59e0b';
+      if (map.getLayer('next-stop-pulse')) {
+        map.setPaintProperty('next-stop-pulse','circle-color', color);
+        map.setPaintProperty('next-stop-pulse','circle-stroke-color', color);
+      }
+      if (map.getLayer('next-stop-core')) {
+        map.setPaintProperty('next-stop-core','circle-stroke-color', color);
+      }
     }
     if (d.type === 'updateDriver' && map.getSource('driver')) {
       if (!d.location) {
@@ -1291,7 +1306,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     initialCenter = [153.0251, -27.4698], initialZoom = 12,
     followDriver, onStopClick, onCameraIdle, onMapReady,
     onLassoComplete, drawingMode,
-    speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord,
+    speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord, nextStopColor,
   } = props;
 
   const webViewRef = useRef<WebView>(null);
@@ -1472,11 +1487,16 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   useEffect(() => {
     if (!mapReady) return;
     if (nextStopCoord && Array.isArray(nextStopCoord) && nextStopCoord.length >= 2) {
-      sendMsg({ type: 'setNextStop', lng: nextStopCoord[0], lat: nextStopCoord[1] });
+      sendMsg({
+        type: 'setNextStop',
+        lng: nextStopCoord[0],
+        lat: nextStopCoord[1],
+        color: nextStopColor || null,
+      });
     } else {
       sendMsg({ type: 'setNextStop', lng: null, lat: null });
     }
-  }, [nextStopCoord, mapReady, sendMsg]);
+  }, [nextStopCoord, nextStopColor, mapReady, sendMsg]);
 
   // ── Handle messages from WebView ──────────────────────────────────────────
   // Track last-fetched bbox key to suppress duplicate fetches across moveends.
