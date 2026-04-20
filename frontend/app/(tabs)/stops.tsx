@@ -136,7 +136,7 @@ export default function StopsScreen() {
           <View style={styles.stopInfo}>
             <View style={styles.stopNameRow}>
               <Text style={[styles.stopName, stop.completed && styles.textCompleted]} numberOfLines={1}>
-                {stop.name || 'Unnamed Stop'}
+                {stop.address || 'No address'}
               </Text>
               {stop.priority === 'high' && !stop.completed && (
                 <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(stop.priority) }]}>
@@ -148,11 +148,13 @@ export default function StopsScreen() {
               )}
             </View>
 
-            <Text style={[styles.stopAddress, stop.completed && styles.textCompleted]} numberOfLines={1}>
-              {stop.address}
-            </Text>
+            {stop.name && (
+              <Text style={[styles.stopAddress, stop.completed && styles.textCompleted]} numberOfLines={1}>
+                {stop.name}
+              </Text>
+            )}
 
-            {/* Meta Info Row */}
+            {/* Meta Info Row — weight · quantity · notes preview · time window */}
             <View style={styles.metaRow}>
               {/* Time Window */}
               {stop.time_window?.start && (
@@ -180,10 +182,13 @@ export default function StopsScreen() {
                 </View>
               )}
 
-              {/* Notes indicator */}
-              {stop.notes && (
-                <View style={styles.metaItem}>
-                  <Ionicons name="document-text-outline" size={12} color="#64748b" />
+              {/* Notes preview — show first line inline so driver sees context without opening modal */}
+              {!!stop.notes && (
+                <View style={[styles.metaItem, styles.metaItemNotes]}>
+                  <Ionicons name="document-text-outline" size={12} color="#f59e0b" />
+                  <Text style={[styles.metaText, { color: '#f59e0b' }]} numberOfLines={1}>
+                    {stop.notes}
+                  </Text>
                 </View>
               )}
             </View>
@@ -521,10 +526,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
+    columnGap: 10,
+    rowGap: 4,
   },
   metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 3,
+  },
+  metaItemNotes: {
+    flex: 1,
+    minWidth: 0,
   },
   metaText: {
     color: '#64748b',
