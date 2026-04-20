@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   FlatList,
+  TextInput,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +21,24 @@ export default function StopsScreen() {
   const router = useRouter();
   const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop } = useStopsStore();
   const [refreshing, setRefreshing] = React.useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Filter stops by name/address/notes while preserving each stop's
+  // ORIGINAL index — that's the parcel number the driver writes on the box,
+  // so it must NOT shift when the list is filtered.
+  const filteredStops = useMemo(() => {
+    const annotated = stops.map((stop, originalIndex) => ({ stop, originalIndex }));
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return annotated;
+    return annotated.filter(({ stop }) => {
+      const haystack = [
+        stop.name,
+        stop.address,
+        stop.notes,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [stops, searchQuery]);
 
   useEffect(() => {
     if (user) {
@@ -87,81 +106,82 @@ export default function StopsScreen() {
   };
 
   const renderItem = useCallback(
-    ({ item, index }: { item: Stop; index: number }) => {
-      
+    ({ item }: { item: { stop: Stop; originalIndex: number } }) => {
+      const { stop, originalIndex } = item;
       return (
         <TouchableOpacity
           style={[
             styles.stopCard,
-            item.completed && styles.stopCardCompleted,
+            stop.completed && styles.stopCardCompleted,
           ]}
-          onPress={() => router.push({ pathname: '/stop-detail', params: { id: item.id } })}
+          onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
           activeOpacity={0.8}
+          testID={`stop-card-${originalIndex + 1}`}
         >
-          {/* Stop Number */}
+          {/* Stop Number — always original position so parcel labels stay stable */}
           <View
             style={[
               styles.stopNumber,
-              { backgroundColor: item.completed ? '#10b981' : getPriorityColor(item.priority) },
+              { backgroundColor: stop.completed ? '#10b981' : getPriorityColor(stop.priority) },
             ]}
           >
-            {item.completed ? (
+            {stop.completed ? (
               <Ionicons name="checkmark" size={18} color="#fff" />
             ) : (
-              <Text style={styles.stopNumberText}>{(index ?? 0) + 1}</Text>
+              <Text style={styles.stopNumberText}>{originalIndex + 1}</Text>
             )}
           </View>
 
           {/* Stop Info */}
           <View style={styles.stopInfo}>
             <View style={styles.stopNameRow}>
-              <Text style={[styles.stopName, item.completed && styles.textCompleted]} numberOfLines={1}>
-                {item.name || 'Unnamed Stop'}
+              <Text style={[styles.stopName, stop.completed && styles.textCompleted]} numberOfLines={1}>
+                {stop.name || 'Unnamed Stop'}
               </Text>
-              {item.priority === 'high' && !item.completed && (
-                <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(item.priority) }]}>
-                  <Ionicons name="flag" size={10} color={getPriorityColor(item.priority)} />
-                  <Text style={[styles.priorityTagText, { color: getPriorityColor(item.priority) }]}>
+              {stop.priority === 'high' && !stop.completed && (
+                <View style={[styles.priorityTag, { backgroundColor: getPriorityBgColor(stop.priority) }]}>
+                  <Ionicons name="flag" size={10} color={getPriorityColor(stop.priority)} />
+                  <Text style={[styles.priorityTagText, { color: getPriorityColor(stop.priority) }]}>
                     HIGH
                   </Text>
                 </View>
               )}
             </View>
-            
-            <Text style={[styles.stopAddress, item.completed && styles.textCompleted]} numberOfLines={1}>
-              {item.address}
+
+            <Text style={[styles.stopAddress, stop.completed && styles.textCompleted]} numberOfLines={1}>
+              {stop.address}
             </Text>
-            
+
             {/* Meta Info Row */}
             <View style={styles.metaRow}>
               {/* Time Window */}
-              {item.time_window?.start && (
+              {stop.time_window?.start && (
                 <View style={styles.metaItem}>
                   <Ionicons name="time-outline" size={12} color="#64748b" />
                   <Text style={styles.metaText}>
-                    {item.time_window.start}{item.time_window.end ? `-${item.time_window.end}` : ''}
+                    {stop.time_window.start}{stop.time_window.end ? `-${stop.time_window.end}` : ''}
                   </Text>
                 </View>
               )}
-              
+
               {/* Weight */}
-              {item.weight && (
+              {stop.weight && (
                 <View style={styles.metaItem}>
                   <Ionicons name="scale-outline" size={12} color="#64748b" />
-                  <Text style={styles.metaText}>{item.weight}kg</Text>
+                  <Text style={styles.metaText}>{stop.weight}kg</Text>
                 </View>
               )}
-              
+
               {/* Quantity */}
-              {item.quantity && (
+              {stop.quantity && (
                 <View style={styles.metaItem}>
                   <Ionicons name="cube-outline" size={12} color="#64748b" />
-                  <Text style={styles.metaText}>×{item.quantity}</Text>
+                  <Text style={styles.metaText}>×{stop.quantity}</Text>
                 </View>
               )}
-              
+
               {/* Notes indicator */}
-              {item.notes && (
+              {stop.notes && (
                 <View style={styles.metaItem}>
                   <Ionicons name="document-text-outline" size={12} color="#64748b" />
                 </View>
@@ -247,10 +267,36 @@ export default function StopsScreen() {
             <Text style={styles.swipeHintText}>Swipe to complete or delete</Text>
           </View>
 
+          {/* Search bar — filters stops by name / address / notes */}
+          <View style={styles.searchRow}>
+            <View style={styles.searchWrap}>
+              <Ionicons name="search" size={16} color="#64748b" style={styles.searchIcon} />
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search name, address, notes…"
+                placeholderTextColor="#475569"
+                autoCorrect={false}
+                autoCapitalize="none"
+                testID="stops-search-input"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setSearchQuery('')}
+                  style={styles.searchClearBtn}
+                  testID="stops-search-clear"
+                >
+                  <Ionicons name="close-circle" size={18} color="#64748b" />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
           {/* List */}
           <FlatList
-            data={stops}
-            keyExtractor={(item) => item.id}
+            data={filteredStops}
+            keyExtractor={(item) => item.stop.id}
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
             refreshControl={
@@ -260,6 +306,17 @@ export default function StopsScreen() {
                 tintColor="#3b82f6"
                 colors={['#3b82f6']}
               />
+            }
+            ListEmptyComponent={
+              searchQuery.trim().length > 0 ? (
+                <View style={styles.noSearchResults} testID="stops-search-no-results">
+                  <Ionicons name="search-outline" size={32} color="#475569" />
+                  <Text style={styles.noSearchTitle}>No matches</Text>
+                  <Text style={styles.noSearchText}>
+                    No stops match &ldquo;{searchQuery.trim()}&rdquo;
+                  </Text>
+                </View>
+              ) : null
             }
           />
 
@@ -340,6 +397,50 @@ const styles = StyleSheet.create({
   swipeHintText: {
     color: '#64748b',
     fontSize: 12,
+  },
+  searchRow: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#f8fafc',
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  searchClearBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    marginLeft: 4,
+  },
+  noSearchResults: {
+    alignItems: 'center',
+    paddingTop: 48,
+    paddingHorizontal: 24,
+  },
+  noSearchTitle: {
+    color: '#cbd5e1',
+    fontSize: 16,
+    fontWeight: '600',
+    marginTop: 12,
+  },
+  noSearchText: {
+    color: '#64748b',
+    fontSize: 13,
+    marginTop: 4,
+    textAlign: 'center',
   },
   listContent: {
     padding: 16,
