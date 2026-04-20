@@ -112,8 +112,7 @@ export default function ImportScreen() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Upload failed');
+        throw new Error(await extractErrorMessage(response, 'Upload failed'));
       }
 
       const data = await response.json();
@@ -188,8 +187,7 @@ export default function ImportScreen() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Import failed');
+        throw new Error(await extractErrorMessage(response, 'Import failed'));
       }
 
       const result = await response.json();
