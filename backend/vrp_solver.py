@@ -1,22 +1,30 @@
 """
-High-Performance VRP Solver (CVRP / VRPTW)
-==========================================
+High-Performance VRP Solver (single-driver TSP-TW, multi-vehicle capable)
+=========================================================================
 
 Architected around Google OR-Tools' constraint-programming core with the
 Guided Local Search metaheuristic. Pairs with `osrm_matrix_service.py` to
 give a fully self-contained optimisation pipeline.
 
+⚠️  SINGLE-DRIVER BY DEFAULT
+    PathPilot is a solo-courier app: every real production route runs with
+    ONE driver / ONE vehicle, which reduces the VRP to a TSP-with-time-
+    windows. This module therefore defaults to `num_vehicles=1`. Multi-
+    vehicle mode is retained ONLY for offline experiments / CLI benchmarks;
+    DO NOT set `num_vehicles > 1` in any code path that serves an end user —
+    it will split their route across phantom drivers and break the app.
+
 WHEN TO USE THIS MODULE
 -----------------------
-    OK — fresh routing endpoints, experiments, CLI benchmarks, offline /
-    batch solves where you control the environment and inputs.
+    OK — fresh single-driver routing endpoints, tests, CLI benchmarks,
+    offline solves where you control inputs end-to-end.
 
 WHEN NOT TO USE IT
 ------------------
     NOT FOR — the main `/api/optimize` pipeline inside `server.py`, which
     already orchestrates 14 solver backends (OSRM, VROOM, OR-Tools, LKH,
-    Timefold, ILS, GA, etc.) through async plumbing + cache + fallbacks.
-    This module is a *clean reference* for VRP done correctly, not a
+    Timefold, ILS, GA, etc.) — all of them single-driver — through async
+    plumbing + cache + fallbacks. This module is a clean reference, not a
     drop-in replacement for that monolith.
 
 Design choices (short form)
@@ -144,8 +152,10 @@ class VRPSolver:
     ----------
     depot : int, default 0
         Node index of the depot. Every vehicle starts + ends here.
-    num_vehicles : int
-        Fleet size (upper bound — solver will try to use fewer).
+    num_vehicles : int, default **1** (single-driver TSP-TW)
+        Fleet size upper bound. **Keep at 1 for PathPilot end-user routes** —
+        this app is solo-courier, multi-vehicle would split the route across
+        phantom drivers. Only raise for offline fleet-benchmarking experiments.
     vehicle_capacity : int, optional
         Max demand per vehicle. Required if `.add_demands()` is called.
     time_limit_s : int, default 10
@@ -162,6 +172,12 @@ class VRPSolver:
     ) -> None:
         if num_vehicles < 1:
             raise ValueError("num_vehicles must be ≥ 1")
+        if num_vehicles > 1:
+            logger.warning(
+                "VRPSolver: num_vehicles=%d (multi-driver). PathPilot is "
+                "single-driver — multi-vehicle splits routes across phantom "
+                "drivers. Use only for offline benchmarks.", num_vehicles,
+            )
         self.depot = depot
         self.num_vehicles = num_vehicles
         self.vehicle_capacity = vehicle_capacity
