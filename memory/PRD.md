@@ -79,6 +79,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `_layout.tsx` still has the `checkForUpdateAsync → reloadAsync` flow in place — gated on `Updates.isEnabled`, so it no-ops cleanly while disabled. Will activate automatically when OTA is properly enabled later.
   - **Correct sequence for next time**: run `eas update:configure` FIRST (writes `url` + `runtimeVersion` into app.json against a real channel), then `eas build`.
 
+- [x] **EAS garbage-filename killer — permanent hardening** (2026-04-21):
+  - Root cause of the Apr 21 build failure: a 0-byte file with non-printable bytes in its name (`0190f84040d0c3394038`) reappeared at `/app/frontend/` top level, causing EAS's tar `lstat` to die during the "Compressing project files" phase.
+  - Removed the offending file, then hardened the pipeline so this class of bug can never silently slip through again:
+    1. `clean-garbage.js` no longer guards on `size===0` — any file with unprintable bytes in its name is nuked regardless of size (previous version would have left a non-empty corrupt file in place).
+    2. Added a `postinstall` hook in `package.json` → `clean:garbage` now runs automatically on every `yarn install`.
+    3. Added `yarn eas:build:android` which chains `deploy:preflight && eas build --platform android --profile preview` in one shot, so the preflight can't be accidentally skipped.
+  - Verified: planted two test garbage files (one 0-byte, one 17-byte, both with `\x01\x02` in the name) → `yarn clean:garbage` removed both. `yarn prebuild:check` passes clean.
+
 - [x] **Timefold gated behind `ENABLE_TIMEFOLD` env flag** (2026-04-20):
   - Production Kubernetes container logs were spammed by `timefold_solver import failed … JVM DLL not found` warnings because the production image doesn't ship the exact JDK layout Timefold's bundled JPype expects.
   - `server.py` — both the initial import AND the background JDK installer/self-heal are now gated on `ENABLE_TIMEFOLD=true`. Default is off → silent in production.

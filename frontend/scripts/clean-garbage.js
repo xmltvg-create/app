@@ -65,15 +65,19 @@ function scan(dirBuf) {
     if (!entry.isFile()) continue;
     if (!hasNonPrintable(nameBuf)) continue;
 
+    // Filename contains unprintable bytes → EAS `lstat` will choke during tar
+    // upload regardless of file size. Remove it unconditionally. (Previously
+    // we guarded on size===0; that left non-empty corrupt names able to break
+    // the build.)
     let stat;
-    try { stat = fs.statSync(fullBuf); } catch { continue; }
-    if (stat.size !== 0) continue;   // safety: don't nuke non-empty files
+    try { stat = fs.statSync(fullBuf); } catch { /* unreadable → still try to unlink */ }
 
     try {
       fs.unlinkSync(fullBuf);
       removed++;
+      const sizeStr = stat ? `${stat.size}B` : 'unreadable';
       console.log(
-        `[clean-garbage] removed 0-byte junk file (name-hex=${nameBuf.toString('hex')})`
+        `[clean-garbage] removed junk file (size=${sizeStr} name-hex=${nameBuf.toString('hex')})`
       );
     } catch (err) {
       console.warn(`[clean-garbage] failed to remove junk file: ${err.message}`);
