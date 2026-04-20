@@ -869,7 +869,10 @@ function initLayers() {
   // to give the driver an unmistakable sense of direction of travel at a glance.
   map.addLayer({
     id:'route-chase', type:'line', source:'route-upcoming',
-    paint:{'line-color':'#ffffff','line-width':2.5,'line-opacity':0.85,'line-dasharray':[0,4,3]},
+    // Bold neon yellow (high contrast against the blue upcoming line and
+    // any map style). Width/opacity bumped so the chasing chevrons are
+    // unmistakable even in direct sunlight on a phone screen.
+    paint:{'line-color':'#fde047','line-width':4,'line-opacity':1,'line-dasharray':[0,4,3]},
     layout:{'line-join':'round','line-cap':'round','visibility':'none'}
   });
 
@@ -878,16 +881,19 @@ function initLayers() {
   map.addLayer({id:'traveled-line',type:'line',source:'traveled',paint:{'line-color':'#22c55e','line-width':4,'line-opacity':0.7},layout:{'line-join':'round','line-cap':'round'}});
 
   // ── Driver source + (4) Navigation puck layer ───────────────────────────
+  // Puck scale is pumped to 2.5× the original icon-size so the driver's
+  // location is unmistakable on a 6" phone at 60 km/h. Pulse radius scales
+  // proportionally (22 → 55 px) to keep the halo proportional to the icon.
   map.addSource('driver',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
     id: 'driver-pulse', type: 'circle', source: 'driver',
-    paint: {'circle-radius':22,'circle-color':'rgba(59,130,246,0.12)','circle-stroke-width':0}
+    paint: {'circle-radius':55,'circle-color':'rgba(59,130,246,0.12)','circle-stroke-width':0}
   });
   map.addLayer({
     id: 'driver-puck', type: 'symbol', source: 'driver',
     layout: {
       'icon-image': 'nav-puck',
-      'icon-size': 1,
+      'icon-size': 2.5,
       'icon-rotate': ['coalesce', ['to-number', ['get', 'bearing']], 0],
       'icon-rotation-alignment': 'map',
       'icon-pitch-alignment': 'map',
