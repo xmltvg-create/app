@@ -26,9 +26,6 @@
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
-        "FOREGROUND_SERVICE",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE"
       ],
       "package": "com.xmltvg.pathpilot"
@@ -60,9 +57,9 @@
       "typedRoutes": true
     },
     "updates": {
-      "enabled": false,
+      "enabled": true,
       "fallbackToCacheTimeout": 0,
-      "checkAutomatically": "NEVER",
+      "checkAutomatically": "ON_LOAD",
       "url": "https://u.expo.dev/9e2548a1-6e51-4ae4-b8da-33eb0616460e"
     },
     "extra": {
