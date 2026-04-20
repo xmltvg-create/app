@@ -79,6 +79,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `_layout.tsx` still has the `checkForUpdateAsync → reloadAsync` flow in place — gated on `Updates.isEnabled`, so it no-ops cleanly while disabled. Will activate automatically when OTA is properly enabled later.
   - **Correct sequence for next time**: run `eas update:configure` FIRST (writes `url` + `runtimeVersion` into app.json against a real channel), then `eas build`.
 
+- [x] **ARM64 Hermes shim — `eas update` now works from the container** (2026-04-21):
+  - `eas update` was failing with `hermesc: ELF: not found / Syntax error: word unexpected (expecting ")")` because React Native 0.81 ships `node_modules/react-native/sdks/hermesc/linux64-bin/hermesc` as an x86_64 ELF, and our container runs on aarch64. The previous fork worked around this by telling the user to only use `eas build` (remote).
+  - Installed `qemu-user-static` + `binfmt-support` in the container. `binfmt_misc` can't be mounted in our restricted container, so transparent kernel translation isn't available — instead we wrap the binary.
+  - Added `scripts/patch-hermesc-arm64.js`: renames `hermesc` → `hermesc.x86_64` and drops in a 3-line shell script that `exec`s `qemu-x86_64-static hermesc.x86_64 "$@"`. No-ops on x86_64 hosts. Idempotent. Added to `postinstall` so it survives `yarn install`.
+  - Verified end-to-end: `eas update --branch production --message "Route line: cobalt blue with white casing" --platform android --non-interactive` → published successfully. Update ID `019dabc7-4f3e-709f-a838-f2b30f992bb0` on branch `production`, runtime `1.0.0`. Dashboard: https://expo.dev/accounts/xxmltvguides-organization/projects/routed/updates/52cba7da-2c65-42c9-a64c-dede6f0f0827
+
 - [x] **EAS OTA (expo-updates) fully wired** (2026-04-21):
   - Confirmed the `production` channel (`019daad9-ecee-7ecb-94a5-634a460eed23`) exists + is Active on Expo's servers and is pointed at the `production` branch.
   - `app.json` has `updates.enabled: true`, `updates.url: https://u.expo.dev/9e2548a1-6e51-4ae4-b8da-33eb0616460e`, `runtimeVersion.policy: "appVersion"` — matches the EAS project ID.
