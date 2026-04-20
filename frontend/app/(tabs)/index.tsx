@@ -205,6 +205,12 @@ export default function RouteScreen() {
   const proximityNotifiedRef = useRef<number>(-1);
   const navigationDataRef = useRef<NavigationData | null>(null);
   const currentLegIndexRef = useRef<number>(0);
+  // Snapshot of the route's stop IDs (in order) at the moment nav was last
+  // stopped. Used to decide whether a restart should resume at the previous
+  // index or start fresh at stop 1.  Same sequence → resume.  Changed →
+  // reset (the driver has re-optimised, added/removed stops, etc.).
+  const lastNavRouteSignatureRef = useRef<string | null>(null);
+  const lastNavLegIndexRef = useRef<number>(0);
   const currentLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const updateLiveRouteRef = useRef<(location: { latitude: number; longitude: number }) => void | Promise<void>>(() => {});
   const autoRerouteLockRef = useRef<boolean>(false);
@@ -1064,9 +1070,17 @@ export default function RouteScreen() {
       }
     }
     
-    // Reset to first stop when starting navigation
-    setCurrentLegIndex(0);
-    currentLegIndexRef.current = 0;
+    // Resume where the driver left off if they're restarting the SAME route.
+    // Signature is the ordered list of stop IDs — if the stops or their
+    // sequence changed (re-optimised, added, deleted), we fall back to 0.
+    const currentSignature = stops.map((s: any) => s.id).join('|');
+    const sameRoute = lastNavRouteSignatureRef.current === currentSignature
+                      && stops.length > 0;
+    const resumeIdx = sameRoute
+      ? Math.max(0, Math.min(lastNavLegIndexRef.current, stops.length - 1))
+      : 0;
+    setCurrentLegIndex(resumeIdx);
+    currentLegIndexRef.current = resumeIdx;
     if (userLocation) {
       initialLocationRef.current = userLocation;
     }
@@ -1117,6 +1131,11 @@ export default function RouteScreen() {
   };
 
   const stopNavigation = () => {
+    // Snapshot the current position so the driver can resume here if they
+    // restart this same route later. We key by an ordered list of stop IDs;
+    // if stops / order change, `startNavigation` will fall back to 0.
+    lastNavLegIndexRef.current = currentLegIndexRef.current;
+    lastNavRouteSignatureRef.current = stops.map((s: any) => s.id).join('|');
     stopLiveTracking();
     setViewMode('planning');
     setIsNavigating(false);
