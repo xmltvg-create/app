@@ -104,7 +104,11 @@ function buildHtml(center: [number, number], zoom: number): string {
   *{margin:0;padding:0;box-sizing:border-box}
   body,html,#map{width:100%;height:100%;overflow:hidden}
   #draw-overlay{position:absolute;top:0;left:0;right:0;bottom:0;z-index:999;display:none;touch-action:none}
+  /* HUD is hidden — the NavigationPanel overlay rendered by React Native
+     already shows speed / ETA / distance / turn-banner. Keeping the DOM
+     element for progress-ring paint updates but making it invisible. */
   .hud{position:absolute;bottom:16px;left:16px;right:16px;background:rgba(0,0,0,0.78);
+       display:none;
     color:#fff;border-radius:12px;padding:10px 14px;font-family:-apple-system,system-ui,sans-serif;
     font-size:14px;display:none;z-index:10;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
   .hud .row{display:flex;justify-content:space-between;align-items:center}
