@@ -312,6 +312,13 @@ var _easeInFlight = false;
 var _tileCache = {};
 var _tileLoading = false;
 var _backendUrl = '${process.env.EXPO_PUBLIC_BACKEND_URL || ''}';
+// Cache guards: skip redundant setData() calls when the set of visible tile
+// keys hasn't changed. Prevents a per-moveend GPU re-upload of thousands of
+// building extrusions during driving mode (easeTo fires moveend every ~400ms).
+var _lastBuildingsKey = '';
+var _lastParcelsKey = '';
+var _lastAddressesKey = '';
+var _moveendTimer = null;
 var _stopsFeatures = []; // stored copy of stops data for point-in-polygon
 var _stopsVersion = 0; // monotonic counter to bust MapLibre symbol cache
 var _fullRouteCoords = []; // full route polyline — used for ghost-split in driving mode
@@ -503,14 +510,22 @@ function loadBuildingTiles(){
   var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
   var allFeatures=[];
   var pending=[];
+  var keys=[];
   for(var x=xMin;x<=xMax;x++){
     for(var y=yMin;y<=yMax;y++){
       var key=z+'/'+x+'/'+y;
+      keys.push(key);
       if(_tileCache[key]){allFeatures=allFeatures.concat(_tileCache[key]);continue;}
       pending.push(key);
     }
   }
+  var viewKey=keys.join('|');
   if(pending.length===0){
+    // Short-circuit: if the visible tile set is identical to the last write,
+    // skip setData — re-uploading thousands of extrusions per moveend causes
+    // the map to flicker and starves the JS thread during driving mode.
+    if(viewKey===_lastBuildingsKey) return;
+    _lastBuildingsKey=viewKey;
     if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
     return;
   }
@@ -525,6 +540,7 @@ function loadBuildingTiles(){
         done++;
         if(done===pending.length){
           _tileLoading=false;
+          _lastBuildingsKey=viewKey;
           if(map.getSource('buildings-self'))map.getSource('buildings-self').setData({type:'FeatureCollection',features:allFeatures});
           post({type:'log',msg:'buildingTiles loaded: '+allFeatures.length+' features from '+(pending.length)+' tiles'});
         }
@@ -545,14 +561,19 @@ function loadParcelTiles(){
   var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
   var allFeatures=[];
   var pending=[];
+  var keys=[];
   for(var x=xMin;x<=xMax;x++){
     for(var y=yMin;y<=yMax;y++){
       var key=z+'/'+x+'/'+y;
+      keys.push(key);
       if(_parcelCache[key]){allFeatures=allFeatures.concat(_parcelCache[key]);continue;}
       pending.push(key);
     }
   }
+  var viewKey=keys.join('|');
   if(pending.length===0){
+    if(viewKey===_lastParcelsKey) return;
+    _lastParcelsKey=viewKey;
     if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
     return;
   }
@@ -567,6 +588,7 @@ function loadParcelTiles(){
         done++;
         if(done===pending.length){
           _parcelLoading=false;
+          _lastParcelsKey=viewKey;
           if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
           post({type:'log',msg:'parcelTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
         }
@@ -582,14 +604,19 @@ function loadAddressTiles(){
   var yMin=latToTileY(b.getNorth(),z),yMax=latToTileY(b.getSouth(),z);
   var allFeatures=[];
   var pending=[];
+  var keys=[];
   for(var x=xMin;x<=xMax;x++){
     for(var y=yMin;y<=yMax;y++){
       var key=z+'/'+x+'/'+y;
+      keys.push(key);
       if(_addressCache[key]){allFeatures=allFeatures.concat(_addressCache[key]);continue;}
       pending.push(key);
     }
   }
+  var viewKey=keys.join('|');
   if(pending.length===0){
+    if(viewKey===_lastAddressesKey) return;
+    _lastAddressesKey=viewKey;
     if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
     return;
   }
@@ -604,6 +631,7 @@ function loadAddressTiles(){
         done++;
         if(done===pending.length){
           _addressLoading=false;
+          _lastAddressesKey=viewKey;
           if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
           post({type:'log',msg:'addressTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
         }
@@ -775,12 +803,19 @@ function initLayers() {
   });
 
   // Auto-load building tiles on camera move
+  // Debounced: in driving mode easeTo fires moveend every ~400ms. We only want
+  // to load tiles once the camera has been still for ~350ms — this prevents
+  // stacking tile-fetch + setData storms that flicker the map.
   map.on('moveend',function(){
-    var c=map.getCenter();
-    post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});
-    loadBuildingTiles();
-    loadParcelTiles();
-    loadAddressTiles();
+    if(_moveendTimer) clearTimeout(_moveendTimer);
+    _moveendTimer=setTimeout(function(){
+      _moveendTimer=null;
+      var c=map.getCenter();
+      post({type:'cameraIdle',lng:c.lng,lat:c.lat,zoom:map.getZoom()});
+      loadBuildingTiles();
+      loadParcelTiles();
+      loadAddressTiles();
+    },350);
   });
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});

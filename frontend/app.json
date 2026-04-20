@@ -69,8 +69,6 @@
       }
     },
     "owner": "xxmltvguides-organization",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    }
+    "runtimeVersion": "1.0.0"
   }
 }
