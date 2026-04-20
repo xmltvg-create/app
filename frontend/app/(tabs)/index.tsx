@@ -1135,10 +1135,22 @@ export default function RouteScreen() {
       const matchIdx = freshLegs.findIndex(
         (leg: any) => leg?.to_stop?.id === lastNavActiveStopIdRef.current,
       );
-      if (matchIdx >= 0 && matchIdx !== resumeIdx) {
-        setCurrentLegIndex(matchIdx);
-        currentLegIndexRef.current = matchIdx;
-        progressObserverRef.current.setLegIndex(matchIdx);
+      if (matchIdx >= 0) {
+        if (matchIdx !== resumeIdx) {
+          setCurrentLegIndex(matchIdx);
+          currentLegIndexRef.current = matchIdx;
+          progressObserverRef.current.setLegIndex(matchIdx);
+        }
+        // Friendly confirmation — "Resumed at stop #N". Use the stop's original
+        // order (1-indexed as shown on the map pin) so it matches what the
+        // driver sees on-screen.
+        const resumedStop = freshLegs[matchIdx]?.to_stop;
+        if (resumedStop) {
+          const orderNum = typeof resumedStop.order === 'number'
+            ? resumedStop.order + 1 // backend orders are 0-indexed; pins show 1-indexed
+            : null;
+          setResumeToast(orderNum ? `Resumed at stop #${orderNum}` : 'Resumed');
+        }
       }
     }
     setShowAlgorithmPicker(false);
@@ -1994,10 +2006,14 @@ export default function RouteScreen() {
   // Snapshot of the most recently dismissed action so we can offer "Undo" for 5s.
   const [undoToast, setUndoToast] = useState<{ action: QueueAction; label: string } | null>(null);
   const undoToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [resumeToast, setResumeToast] = useState<string | null>(null);
+  const resumeToastOpacity = useRef(new Animated.Value(0)).current;
+  const resumeToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoToastOpacity = useRef(new Animated.Value(0)).current;
   // Clear any pending timer on unmount
   useEffect(() => () => {
     if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+    if (resumeToastTimerRef.current) clearTimeout(resumeToastTimerRef.current);
   }, []);
   // Fade the toast in/out when it appears/disappears
   useEffect(() => {
@@ -2007,6 +2023,19 @@ export default function RouteScreen() {
       useNativeDriver: true,
     }).start();
   }, [undoToast, undoToastOpacity]);
+  // Resume toast: 1.5s green pill confirming the driver's active stop was
+  // restored. Fades in fast, lingers, fades out. Auto-clears.
+  useEffect(() => {
+    Animated.timing(resumeToastOpacity, {
+      toValue: resumeToast ? 1 : 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+    if (resumeToast) {
+      if (resumeToastTimerRef.current) clearTimeout(resumeToastTimerRef.current);
+      resumeToastTimerRef.current = setTimeout(() => setResumeToast(null), 1500);
+    }
+  }, [resumeToast, resumeToastOpacity]);
   const queuedCount = pendingSyncIds.size;
 
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
@@ -2443,6 +2472,19 @@ export default function RouteScreen() {
             >
               <Text style={styles.undoToastBtnText}>Undo</Text>
             </TouchableOpacity>
+          </View>
+        </Animated.View>
+      )}
+      {/* Resume toast — 1.5s green pill confirming we restored the driver's
+          active stop when they re-entered navigation. */}
+      {resumeToast && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.resumeToastWrap, { top: insets.top + 12, opacity: resumeToastOpacity }]}
+        >
+          <View style={styles.resumeToast} data-testid="resume-toast">
+            <Ionicons name="checkmark-circle" size={16} color="#dcfce7" />
+            <Text style={styles.resumeToastText} numberOfLines={1}>{resumeToast}</Text>
           </View>
         </Animated.View>
       )}
@@ -3388,6 +3430,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.5,
+  },
+  resumeToastWrap: {
+    position: 'absolute',
+    left: 0, right: 0,
+    alignItems: 'center',
+    zIndex: 10002,
+    elevation: 12,
+  },
+  resumeToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: 'rgba(22, 163, 74, 0.95)', // green-600
+    borderWidth: 1,
+    borderColor: 'rgba(134, 239, 172, 0.4)',
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  resumeToastText: {
+    color: '#f0fdf4',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   celebrationCard: {
     position: 'absolute',
