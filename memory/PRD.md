@@ -73,10 +73,11 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Main Actions reordered to **Failed | Delivered | Skip** with text labels on the side buttons (were icon-only; both looked "negative"). Delivered stays the visually-dominant primary button.
   - Tightened vertical padding (`16 → 14` top, `12 → 10` between rows) to reclaim ~15 px of screen.
 
-- [x] **EAS Update / OTA enabled** (2026-04-20):
-  - `app.json` — flipped `updates.enabled: true`, set `url: https://u.expo.dev/9fc0bd68-319e-4ba8-8339-1d0d10c8e78f`, `checkAutomatically: ON_LOAD`, added `runtimeVersion: { policy: "appVersion" }` (runtime is tied to `app.version` so native bumps don't poison the update channel).
-  - `app/_layout.tsx` — replaced the no-op `handleUpdateError` stub with a real `checkForUpdateAsync → fetchUpdateAsync → reloadAsync` flow on app launch. Skips in dev / Expo Go / web. Non-fatal on failure.
-  - After a **one-time rebuild** of the APK (`eas build --platform android --profile preview`), all future JS/TS changes ship via `eas update --branch production` — no more APK rebuilds for code fixes.
+- [x] **EAS Update / OTA — reverted** (2026-04-20, lesson learned):
+  - Attempted to enable OTA by manually editing `app.json` (`updates.url`, `runtimeVersion.policy`). Caused the Prebuild phase on EAS to fail because the update channel didn't exist on Expo's servers yet (`eas update:configure` is what creates it).
+  - Reverted `app.json` → `updates.enabled: false`, removed `runtimeVersion` block. Build unblocked.
+  - `_layout.tsx` still has the `checkForUpdateAsync → reloadAsync` flow in place — gated on `Updates.isEnabled`, so it no-ops cleanly while disabled. Will activate automatically when OTA is properly enabled later.
+  - **Correct sequence for next time**: run `eas update:configure` FIRST (writes `url` + `runtimeVersion` into app.json against a real channel), then `eas build`.
 
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
