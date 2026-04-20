@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "check:props": "node ./scripts/check-props.js",
     "clean:garbage": "node ./scripts/clean-garbage.js",
-    "prebuild:check": "expo prebuild --no-install --platform android --clean && rm -rf android",
+    "prebuild:check": "CI=true expo prebuild --no-install --platform android --clean && rm -rf android",
     "deploy:preflight": "node ./scripts/clean-garbage.js && node ./scripts/check-props.js && echo '[preflight] OK — safe to deploy'"
   },
   "dependencies": {
