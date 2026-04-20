@@ -135,6 +135,14 @@ const GroupedStopsList: React.FC<{
                     <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
                   </View>
                 )}
+                {stop.notes && stop.notes.trim() ? (
+                  <View style={styles.stopNoteBadge} testID={`stop-note-badge-${stop.id}`}>
+                    <Ionicons name="document-text" size={11} color="#b45309" />
+                    <Text style={styles.stopNoteBadgeText} numberOfLines={1}>
+                      {stop.notes.trim()}
+                    </Text>
+                  </View>
+                ) : null}
                 {stop.weight ? <Text style={styles.stopWeight}>{stop.weight} kg</Text> : null}
               </View>
             </Pressable>
@@ -529,6 +537,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${item.id}`}>
                               <Ionicons name="warning-outline" size={12} color="#f59e0b" />
                               <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
+                            </View>
+                          ) : null}
+                          {item.notes && item.notes.trim() ? (
+                            <View style={styles.stopNoteBadge} testID={`stop-note-badge-${item.id}`}>
+                              <Ionicons name="document-text" size={11} color="#b45309" />
+                              <Text style={styles.stopNoteBadgeText} numberOfLines={1}>
+                                {item.notes.trim()}
+                              </Text>
                             </View>
                           ) : null}
                         </View>
@@ -994,6 +1010,26 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
+  },
+  stopNoteBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    borderRadius: 8,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 6,
+    gap: 5,
+  },
+  stopNoteBadgeText: {
+    color: '#92400e',
+    fontSize: 11,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   dragListContainer: {
     flex: 1,
