@@ -211,6 +211,29 @@ export default function RouteScreen() {
   // reset (the driver has re-optimised, added/removed stops, etc.).
   const lastNavRouteSignatureRef = useRef<string | null>(null);
   const lastNavLegIndexRef = useRef<number>(0);
+
+  // Hydrate the resume-position refs from AsyncStorage once per mount so the
+  // driver can close the app overnight and still pick up where they left off.
+  // Stored payload: { signature: string, legIndex: number, savedAt: number }.
+  // The 48-hour freshness window prevents surprise resumes from routes the
+  // driver has long since forgotten — after that we start at stop 1 cleanly.
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem('pathpilot:navResume');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const ageMs = Date.now() - (parsed?.savedAt || 0);
+        if (ageMs > 48 * 60 * 60 * 1000) return; // stale — ignore
+        if (typeof parsed?.signature === 'string' && typeof parsed?.legIndex === 'number') {
+          lastNavRouteSignatureRef.current = parsed.signature;
+          lastNavLegIndexRef.current = parsed.legIndex;
+        }
+      } catch {
+        /* corrupt JSON — silently ignore; driver just starts at 0 */
+      }
+    })();
+  }, []);
   const currentLocationRef = useRef<{ latitude: number; longitude: number; heading?: number } | null>(null);
   const updateLiveRouteRef = useRef<(location: { latitude: number; longitude: number }) => void | Promise<void>>(() => {});
   const autoRerouteLockRef = useRef<boolean>(false);
@@ -1136,6 +1159,16 @@ export default function RouteScreen() {
     // if stops / order change, `startNavigation` will fall back to 0.
     lastNavLegIndexRef.current = currentLegIndexRef.current;
     lastNavRouteSignatureRef.current = stops.map((s: any) => s.id).join('|');
+    // Persist across app-kill restarts too — 48 h freshness window enforced
+    // on hydrate so we never surprise the driver with a stale resume.
+    AsyncStorage.setItem(
+      'pathpilot:navResume',
+      JSON.stringify({
+        signature: lastNavRouteSignatureRef.current,
+        legIndex: lastNavLegIndexRef.current,
+        savedAt: Date.now(),
+      }),
+    ).catch(() => { /* best-effort — resume still works in-memory this session */ });
     stopLiveTracking();
     setViewMode('planning');
     setIsNavigating(false);
