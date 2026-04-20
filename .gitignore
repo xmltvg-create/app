@@ -84,3 +84,12 @@ model.patch
 queensland.osm.pbf
 queensland.osrm*
 osrm-backend/
+-e 
+# Environment and credential files
+.env
+.env.*
+*.env
+credentials.json
+*.pem
+*.key
+.credentials
