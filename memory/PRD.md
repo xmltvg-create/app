@@ -79,6 +79,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `_layout.tsx` still has the `checkForUpdateAsync → reloadAsync` flow in place — gated on `Updates.isEnabled`, so it no-ops cleanly while disabled. Will activate automatically when OTA is properly enabled later.
   - **Correct sequence for next time**: run `eas update:configure` FIRST (writes `url` + `runtimeVersion` into app.json against a real channel), then `eas build`.
 
+- [x] **Timefold gated behind `ENABLE_TIMEFOLD` env flag** (2026-04-20):
+  - Production Kubernetes container logs were spammed by `timefold_solver import failed … JVM DLL not found` warnings because the production image doesn't ship the exact JDK layout Timefold's bundled JPype expects.
+  - `server.py` — both the initial import AND the background JDK installer/self-heal are now gated on `ENABLE_TIMEFOLD=true`. Default is off → silent in production.
+  - `backend/.env` — added `ENABLE_TIMEFOLD=true` locally so the dev container keeps running Timefold (already has a working JDK cache).
+  - Also added an early `load_dotenv()` call right before the flag check so the env var is read correctly at module-import time (before the main `load_dotenv` further down).
+  - Impact: production logs now clean of the 3× startup warning. Timefold is 1 of 14 solvers; the other 13 (OR-Tools, VROOM, LKH-3, ILS, NN, 2-opt, ALNS, etc.) remain available.
+
 - [x] **Ultimate Driving Mode -- hooks fully integrated** (2026-04-16):
   - `useNavigationCamera` wired: 250ms GPS subscription for smooth 3D POV camera, bypasses React prop latency
   - `useGeofenceArrival` wired: haversine 50m trigger, Set-deduped per-stopId, replaces inline proximity check in `updateLiveRoute`

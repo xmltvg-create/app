@@ -81,18 +81,35 @@ except Exception as _alns_exc:
 
 TIMEFOLD_AVAILABLE = False
 TIMEFOLD_IMPORT_ERROR: Optional[str] = None
+
+# Timefold is one of 14 VRP solvers and is disabled by default — it needs a
+# JDK + matching libjvm.so path which varies across container images. Set
+# ENABLE_TIMEFOLD=true in the environment to opt back in (dev only).
+# NB: load .env first so this flag is read correctly at module import time
+#     (the main load_dotenv() further below runs after this block).
 try:
-    import os as _os_tf
-    _os_tf.environ.setdefault("JAVA_HOME", "/usr/lib/jvm/java-17-openjdk-arm64")
-    from timefold_solver import timefold_optimize
-    TIMEFOLD_AVAILABLE = True
-except Exception as _tf_exc:
-    TIMEFOLD_IMPORT_ERROR = str(_tf_exc)
+    from dotenv import load_dotenv as _tf_load_dotenv
+    _tf_load_dotenv(Path(__file__).parent / '.env')
+except Exception:
+    pass
+_TIMEFOLD_ENABLED = os.environ.get("ENABLE_TIMEFOLD", "false").lower() in ("true", "1", "yes", "on")
+
+if _TIMEFOLD_ENABLED:
+    try:
+        import os as _os_tf
+        _os_tf.environ.setdefault("JAVA_HOME", "/usr/lib/jvm/java-17-openjdk-arm64")
+        from timefold_solver import timefold_optimize
+        TIMEFOLD_AVAILABLE = True
+    except Exception as _tf_exc:
+        TIMEFOLD_IMPORT_ERROR = str(_tf_exc)
+        timefold_optimize = None
+else:
     timefold_optimize = None
 
 # Self-heal: if the Java JDK is missing (production image), apt-get install it
 # in the background, then lazy-reimport timefold_solver. Takes ~60s on first run.
-if not TIMEFOLD_AVAILABLE:
+# Skipped entirely when ENABLE_TIMEFOLD is off (the default) — keeps prod logs clean.
+if _TIMEFOLD_ENABLED and not TIMEFOLD_AVAILABLE:
     try:
         from install_native_solvers import ensure_timefold_installed_background
 
