@@ -617,7 +617,7 @@ function loadAddressTiles(){
   if(pending.length===0){
     if(viewKey===_lastAddressesKey) return;
     _lastAddressesKey=viewKey;
-    if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
+    if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:tagAddressesWithStops(allFeatures)});
     return;
   }
   _addressLoading=true;
@@ -632,10 +632,39 @@ function loadAddressTiles(){
         if(done===pending.length){
           _addressLoading=false;
           _lastAddressesKey=viewKey;
-          if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:allFeatures});
+          if(map.getSource('addresses'))map.getSource('addresses').setData({type:'FeatureCollection',features:tagAddressesWithStops(allFeatures)});
           post({type:'log',msg:'addressTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
         }
       });
+  });
+}
+
+// Tag each address feature with isStop=true when its point falls within
+// ~25 m of one of the driver's stops. Used by the address-label-stops layer
+// to render delivery-target numbers bolder/bigger than the rest of the block.
+// ~25 m ≈ 0.00022 degrees of latitude; longitude scales by cos(lat).
+function tagAddressesWithStops(features){
+  var stops = (_stopsFeatures||[]).filter(function(s){return s&&s.geometry&&s.geometry.coordinates;});
+  if(!stops.length||!features.length) return features;
+  var RADIUS_DEG = 0.00022; // ≈ 25 m
+  var R2 = RADIUS_DEG*RADIUS_DEG;
+  return features.map(function(f){
+    if(!f||!f.geometry||!f.geometry.coordinates) return f;
+    var c = f.geometry.coordinates;
+    var lng = c[0], lat = c[1];
+    var cosLat = Math.cos(lat*Math.PI/180) || 1;
+    var isStop = false;
+    for (var i=0;i<stops.length;i++){
+      var sc = stops[i].geometry.coordinates;
+      var dx = (sc[0]-lng)*cosLat;
+      var dy = (sc[1]-lat);
+      if (dx*dx + dy*dy < R2) { isStop = true; break; }
+    }
+    // Preserve existing properties; overwrite isStop each pass.
+    var np = {};
+    for (var k in f.properties) np[k] = f.properties[k];
+    np.isStop = isStop;
+    return {type:'Feature',geometry:f.geometry,properties:np};
   });
 }
 
@@ -746,15 +775,16 @@ function initLayers() {
   map.addSource('parcels',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
     id:'parcels-fill', type:'fill', source:'parcels', minzoom:15,
-    paint:{'fill-color':'#f59e0b','fill-opacity':0.12},
+    paint:{'fill-color':'#9ca3af','fill-opacity':0.03},
     layout:{'visibility':'none'}
   });
   map.addLayer({
     id:'parcels-line', type:'line', source:'parcels', minzoom:15,
     paint:{
-      'line-color':'#dc2626',
-      'line-width':['interpolate',['linear'],['zoom'],15,1.2,17,2.0],
-      'line-opacity':0.95,
+      // Faint grey — driver-friendly, doesn't fight with stop pins or route
+      'line-color':'#6b7280',
+      'line-width':['interpolate',['linear'],['zoom'],15,0.6,17,1.0],
+      'line-opacity':0.55,
     },
     layout:{'visibility':'none'}
   });
@@ -766,30 +796,48 @@ function initLayers() {
 
   // ── QLD Property Addresses (street numbers) ────────────────────────────
   map.addSource('addresses',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  // Non-stop numbers — the neighbourhood context. Muted so your active
+  // delivery targets stand out.
   map.addLayer({
     id:'address-label', type:'symbol', source:'addresses', minzoom:15.5,
+    filter:['!=',['get','isStop'],true],
     layout:{
       'text-field':['get','street_number'],
-      // Bigger at medium zoom so drivers can read from the car without
-      // needing to zoom in further. Scales up slightly at street level.
       'text-size':['interpolate',['linear'],['zoom'],15.5,11,17,13,19,15],
       'text-font':['Noto Sans Bold'],
-      // Force rendering — MapLibre's default collision detection culls
-      // dense label clusters (a suburban tile can have 400+ numbers) which
-      // is exactly what made this look "broken". Accept the occasional
-      // overlap; drivers want to see every number they can.
       'text-allow-overlap':true,
       'text-ignore-placement':true,
       'text-offset':[0,0.3],
       'visibility':'none'
     },
     paint:{
-      'text-color':'#1e3a5f',
+      'text-color':'#64748b', // slate-500 — quiet, readable
       'text-halo-color':'#ffffff',
-      'text-halo-width':1.8,
-      // Fade in between 15.5 and 16 so toggling at slightly lower zoom
-      // doesn't pop all at once.
-      'text-opacity':['interpolate',['linear'],['zoom'],15.5,0.7,16,1],
+      'text-halo-width':1.6,
+      'text-opacity':['interpolate',['linear'],['zoom'],15.5,0.65,16,0.85],
+    }
+  });
+  // Stop numbers — your actual delivery targets. Bigger, bolder, coloured to
+  // match the stop-pin red so they pop over the muted context.
+  map.addLayer({
+    id:'address-label-stops', type:'symbol', source:'addresses', minzoom:15,
+    filter:['==',['get','isStop'],true],
+    layout:{
+      'text-field':['get','street_number'],
+      'text-size':['interpolate',['linear'],['zoom'],15,13,17,17,19,20],
+      'text-font':['Noto Sans Bold'],
+      'text-allow-overlap':true,
+      'text-ignore-placement':true,
+      'text-offset':[0,0.3],
+      'visibility':'none',
+      'symbol-sort-key':0, // render above non-stop labels
+    },
+    paint:{
+      'text-color':'#b91c1c', // red-700 — matches stop pin
+      'text-halo-color':'#ffffff',
+      'text-halo-width':2.4,
+      'text-halo-blur':0.2,
+      'text-opacity':1,
     }
   });
 
@@ -1080,6 +1128,15 @@ function processMessage(d) {
       map.getSource('stops').setData(fc);
       // Force symbol layer to re-evaluate icon-image expression
       map.triggerRepaint();
+      // Re-tag visible addresses so the bold "stop-number" layer reflects the
+      // new stops set (added, deleted, re-optimised). If addresses aren't
+      // loaded yet this is a no-op.
+      try {
+        var addrSrc = map.getSource('addresses');
+        if (addrSrc && addrSrc._data && addrSrc._data.features && addrSrc._data.features.length) {
+          addrSrc.setData({type:'FeatureCollection',features:tagAddressesWithStops(addrSrc._data.features)});
+        }
+      } catch(e) {}
       post({type:'log',msg:'updateStops: '+fc.features.length+' features (v'+_v+')'});
       // Only fitBounds on initial load (version 1), not on refinements
       if (_v === 1 && fc.features.length > 0) {
@@ -1358,6 +1415,7 @@ function processMessage(d) {
       if(map.getLayer('parcels-line')) map.setLayoutProperty('parcels-line','visibility',vis);
       if(map.getLayer('parcels-label')) map.setLayoutProperty('parcels-label','visibility',vis);
       if(map.getLayer('address-label')) map.setLayoutProperty('address-label','visibility',vis);
+      if(map.getLayer('address-label-stops')) map.setLayoutProperty('address-label-stops','visibility',vis);
       if(_parcelsVisible){ loadParcelTiles(); loadAddressTiles(); }
       else {
         if(map.getSource('parcels')) map.getSource('parcels').setData({type:'FeatureCollection',features:[]});
