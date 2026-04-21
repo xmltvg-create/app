@@ -48,6 +48,7 @@ import {
   SECTION_COLORS, ALERT_TYPES,
 } from '../../src/utils/route';
 import { RouteProgressObserver } from '../../src/utils/RouteProgressObserver';
+import { findResumeLegIndex } from '../../src/utils/resumeNavigation';
 import { useNavigationTTS } from '../../src/hooks/useNavigationTTS';
 import { useNavigationCamera } from '../../src/hooks/useNavigationCamera';
 import { useGeofenceArrival, GeofenceStop } from '../../src/hooks/useGeofenceArrival';
@@ -1130,31 +1131,29 @@ export default function RouteScreen() {
 
     // Re-align currentLegIndex by the SAVED stop ID. The backend rebuilds legs
     // from the new GPS and filters out completed stops, so the numeric index
-    // captured before the exit may now point at a different stop. Find the
-    // leg whose to_stop.id matches what was active last time. We use the data
-    // returned directly from the fetch (not the ref) because state hasn't
-    // propagated to the ref yet on this tick.
+    // captured before the exit may now point at a different stop. The pure
+    // helper `findResumeLegIndex` is unit-tested in scripts/test-resume-navigation.js.
     if (sameRoute && lastNavActiveStopIdRef.current) {
       const freshLegs = freshData?.legs || [];
-      const matchIdx = freshLegs.findIndex(
-        (leg: any) => leg?.to_stop?.id === lastNavActiveStopIdRef.current,
-      );
-      if (matchIdx >= 0) {
-        if (matchIdx !== resumeIdx) {
-          setCurrentLegIndex(matchIdx);
-          currentLegIndexRef.current = matchIdx;
-          progressObserverRef.current.setLegIndex(matchIdx);
-        }
-        // Friendly confirmation — "Resumed at stop #N". Use the stop's original
-        // order (1-indexed as shown on the map pin) so it matches what the
-        // driver sees on-screen.
-        const resumedStop = freshLegs[matchIdx]?.to_stop;
-        if (resumedStop) {
-          const orderNum = typeof resumedStop.order === 'number'
-            ? resumedStop.order + 1 // backend orders are 0-indexed; pins show 1-indexed
-            : null;
-          setResumeToast(orderNum ? `Resumed at stop #${orderNum}` : 'Resumed');
-        }
+      const matchIdx = findResumeLegIndex({
+        savedStopId: lastNavActiveStopIdRef.current,
+        freshLegs,
+        fallbackIdx: resumeIdx,
+        sameRoute: true,
+      });
+      if (matchIdx !== resumeIdx) {
+        setCurrentLegIndex(matchIdx);
+        currentLegIndexRef.current = matchIdx;
+        progressObserverRef.current.setLegIndex(matchIdx);
+      }
+      // Friendly confirmation — "Resumed at stop #N". Only show the toast
+      // when we actually matched the saved stop (not when we fell back).
+      const matchedStop = freshLegs[matchIdx]?.to_stop;
+      if (matchedStop && matchedStop.id === lastNavActiveStopIdRef.current) {
+        const orderNum = typeof matchedStop.order === 'number'
+          ? matchedStop.order + 1 // backend orders are 0-indexed; pins show 1-indexed
+          : null;
+        setResumeToast(orderNum ? `Resumed at stop #${orderNum}` : 'Resumed');
       }
     }
     setShowAlgorithmPicker(false);
