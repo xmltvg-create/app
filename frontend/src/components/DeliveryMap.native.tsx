@@ -767,15 +767,30 @@ function initLayers() {
   // ── QLD Property Addresses (street numbers) ────────────────────────────
   map.addSource('addresses',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
-    id:'address-label', type:'symbol', source:'addresses', minzoom:16,
+    id:'address-label', type:'symbol', source:'addresses', minzoom:15.5,
     layout:{
       'text-field':['get','street_number'],
-      'text-size':['interpolate',['linear'],['zoom'],16,10,18,13],
-      'text-font':['Noto Sans Bold'],      'text-allow-overlap':false,
+      // Bigger at medium zoom so drivers can read from the car without
+      // needing to zoom in further. Scales up slightly at street level.
+      'text-size':['interpolate',['linear'],['zoom'],15.5,11,17,13,19,15],
+      'text-font':['Noto Sans Bold'],
+      // Force rendering — MapLibre's default collision detection culls
+      // dense label clusters (a suburban tile can have 400+ numbers) which
+      // is exactly what made this look "broken". Accept the occasional
+      // overlap; drivers want to see every number they can.
+      'text-allow-overlap':true,
+      'text-ignore-placement':true,
       'text-offset':[0,0.3],
       'visibility':'none'
     },
-    paint:{'text-color':'#1e3a5f','text-halo-color':'#ffffff','text-halo-width':1.8}
+    paint:{
+      'text-color':'#1e3a5f',
+      'text-halo-color':'#ffffff',
+      'text-halo-width':1.8,
+      // Fade in between 15.5 and 16 so toggling at slightly lower zoom
+      // doesn't pop all at once.
+      'text-opacity':['interpolate',['linear'],['zoom'],15.5,0.7,16,1],
+    }
   });
 
   // ── House numbers (global, zoom ≥ 17.5) ────────────────────────────────
