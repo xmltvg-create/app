@@ -746,12 +746,16 @@ function initLayers() {
   map.addSource('parcels',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
     id:'parcels-fill', type:'fill', source:'parcels', minzoom:15,
-    paint:{'fill-color':'#f59e0b','fill-opacity':0.06},
+    paint:{'fill-color':'#f59e0b','fill-opacity':0.12},
     layout:{'visibility':'none'}
   });
   map.addLayer({
     id:'parcels-line', type:'line', source:'parcels', minzoom:15,
-    paint:{'line-color':'#f59e0b','line-width':['interpolate',['linear'],['zoom'],15,0.8,17,1.5],'line-opacity':0.7},
+    paint:{
+      'line-color':'#dc2626',
+      'line-width':['interpolate',['linear'],['zoom'],15,1.2,17,2.0],
+      'line-opacity':0.95,
+    },
     layout:{'visibility':'none'}
   });
   map.addLayer({
