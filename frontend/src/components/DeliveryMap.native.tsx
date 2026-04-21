@@ -1146,6 +1146,19 @@ function processMessage(d) {
       _routeProgressKm = 0;
       _routeTotalKm = 0;
       map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+      // Restore layer visibility to match _drivingMode. The route-completion
+      // celebration hides 'route-line' (and shows 'route-completed-line') even
+      // in planning mode; if the driver then starts a new route we need to
+      // un-hide the correct layers or the new polyline renders into nothing.
+      if (map.getLayer('route-line')) {
+        map.setLayoutProperty('route-line','visibility', _drivingMode ? 'none' : 'visible');
+      }
+      if (map.getLayer('route-completed-line')) {
+        map.setLayoutProperty('route-completed-line','visibility', _drivingMode ? 'visible' : 'none');
+      }
+      if (map.getLayer('route-upcoming-line')) {
+        map.setLayoutProperty('route-upcoming-line','visibility', _drivingMode ? 'visible' : 'none');
+      }
       // In driving mode the user sees route-upcoming / route-completed (not
       // 'route' which is hidden). Seed the split sources with the new leg so
       // the polyline immediately shows the NEW destination instead of the
