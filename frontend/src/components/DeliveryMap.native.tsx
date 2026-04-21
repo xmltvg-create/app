@@ -788,11 +788,6 @@ function initLayers() {
     },
     layout:{'visibility':'none'}
   });
-  map.addLayer({
-    id:'parcels-label', type:'symbol', source:'parcels', minzoom:17,
-    layout:{'text-field':['get','lotplan'],'text-size':10,'text-font':['Noto Sans Regular'],'text-allow-overlap':false,'visibility':'none'},
-    paint:{'text-color':'#92400e','text-halo-color':'#ffffff','text-halo-width':1.5}
-  });
 
   // ── QLD Property Addresses (street numbers) ────────────────────────────
   map.addSource('addresses',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
@@ -1413,7 +1408,6 @@ function processMessage(d) {
       var vis = _parcelsVisible ? 'visible' : 'none';
       if(map.getLayer('parcels-fill')) map.setLayoutProperty('parcels-fill','visibility',vis);
       if(map.getLayer('parcels-line')) map.setLayoutProperty('parcels-line','visibility',vis);
-      if(map.getLayer('parcels-label')) map.setLayoutProperty('parcels-label','visibility',vis);
       if(map.getLayer('address-label')) map.setLayoutProperty('address-label','visibility',vis);
       if(map.getLayer('address-label-stops')) map.setLayoutProperty('address-label-stops','visibility',vis);
       if(_parcelsVisible){ loadParcelTiles(); loadAddressTiles(); }
@@ -1541,7 +1535,6 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           var vis=_parcelsVisible?'visible':'none';
           if(map.getLayer('parcels-fill'))map.setLayoutProperty('parcels-fill','visibility',vis);
           if(map.getLayer('parcels-line'))map.setLayoutProperty('parcels-line','visibility',vis);
-          if(map.getLayer('parcels-label'))map.setLayoutProperty('parcels-label','visibility',vis);
           if(map.getLayer('address-label'))map.setLayoutProperty('address-label','visibility',vis);
           if(_parcelsVisible){loadParcelTiles();loadAddressTiles();}
           else{
