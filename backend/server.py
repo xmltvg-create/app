@@ -6921,101 +6921,12 @@ import math as _math
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 
-# ── Parcel tile cache (in-memory, keyed by z/x/y) ────────────────────────────
-_parcel_cache: Dict[str, Any] = {}
-_PARCEL_ARCGIS_URL = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/4/query"
-
-def _tile_to_bbox(z: int, x: int, y: int):
-    """Convert tile coordinates to lng/lat bounding box."""
-    n = 2.0 ** z
-    lon_min = x / n * 360.0 - 180.0
-    lon_max = (x + 1) / n * 360.0 - 180.0
-    lat_max = _math.degrees(_math.atan(_math.sinh(_math.pi * (1 - 2 * y / n))))
-    lat_min = _math.degrees(_math.atan(_math.sinh(_math.pi * (1 - 2 * (y + 1) / n))))
-    return lon_min, lat_min, lon_max, lat_max
-
-@api_router.get("/tiles/parcels/{z}/{x}/{y}.json")
-async def get_parcel_tile(z: int, x: int, y: int):
-    """Proxy QLD cadastral parcels from ArcGIS MapServer with caching."""
-    empty = b'{"type":"FeatureCollection","features":[]}'
-    headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
-    # Only serve at zoom 15+
-    if z < 15:
-        return Response(content=empty, media_type="application/json", headers=headers)
-    cache_key = f"{z}/{x}/{y}"
-    if cache_key in _parcel_cache:
-        return Response(content=_parcel_cache[cache_key], media_type="application/json", headers=headers)
-    lon_min, lat_min, lon_max, lat_max = _tile_to_bbox(z, x, y)
-    params = {
-        "where": "1=1",
-        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
-        "geometryType": "esriGeometryEnvelope",
-        "inSR": "4326",
-        "outSR": "4326",
-        "outFields": "lotplan,lot,plan,locality,lot_area,parcel_typ",
-        "f": "geojson",
-        "resultRecordCount": "2000",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-            resp = await client.get(_PARCEL_ARCGIS_URL, params=params)
-            if resp.status_code == 200:
-                # Verify response is actually GeoJSON (upstream sometimes returns HTML maintenance pages with 200)
-                ct = resp.headers.get("content-type", "")
-                if "json" in ct.lower() or resp.content.lstrip().startswith(b"{"):
-                    data = resp.content
-                    _parcel_cache[cache_key] = data
-                    return Response(content=data, media_type="application/json", headers=headers)
-                logger.warning("Parcel upstream returned 200 but non-JSON (likely maintenance page). CT=%s", ct)
-            else:
-                logger.warning("Parcel upstream %s returned HTTP %s for %s — QLD portal may be down", _PARCEL_ARCGIS_URL, resp.status_code, cache_key)
-    except Exception as e:
-        logger.warning(f"Parcel tile fetch failed {cache_key}: {e}")
-    # Do NOT cache empty responses — lets the endpoint auto-recover when upstream returns.
-    upstream_down_headers = {**headers, "X-Upstream-Status": "unavailable", "Cache-Control": "public, max-age=60"}
-    return Response(content=empty, media_type="application/json", headers=upstream_down_headers)
-
-# ── Address tiles (street numbers) ────────────────────────────────────────
-_address_cache: Dict[str, Any] = {}
-_ADDRESS_ARCGIS_URL = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query"
-
-@api_router.get("/tiles/addresses/{z}/{x}/{y}.json")
-async def get_address_tile(z: int, x: int, y: int):
-    """Proxy QLD property addresses from ArcGIS MapServer with caching."""
-    empty = b'{"type":"FeatureCollection","features":[]}'
-    headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600"}
-    if z < 16:
-        return Response(content=empty, media_type="application/json", headers=headers)
-    cache_key = f"addr/{z}/{x}/{y}"
-    if cache_key in _address_cache:
-        return Response(content=_address_cache[cache_key], media_type="application/json", headers=headers)
-    lon_min, lat_min, lon_max, lat_max = _tile_to_bbox(z, x, y)
-    params = {
-        "where": "1=1",
-        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
-        "geometryType": "esriGeometryEnvelope",
-        "inSR": "4326",
-        "outSR": "4326",
-        "outFields": "street_number,street_name,street_type,locality,lotplan",
-        "f": "geojson",
-        "resultRecordCount": "2000",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-            resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
-            if resp.status_code == 200:
-                ct = resp.headers.get("content-type", "")
-                if "json" in ct.lower() or resp.content.lstrip().startswith(b"{"):
-                    data = resp.content
-                    _address_cache[cache_key] = data
-                    return Response(content=data, media_type="application/json", headers=headers)
-                logger.warning("Address upstream returned 200 but non-JSON. CT=%s", ct)
-            else:
-                logger.warning("Address upstream %s returned HTTP %s for %s — QLD portal may be down", _ADDRESS_ARCGIS_URL, resp.status_code, cache_key)
-    except Exception as e:
-        logger.warning(f"Address tile fetch failed {cache_key}: {e}")
-    upstream_down_headers = {**headers, "X-Upstream-Status": "unavailable", "Cache-Control": "public, max-age=60"}
-    return Response(content=empty, media_type="application/json", headers=upstream_down_headers)
+# ── Parcels + Address tiles moved to routes/tiles.py ───────────────────────
+# The /api/tiles/parcels/* and /api/tiles/addresses/* endpoints live in
+# routes/tiles.py now. Include them on the shared api_router here so the
+# /api prefix is preserved without touching clients.
+from routes.tiles import router as tiles_router
+api_router.include_router(tiles_router)
 
 # ── House-number bbox query ────────────────────────────────────────────────
 # Fetches address points in a lon/lat bbox for the driving-mode property-number
