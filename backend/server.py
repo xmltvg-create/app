@@ -7039,6 +7039,12 @@ _OVERPASS_ENDPOINTS = [
     "https://overpass.kumi.systems/api/interpreter",      # community mirror
     "https://overpass.private.coffee/api/interpreter",    # second community mirror
 ]
+# Remembers the most-recently-successful mirror so subsequent requests skip
+# dead primaries and go straight to the one that worked. `overpass-api.de`
+# returns 406 for us persistently (request-rate / user-agent heuristic) while
+# `kumi.systems` stays healthy; without this we'd burn ~300 ms per lookup
+# hitting the dead mirror every time, which adds up across a delivery shift.
+_OVERPASS_LAST_OK: Optional[str] = None
 
 
 async def _fetch_housenumbers_overpass(
@@ -7053,7 +7059,7 @@ async def _fetch_housenumbers_overpass(
     Also honours `_OVERPASS_FAIL_UNTIL` — if we recently hit timeouts we
     short-circuit and return None immediately so the driver's map stays fluid.
     """
-    global _OVERPASS_FAIL_UNTIL
+    global _OVERPASS_FAIL_UNTIL, _OVERPASS_LAST_OK
     import time as _t
     now = _t.monotonic()
     if now < _OVERPASS_FAIL_UNTIL:
@@ -7067,9 +7073,17 @@ async def _fetch_housenumbers_overpass(
         f'node["addr:housenumber"]({lat_min},{lon_min},{lat_max},{lon_max});'
         f'out {max(50, min(limit, 1000))};'
     )
+    # Reorder so the most-recently-successful mirror is tried FIRST. Keeps
+    # dead mirrors last so we skip their 300 ms failed roundtrip on every
+    # subsequent request. If last-ok is stale (mirror now down) we fall back
+    # to the rest of the list as normal.
+    endpoints = list(_OVERPASS_ENDPOINTS)
+    if _OVERPASS_LAST_OK and _OVERPASS_LAST_OK in endpoints:
+        endpoints.remove(_OVERPASS_LAST_OK)
+        endpoints.insert(0, _OVERPASS_LAST_OK)
     any_attempted = False
     any_succeeded = False
-    for url in _OVERPASS_ENDPOINTS:
+    for url in endpoints:
         remaining = deadline - _t.monotonic()
         if remaining < 1.5:
             break  # budget exhausted — don't start another attempt
@@ -7082,6 +7096,7 @@ async def _fetch_housenumbers_overpass(
                     continue
                 data = resp.json()
                 any_succeeded = True
+                _OVERPASS_LAST_OK = url  # remember for next call
         except Exception as e:
             logger.warning("Overpass endpoint %s failed: %s", url, e)
             continue
