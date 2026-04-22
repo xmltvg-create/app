@@ -3448,7 +3448,8 @@ async def cluster_first_optimize(
     # Step 3 & 4: Optimize within each cluster and stitch
     all_optimized: List[dict] = []
     previous_exit_global = start_index
-    per_cluster_time = max(5, time_limit_seconds // max(1, len(ordered_clusters)))
+    # per_cluster_time kept as reference for future time-budgeted cluster solves.
+    _ = max(5, time_limit_seconds // max(1, len(ordered_clusters)))
 
     for ci, cluster_indices in enumerate(ordered_clusters):
         cluster_stops = [stops[gi] for gi in cluster_indices]
@@ -4211,9 +4212,10 @@ async def mapbox_optimize(stops: List[dict], current_latitude: float = None, cur
     if len(all_coords) <= 12:
         coordinates = ";".join(all_coords)
         
-        # Determine source/destination indices
-        source_idx = 0 if current_latitude else "any"
-        
+        # Source index determined by current_latitude presence — reserved for
+        # future Mapbox calls that explicitly pin a non-first origin.
+        _ = 0 if current_latitude else "any"
+
         params = {
             "access_token": MAPBOX_TOKEN,
             "source": "first",
@@ -4537,9 +4539,9 @@ def assign_stops_to_hub_segments(stops: List[dict], hubs: List[dict], current_lo
     # Sort hubs by their order
     sorted_hubs = sorted(hubs, key=lambda h: h['order'])
     
-    # Create segment boundaries (list of tuples: start_point, end_point)
-    # First segment starts from current location or will be determined later
-    segment_boundaries = []
+    # Segment boundaries (start_point, end_point) tuples were previously
+    # collected here; kept as docstring-only intent since downstream uses
+    # the full `waypoints` list instead.
     
     # Build waypoints list: [start] + hubs
     waypoints = []
@@ -5232,7 +5234,7 @@ async def optimize_route(
                 route_indices = [stops.index(s) for s in nn_result]
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
-                reasoning = f"VROOM+OR-Tools failed, used 2-Opt fallback"
+                reasoning = "VROOM+OR-Tools failed, used 2-Opt fallback"
 
     elif algorithm_used == "ortools":
         try:
@@ -5285,12 +5287,12 @@ async def optimize_route(
                 indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
                 optimized_stops = [stops[i] for i in indices]
                 reasoning = f"VROOM→OR-Tools failed ({str(e)[:60]}), OR-Tools cold-start fallback"
-            except Exception as e2:
+            except Exception:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
                 route_indices = [stops.index(s) for s in nn_result]
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
-                reasoning = f"VROOM+OR-Tools both failed, used 2-Opt fallback"
+                reasoning = "VROOM+OR-Tools both failed, used 2-Opt fallback"
 
     elif algorithm_used == "nearest_neighbor":
         optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
@@ -5354,7 +5356,7 @@ async def optimize_route(
                 route_indices = [stops.index(s) for s in nn_result]
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
-                reasoning = f"LKH+OR-Tools failed, 2-Opt fallback"
+                reasoning = "LKH+OR-Tools failed, 2-Opt fallback"
 
     elif algorithm_used == "vroom_lkh_3opt":
         try:
@@ -5386,7 +5388,7 @@ async def optimize_route(
             route_indices = [stops.index(s) for s in nn_result]
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
-            reasoning = f"VROOM+LKH+3opt failed, 2-Opt fallback"
+            reasoning = "VROOM+LKH+3opt failed, 2-Opt fallback"
 
     elif algorithm_used == "timefold":
         try:
@@ -5407,7 +5409,7 @@ async def optimize_route(
                 route_indices = [stops.index(s) for s in nn_result]
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
-                reasoning = f"Timefold+OR-Tools failed, 2-Opt fallback"
+                reasoning = "Timefold+OR-Tools failed, 2-Opt fallback"
 
     elif algorithm_used == "three_opt":
         nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
@@ -5670,7 +5672,6 @@ def _analyze_route_characteristics(stops: List[dict], distance_matrix: List[List
 
     avg_dist = sum(all_dists) / len(all_dists) if all_dists else 0
     max_dist = max(all_dists) if all_dists else 0
-    min_dist = min(all_dists) if all_dists else 0
 
     # Geographic spread: max distance between any two stops
     spread_km = max_dist
@@ -5721,7 +5722,7 @@ def _recommend_algorithm(chars: Dict[str, Any]) -> Dict[str, Any]:
     n = chars["stop_count"]
     cluster_ratio = chars.get("cluster_ratio", 0.5)
     cluster_count = chars.get("cluster_count", 1)
-    complexity = chars.get("complexity", "medium")
+    # complexity = chars.get("complexity", "medium")  # reserved for future tuning
 
     if n < 2:
         return {"algorithm": "none", "confidence": 1.0, "reasoning": "Need at least 2 stops"}
@@ -5843,7 +5844,7 @@ def compute_route_quality_metrics(stops: List[dict], distance_matrix: List[List[
     longest_leg = max(legs) if legs else 0.0
     shortest_leg = min(legs) if legs else 0.0
     mean_leg = sum(legs) / len(legs) if legs else 0.0
-    variance = sum((l - mean_leg) ** 2 for l in legs) / len(legs) if legs else 0.0
+    variance = sum((leg - mean_leg) ** 2 for leg in legs) / len(legs) if legs else 0.0
 
     # Cluster coherence: ratio of sequential neighbor distances vs random shuffle average
     total_dist = sum(legs)
@@ -6716,7 +6717,7 @@ async def create_alert(alert_data: AlertCreate, request: Request):
         user = None
         try:
             user = await get_current_user(request)
-        except:
+        except Exception:
             pass
         
         # Check for duplicate alerts nearby (within 100 meters)
