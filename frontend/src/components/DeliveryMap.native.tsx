@@ -548,10 +548,25 @@ function loadBuildingTiles(){
   });
 }
 
+// Tile caches — bounded to prevent the WebView from blowing through memory
+// during long delivery runs. After ~15 stops across different suburbs we were
+// holding megabytes of unused tile GeoJSON, causing MapLibre to stall mid-run.
+// Keep hot tiles (recently accessed) and evict the rest FIFO-style.
 var _parcelCache={};
+var _parcelCacheKeys=[]; // FIFO order of insertion — oldest first
+var _addressCache={};
+var _addressCacheKeys=[];
+var _TILE_CACHE_MAX=64; // ≈ 6 MB worst case per cache at ~100 KB/tile
+function _cachePut(cache, keys, key, value){
+  if (!(key in cache)) keys.push(key);
+  cache[key] = value;
+  while (keys.length > _TILE_CACHE_MAX) {
+    var evict = keys.shift();
+    if (evict !== key) delete cache[evict];
+  }
+}
 var _parcelLoading=false;
 var _parcelsVisible=false;
-var _addressCache={};
 var _addressLoading=false;
 function loadParcelTiles(){
   if(!_parcelsVisible||!_backendUrl||_parcelLoading||!map||!map.getZoom||map.getZoom()<15) return;
@@ -582,15 +597,15 @@ function loadParcelTiles(){
   pending.forEach(function(key){
     fetch(_backendUrl+'/api/tiles/parcels/'+key+'.json')
       .then(function(r){return r.json();})
-      .then(function(fc){_parcelCache[key]=fc.features||[];allFeatures=allFeatures.concat(_parcelCache[key]);})
-      .catch(function(){_parcelCache[key]=[];})
+      .then(function(fc){_cachePut(_parcelCache,_parcelCacheKeys,key,fc.features||[]);allFeatures=allFeatures.concat(_parcelCache[key]);})
+      .catch(function(){_cachePut(_parcelCache,_parcelCacheKeys,key,[]);})
       .finally(function(){
         done++;
         if(done===pending.length){
           _parcelLoading=false;
           _lastParcelsKey=viewKey;
           if(map.getSource('parcels'))map.getSource('parcels').setData({type:'FeatureCollection',features:allFeatures});
-          post({type:'log',msg:'parcelTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles'});
+          post({type:'log',msg:'parcelTiles loaded: '+allFeatures.length+' features from '+pending.length+' tiles (cache='+_parcelCacheKeys.length+')'});
         }
       });
   });
@@ -625,8 +640,8 @@ function loadAddressTiles(){
   pending.forEach(function(key){
     fetch(_backendUrl+'/api/tiles/addresses/'+key+'.json')
       .then(function(r){return r.json();})
-      .then(function(fc){_addressCache[key]=fc.features||[];allFeatures=allFeatures.concat(_addressCache[key]);})
-      .catch(function(){_addressCache[key]=[];})
+      .then(function(fc){_cachePut(_addressCache,_addressCacheKeys,key,fc.features||[]);allFeatures=allFeatures.concat(_addressCache[key]);})
+      .catch(function(){_cachePut(_addressCache,_addressCacheKeys,key,[]);})
       .finally(function(){
         done++;
         if(done===pending.length){
