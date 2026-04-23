@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stop } from '../../store/stopsStore';
 import { ViewMode } from '../../types/route';
 import { formatDistance, getManeuverIcon, getGeocodeMetadataEntries } from '../../utils/route';
+import { stopPinNumber } from '../../utils/stopPinNumber';
 
 interface NavigationPanelProps {
   viewMode: ViewMode;
@@ -492,7 +493,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
                       isFailed && styles.jumpMenuNumFailed,
                       isCurrent && styles.jumpMenuNumCurrent,
                     ]}>
-                      <Text style={styles.jumpMenuNumText}>{idx + 1}</Text>
+                      <Text style={styles.jumpMenuNumText}>{stopPinNumber(s, idx + 1)}</Text>
                     </View>
                     <View style={{ flex: 1, marginLeft: 12 }}>
                       <Text style={styles.jumpMenuName} numberOfLines={1}>

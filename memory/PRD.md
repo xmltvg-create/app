@@ -13,6 +13,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Absolute stop-numbering eradication** (2026-04-23):
+  - Goal: every UI surface that paints a stop number must match the map-pin sprite (`stop-${order}`) — no array-index drift when stops are filtered/reordered.
+  - `NavigationPanel.tsx` — imported `stopPinNumber` (was already called on L121 but never imported → runtime crash risk); jump-menu badge now `stopPinNumber(leg.to_stop, idx + 1)`.
+  - `Sidebar.tsx` — all three badge sites (single-stop row, grouped-stop header, drag-mode fallback) now use `stopPinNumber(stop, runningIndex + 1)`.
+  - `app/stop-detail.tsx` — migrated the inline `stop.order + 1` fallback to the shared helper so all four surfaces (bottom-sheet, resume overlay, jump-menu, detail) share one source of truth.
+  - Verified: `yarn run deploy:preflight` clean, OTA published to `production` (update ID `019dbb13-c182-7654-9468-548b8e49ec8b`).
+
 ## Completed Features
 - [x] Stop management, Route optimization, Navigation, Route History
 - [x] DeliveryMap (web + native), Driver marker, Driving mode, HUD

@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useStopsStore, Stop } from '../src/store/stopsStore';
+import { stopPinNumber } from '../src/utils/stopPinNumber';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -28,11 +29,10 @@ export default function StopDetailScreen() {
   const stop = stops.find((s) => s.id === id);
   const stopIndex = stops.findIndex((s) => s.id === id);
   // Map-pin sprite uses `stop-${order}`, so the pin label = order + 1.
-  // Prefer the immutable DB `order` field over the volatile findIndex position
-  // so this detail view stays in lock-step with the pin the user tapped.
-  const stopNumber = (stop && typeof stop.order === 'number')
-    ? stop.order + 1
-    : stopIndex + 1;
+  // Shared helper keeps this detail view in lock-step with the bottom-sheet
+  // badge, resume toast, and jump-menu — all driven off immutable DB `order`
+  // rather than volatile array positions.
+  const stopNumber = stopPinNumber(stop, stopIndex + 1);
 
   if (!stop) {
     return (
