@@ -27,6 +27,12 @@ export default function StopDetailScreen() {
   
   const stop = stops.find((s) => s.id === id);
   const stopIndex = stops.findIndex((s) => s.id === id);
+  // Map-pin sprite uses `stop-${order}`, so the pin label = order + 1.
+  // Prefer the immutable DB `order` field over the volatile findIndex position
+  // so this detail view stays in lock-step with the pin the user tapped.
+  const stopNumber = (stop && typeof stop.order === 'number')
+    ? stop.order + 1
+    : stopIndex + 1;
 
   if (!stop) {
     return (
@@ -135,7 +141,7 @@ export default function StopDetailScreen() {
         >
           <Ionicons name="chevron-back" size={24} color="#f8fafc" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Stop #{stopIndex + 1}</Text>
+        <Text style={styles.headerTitle}>Stop #{stopNumber}</Text>
         <TouchableOpacity 
           style={styles.headerButton} 
           onPress={handleEdit}
@@ -158,7 +164,7 @@ export default function StopDetailScreen() {
               {stop.completed ? (
                 <Ionicons name="checkmark" size={24} color="#fff" />
               ) : (
-                <Text style={styles.stopBadgeText}>{stopIndex + 1}</Text>
+                <Text style={styles.stopBadgeText}>{stopNumber}</Text>
               )}
             </View>
             
