@@ -22,6 +22,7 @@ Design notes
 from __future__ import annotations
 
 import asyncio
+import gzip
 import logging
 import os
 import sqlite3
@@ -34,6 +35,11 @@ logger = logging.getLogger("server")
 _DB_PATH = os.environ.get("TILE_CACHE_DB", "/app/tiles/qld_cache.db")
 _MAX_ROWS = 200_000  # ~200 MB at avg 1 KB per tile — plenty for QLD.
 _WRITES_BETWEEN_PURGES = 500
+# gzip magic: rows written by the gzip-aware `put()` start with b"\x1f\x8b".
+# Older rows (if any) start with `{` or a PNG/PBF magic — so the discriminator
+# is zero-ambiguity and we can layer gzip in without a DB migration.
+_GZIP_MAGIC = b"\x1f\x8b"
+_GZIP_MIN_BYTES = 512  # Below this size, gzip overhead is a net loss.
 
 _conn: Optional[sqlite3.Connection] = None
 _writes_since_purge = 0
@@ -98,15 +104,38 @@ def _get_sync(key: str, max_age_s: Optional[float]) -> Optional[tuple[bytes, str
     data, ct, fetched_at = row
     if max_age_s is not None and (time.time() - fetched_at) > max_age_s:
         return None  # stale — caller refetches
-    return bytes(data), ct
+    raw = bytes(data)
+    # Transparent gunzip: rows written after the gzip-on-write change start
+    # with 0x1f 0x8b, older rows don't. The discriminator is safe because
+    # neither JSON (`{`) nor PNG (`\x89PNG`) nor PBF (`\x08` varints) share
+    # this magic.
+    if raw[:2] == _GZIP_MAGIC:
+        try:
+            raw = gzip.decompress(raw)
+        except Exception as e:
+            # Extremely unlikely — corrupted row. Treat as miss so the
+            # caller re-fetches upstream and overwrites the bad entry.
+            logger.warning("tile_cache.get(%s): gzip decompress failed: %s", key, e)
+            return None
+    return raw, ct
 
 
 def _put_sync(key: str, data: bytes, content_type: str) -> None:
     conn = _get_conn()
+    # Gzip only when the payload is big enough to outweigh the header +
+    # write cost. PBF fonts and PNG sprites are already compressed, so
+    # double-compression wastes CPU — skip them.
+    body = data
+    if (len(data) >= _GZIP_MIN_BYTES
+            and not content_type.startswith("image/")
+            and "protobuf" not in content_type):
+        compressed = gzip.compress(data, compresslevel=6)
+        if len(compressed) < len(data):
+            body = compressed
     conn.execute(
         "INSERT OR REPLACE INTO tile_cache (key, data, content_type, fetched_at) "
         "VALUES (?, ?, ?, ?)",
-        (key, data, content_type, time.time()),
+        (key, body, content_type, time.time()),
     )
     conn.commit()
     _purge_if_oversized(conn)
