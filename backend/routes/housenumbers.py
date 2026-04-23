@@ -20,15 +20,10 @@ import httpx
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
+from ._constants import QLD_ADDRESS_ARCGIS_URL
+
 logger = logging.getLogger("server")
 router = APIRouter()
-
-# Shared upstream URL — intentionally duplicated from routes/tiles.py. Future
-# refactor: lift into a `routes/constants.py` once a 3rd module needs it.
-_ADDRESS_ARCGIS_URL = (
-    "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/"
-    "PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query"
-)
 
 # ── Response cache (FIFO) ─────────────────────────────────────────────────
 _HOUSENUMBER_CACHE: Dict[str, bytes] = {}
@@ -178,7 +173,7 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
     if now_mono >= _ARCGIS_FAIL_UNTIL:
         try:
             async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-                resp = await client.get(_ADDRESS_ARCGIS_URL, params=params)
+                resp = await client.get(QLD_ADDRESS_ARCGIS_URL, params=params)
                 if resp.status_code == 200:
                     try:
                         payload = resp.json()

@@ -14,21 +14,14 @@ from typing import Dict
 import httpx
 from fastapi import APIRouter, Response
 
+from ._constants import QLD_PARCEL_ARCGIS_URL, QLD_ADDRESS_ARCGIS_URL
+
 logger = logging.getLogger("server")
 router = APIRouter()
 
 # ── Module-level caches (in-memory, keyed by z/x/y) ────────────────────────
 _parcel_cache: Dict[str, bytes] = {}
 _address_cache: Dict[str, bytes] = {}
-
-_PARCEL_ARCGIS_URL = (
-    "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/"
-    "PlanningCadastre/LandParcelPropertyFramework/MapServer/4/query"
-)
-_ADDRESS_ARCGIS_URL = (
-    "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/"
-    "PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query"
-)
 
 _EMPTY = b'{"type":"FeatureCollection","features":[]}'
 _OK_HEADERS = {
@@ -98,7 +91,7 @@ async def get_parcel_tile(z: int, x: int, y: int):
     if cache_key in _parcel_cache:
         return Response(content=_parcel_cache[cache_key], media_type="application/json", headers=_OK_HEADERS)
     data = await _fetch_arcgis_tile(
-        _PARCEL_ARCGIS_URL, z, x, y,
+        QLD_PARCEL_ARCGIS_URL, z, x, y,
         fields="lotplan,lot,plan,locality,lot_area,parcel_typ",
     )
     if data is not None:
@@ -117,7 +110,7 @@ async def get_address_tile(z: int, x: int, y: int):
     if cache_key in _address_cache:
         return Response(content=_address_cache[cache_key], media_type="application/json", headers=_OK_HEADERS)
     data = await _fetch_arcgis_tile(
-        _ADDRESS_ARCGIS_URL, z, x, y,
+        QLD_ADDRESS_ARCGIS_URL, z, x, y,
         fields="street_number,street_name,street_type,locality,lotplan",
     )
     if data is not None:
