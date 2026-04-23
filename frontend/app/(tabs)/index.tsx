@@ -384,8 +384,17 @@ export default function RouteScreen() {
         .join(';');
       
       const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
+      if (!response.ok) {
+        // Backend returned 4xx/5xx (e.g. OSRM down, Mapbox refused) — clear
+        // the stats so the HUD never shows a stale distance from an older
+        // stop list. Otherwise drivers stare at a "705 km" number that no
+        // longer matches the current route.
+        console.warn(`fetchRouteDirections: backend returned ${response.status}`);
+        setRouteStats(null);
+        return;
+      }
       const data = await response.json();
-      
+
       if (data.geometry) {
         setRouteGeometry(data.geometry);
         setRouteStats({
@@ -394,10 +403,16 @@ export default function RouteScreen() {
         });
         // Cache for offline use
         offline.cacheRouteGeometry(data.geometry);
+      } else {
+        // Backend returned 200 but no usable route (e.g. `{error:"No route found"}`).
+        // Clear stats for the same reason as above.
+        setRouteStats(null);
       }
     } catch (error) {
       console.error('Failed to fetch directions:', error);
-      // Try loading from offline cache
+      // Network error — clear stats so we don't mislead the driver, then try
+      // the offline geometry cache so the map still paints the last-known route.
+      setRouteStats(null);
       const cached = await offline.loadCachedRouteGeometry();
       if (cached) {
         setRouteGeometry(cached);
