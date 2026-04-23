@@ -503,7 +503,11 @@ function lngToTileX(lng,z){return Math.floor((lng+180)/360*(1<<z));}
 function latToTileY(lat,z){var r=Math.PI/180*lat;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*(1<<z));}
 
 function loadBuildingTiles(){
-  if(!_drivingMode||!_backendUrl||_tileLoading||!map||!map.getZoom||map.getZoom()<13) return;
+  // Fetches the self-hosted QLD building tiles on every moveend. No longer
+  // gated on driving mode — the cadastre-derived footprints are the ONLY
+  // building data we have in new AU residential estates (OSM is empty there),
+  // so they need to paint whenever a driver / planner is zoomed in.
+  if(!_backendUrl||_tileLoading||!map||!map.getZoom||map.getZoom()<13) return;
   var b=map.getBounds();
   var z=14;
   var xMin=lngToTileX(b.getWest(),z),xMax=lngToTileX(b.getEast(),z);
@@ -773,8 +777,12 @@ function initLayers() {
     layout: { 'visibility': 'visible' }
   });
 
-  // ── Stops source ─────────────────────────────────────────────────────────
-  // Self-hosted building tiles (richer height data from Queensland OSM extract)
+  // ── Self-hosted QLD buildings (always on) ────────────────────────────────
+  // Richer height + cadastre-derived footprints for SE Queensland. Overlays
+  // the worldwide OSM buildings-3d where we have data; outside the DB
+  // bbox the source stays empty and OSM wins. Decoupled from driving mode
+  // because OSM is empty in new AU estates (Pelican Waters, Ripley, etc.)
+  // and this DB is often the ONLY source of building geometry there.
   map.addSource('buildings-self',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({
     id:'buildings-self-3d', type:'fill-extrusion', source:'buildings-self',
@@ -785,7 +793,7 @@ function initLayers() {
       'fill-extrusion-base':['coalesce',['to-number',['get','render_min_height']],0],
       'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13,0.35,15,0.65,17,0.8]
     },
-    layout:{'visibility':'none'}
+    layout:{'visibility':'visible'}
   });
 
   // ── QLD Cadastral Parcel Boundaries ─────────────────────────────────────
@@ -1316,7 +1324,7 @@ function processMessage(d) {
       _routeProgressKm = 0;
       _routeTotalKm = 0;
       if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility','visible'); // OSM worldwide: ALWAYS on — fallback for non-QLD.
-      if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility','visible'); // QLD cadastre: ALWAYS on — OSM is empty in new estates, so this is the only source.
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
       // Ghost-split (gray completed + blue upcoming) only in driving mode. Hide the plain
       // purple 'route-line' behind it so the user sees distinct segments, not a continuous line.
