@@ -110,9 +110,23 @@ paths like `/tiles/parcels/*` and clients still hit
 | `tiles.py`        | **Done** | `/tiles/parcels/*`, `/tiles/addresses/*`         |
 | `housenumbers.py` | **Done** | `/housenumbers`, `/housenumbers/prewarm`         |
 | `auth.py`         | **Done** | `/auth/session`, `/auth/me`, `/auth/logout`      |
-| `stops.py`        | TODO     | `/stops`, `/stops/{id}/*`, `/stops/bulk`         |
+| `stops.py`        | **Done** | `/stops` CRUD, `/stops/{id}/complete/uncomplete`, `/stops/clear`, `/stops/reorder`, `/debug/stops-coords` |
 | `routing.py`      | TODO     | `/optimize`, `/directions`, `/navigation`, solvers |
-| `exports.py`      | TODO     | `/export/*`                                      |
+| `exports.py`      | TODO     | `/export/*`, `/stops/export/xlsx`                |
+| (geocoding)       | TODO     | `/stops/{id}/regeocode`, `/stops/refresh-suburbs`, `/geocode` |
+| (car)             | TODO     | `/car/stop-action`, `/car/next-stops`            |
+
+### Regression tests
+Each domain router should ship with an in-process pytest file:
+
+```
+backend/tests/test_routes_<domain>.py
+```
+
+Use `TestClient(server.app)` + `app.dependency_overrides[_current_user]` to
+skip auth per test. See `tests/test_routes_stops.py` for the reference
+pattern — covers CRUD, delivery-status sync, delete reindex, reorder, clear
+and the `/debug/stops-coords` diagnostic in 9 tests / ~4 seconds.
 
 When picking the next module: **start with the one that has the
 fewest cross-references to the rest of `server.py`**. Grep is your

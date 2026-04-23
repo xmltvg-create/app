@@ -601,100 +601,12 @@ async def reverse_geocode_suburb(latitude: float, longitude: float) -> Optional[
     
     return None
 
-# Debug endpoint to check stops coordinates
-@api_router.get("/debug/stops-coords")
-async def debug_stops_coords(current_user: User = Depends(get_current_user)):
-    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
-    return [{
-        "order": s.get("order"),
-        "address": s.get("address", "")[:50],
-        "lat": s.get("latitude"),
-        "lng": s.get("longitude")
-    } for s in stops]
-
-# ===================== Stops Endpoints =====================
-
-@api_router.get("/stops", response_model=List[Stop])
-async def get_stops(current_user: User = Depends(get_current_user)):
-    stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
-    return stops
-
-@api_router.post("/stops", response_model=Stop)
-async def create_stop(stop_data: StopCreate, current_user: User = Depends(get_current_user)):
-    # Idempotency: check for existing stop at same coordinates (prevents duplicates on retry)
-    existing = await db.stops.find_one({
-        "user_id": current_user.user_id,
-        "latitude": stop_data.latitude,
-        "longitude": stop_data.longitude,
-        "address": stop_data.address
-    }, {"_id": 0})
-    if existing:
-        return Stop(**existing)
-    
-    # Get current max order efficiently
-    max_order_doc = await db.stops.find(
-        {"user_id": current_user.user_id},
-        {"order": 1, "_id": 0}
-    ).sort("order", -1).limit(1).to_list(1)
-    max_order = max_order_doc[0]["order"] if max_order_doc else -1
-    
-    # Determine suburb: use provided suburb, or extract from address, or use reverse geocoding
-    suburb = stop_data.suburb
-    if not suburb:
-        suburb = extract_suburb_from_address(stop_data.address)
-    if not suburb:
-        suburb = await reverse_geocode_suburb(stop_data.latitude, stop_data.longitude)
-    
-    stop = Stop(
-        id=str(uuid.uuid4()),
-        user_id=current_user.user_id,
-        address=stop_data.address,
-        name=stop_data.name,
-        suburb=suburb,
-        latitude=stop_data.latitude,
-        longitude=stop_data.longitude,
-        priority=stop_data.priority,
-        time_window=stop_data.time_window,
-        notes=stop_data.notes,
-        weight=stop_data.weight,
-        quantity=stop_data.quantity,
-        geocode_metadata=_build_stop_geocode_metadata(stop_data.geocode_metadata),
-        delivery_status=stop_data.delivery_status or "pending",
-        failure_reason=stop_data.failure_reason,
-        order=max_order + 1
-    )
-    
-    await db.stops.insert_one(stop.dict())
-    return stop
-
-@api_router.put("/stops/{stop_id}", response_model=Stop)
-async def update_stop(stop_id: str, stop_data: StopUpdate, current_user: User = Depends(get_current_user)):
-    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Stop not found")
-    
-    update_dict = {k: v for k, v in stop_data.dict().items() if v is not None}
-    if "time_window" in update_dict and update_dict["time_window"]:
-        update_dict["time_window"] = update_dict["time_window"].dict() if hasattr(update_dict["time_window"], 'dict') else update_dict["time_window"]
-    if "geocode_metadata" in update_dict:
-        update_dict["geocode_metadata"] = _build_stop_geocode_metadata(update_dict.get("geocode_metadata"))
-    if update_dict.get("completed") is True and "delivery_status" not in update_dict:
-        update_dict["delivery_status"] = "delivered"
-    if update_dict.get("completed") is False and update_dict.get("delivery_status") == "delivered":
-        update_dict["delivery_status"] = "pending"
-    
-    if update_dict:
-        await db.stops.update_one({"id": stop_id}, {"$set": update_dict})
-    
-    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
-    return Stop(**updated)
-
-@api_router.delete("/stops")
-async def delete_all_stops(current_user: User = Depends(get_current_user)):
-    """Delete all stops for the current user - used for 'New Route' functionality"""
-    result = await db.stops.delete_many({"user_id": current_user.user_id})
-    return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
-
+# ── Stop CRUD + reorder moved to routes/stops.py ─────────────────────────
+# GET/POST/PUT/DELETE /stops, /stops/{id}, /stops/{id}/complete,
+# /stops/{id}/uncomplete, /stops/clear, /stops/reorder, /debug/stops-coords
+# are now served from that router. Heavier siblings (regeocode, refresh-
+# suburbs, /car/*, /stops/export/xlsx) stay here until split into their own
+# modules.
 
 # ===================== Route History =====================
 
@@ -980,71 +892,8 @@ async def get_route_stats(current_user: User = Depends(get_current_user)):
     stats.pop("_id", None)
     return stats
 
-@api_router.post("/stops/clear")
-async def clear_all_stops(current_user: User = Depends(get_current_user)):
-    """Clear all stops - POST alternative for proxies that block DELETE"""
-    result = await db.stops.delete_many({"user_id": current_user.user_id})
-    return {"message": f"Deleted {result.deleted_count} stops", "deleted_count": result.deleted_count}
-
-
-@api_router.delete("/stops/{stop_id}")
-async def delete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
-    result = await db.stops.delete_one({"id": stop_id, "user_id": current_user.user_id})
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Stop not found")
-
-    # Reindex remaining stops to keep ordering contiguous after deletion
-    remaining_stops = await db.stops.find(
-        {"user_id": current_user.user_id},
-        {"id": 1, "order": 1, "_id": 0}
-    ).sort("order", 1).to_list(2000)
-
-    if remaining_stops:
-        from pymongo import UpdateOne
-        reorder_ops = [
-            UpdateOne(
-                {"id": stop["id"], "user_id": current_user.user_id},
-                {"$set": {"order": index}}
-            )
-            for index, stop in enumerate(remaining_stops)
-        ]
-        await db.stops.bulk_write(reorder_ops, ordered=False)
-
-    return {
-        "message": "Stop deleted",
-        "deleted_stop_id": stop_id,
-        "remaining_count": len(remaining_stops),
-    }
-
-@api_router.post("/stops/{stop_id}/complete")
-async def complete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
-    """Mark a stop as completed"""
-    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Stop not found")
-    
-    await db.stops.update_one(
-        {"id": stop_id},
-        {"$set": {"completed": True, "completed_at": datetime.now(timezone.utc), "delivery_status": "delivered", "failure_reason": None}}
-    )
-    
-    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
-    return Stop(**updated)
-
-@api_router.post("/stops/{stop_id}/uncomplete")
-async def uncomplete_stop(stop_id: str, current_user: User = Depends(get_current_user)):
-    """Mark a stop as not completed"""
-    existing = await db.stops.find_one({"id": stop_id, "user_id": current_user.user_id}, {"_id": 0})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Stop not found")
-    
-    await db.stops.update_one(
-        {"id": stop_id},
-        {"$set": {"completed": False, "completed_at": None, "delivery_status": "pending"}}
-    )
-    
-    updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
-    return Stop(**updated)
+# /stops/clear, DELETE /stops/{id}, complete/uncomplete moved to routes/stops.py.
+# (Regeocode stays here — uses heavy geocoder + regex helpers defined below.)
 
 
 @api_router.post("/stops/{stop_id}/regeocode", response_model=RegeocodeStopResponse)
@@ -1170,21 +1019,6 @@ async def car_next_stops(current_user: User = Depends(get_current_user), limit: 
     ).sort("order", 1).limit(limit)
     stops = await cursor.to_list(limit)
     return [Stop(**s) for s in stops]
-
-@api_router.post("/stops/reorder")
-async def reorder_stops(reorder: ReorderRequest, current_user: User = Depends(get_current_user)):
-    """Reorder stops based on provided order — single bulk write instead of N individual updates"""
-    from pymongo import UpdateOne
-    ops = [
-        UpdateOne(
-            {"id": stop_id, "user_id": current_user.user_id},
-            {"$set": {"order": index}}
-        )
-        for index, stop_id in enumerate(reorder.stop_ids)
-    ]
-    if ops:
-        await db.stops.bulk_write(ops, ordered=False)
-    return {"message": "Stops reordered"}
 
 @api_router.post("/stops/refresh-suburbs")
 async def refresh_suburbs(current_user: User = Depends(get_current_user)):
@@ -6835,6 +6669,14 @@ api_router.include_router(housenumbers_router)
 # a circular load.
 from routes.auth import router as auth_router
 api_router.include_router(auth_router)
+
+# ── Stops CRUD moved to routes/stops.py ─────────────────────────────────
+# Covers /api/stops, /api/stops/{id}, /api/stops/clear, /api/stops/reorder,
+# /api/stops/{id}/complete, /api/stops/{id}/uncomplete, /api/debug/stops-coords.
+# Heavy siblings (regeocode, refresh-suburbs, /car/*, stops/export/xlsx) stay
+# in server.py for now. Endpoints lazy-import shared helpers from server.
+from routes.stops import router as stops_router
+api_router.include_router(stops_router)
 
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')

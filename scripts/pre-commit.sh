@@ -16,6 +16,7 @@ set -eu
 THRESHOLD=7500
 SERVER_PY="backend/server.py"
 RESUME_TEST="frontend/scripts/test-resume-navigation.js"
+BACKEND_PYTEST="backend/tests/test_routes_stops.py"
 
 # ── 1. Size warning for server.py ──────────────────────────────────────────
 if [ -f "$SERVER_PY" ]; then
@@ -35,6 +36,18 @@ if [ -f "$RESUME_TEST" ] && command -v node >/dev/null 2>&1; then
     printf >&2 '\n\033[31m✗ resume-navigation unit test failed.\033[0m\n'
     printf >&2 '  Run: node %s\n' "$RESUME_TEST"
     printf >&2 '  Commit blocked. Fix the test or the helper before committing.\n\n'
+    exit 1
+  fi
+fi
+
+# ── 3. Backend stops-router regression suite (in-process, ~5 s) ───────────
+# If python + pytest are on PATH and the test file exists, run it. Quiet
+# success, loud failure — mirrors the frontend unit-test behaviour above.
+if [ -f "$BACKEND_PYTEST" ] && command -v python >/dev/null 2>&1; then
+  if ! ( cd backend && python -m pytest "tests/$(basename "$BACKEND_PYTEST")" -q --no-header --tb=line > /tmp/precommit-pytest.log 2>&1 ); then
+    printf >&2 '\n\033[31m✗ backend stops-router tests failed.\033[0m\n'
+    printf >&2 '  See: /tmp/precommit-pytest.log\n'
+    printf >&2 '  Run: cd backend && python -m pytest %s -q\n' "tests/$(basename "$BACKEND_PYTEST")"
     exit 1
   fi
 fi
