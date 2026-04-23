@@ -111,30 +111,14 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   };
   const realStops = (stops as any[]).filter((s: any) => !s.is_current_location);
   const totalStops = realStops.length || stops.length;
-  // Bottom-sheet badge must match the number painted on the map-pin sprite
-  // (which is `stop-${order}` → label = `order + 1`). Do NOT use
-  // `currentLegIndex + 1` — the backend prepends a virtual
-  // `current_location → next_stop` leg whenever GPS is available, which
-  // makes legIndex=0 for a stop the driver sees as pin "#6". Binding the
-  // badge to the absolute DB `order` field keeps every surface (badge,
-  // toast, overlay, pin) aligned.
+  // Bottom-sheet badge must match the map-pin sprite (`stop-${order}`).
+  // Uses shared helper so this never drifts out of alignment with toast /
+  // resume overlay / stop-detail views.
   const currentStop = currentLeg?.to_stop;
-  const currentStopNumber = (() => {
-    if (currentStop && typeof currentStop.order === 'number') {
-      return currentStop.order + 1;
-    }
-    // Fallback: derive from the stop's position in `realStops` by id match,
-    // then a last-ditch legIndex guess. Log once so we can trace a missing
-    // `order` field back to its source.
-    if (currentStop?.id) {
-      const idx = realStops.findIndex((s: any) => s.id === currentStop.id);
-      if (idx >= 0) return idx + 1;
-    }
-    if (__DEV__) {
-      console.warn('[NavigationPanel] currentStop missing `order` field:', currentStop);
-    }
-    return currentLegIndex + 1;
-  })();
+  const idIdxFallback = currentStop?.id
+    ? realStops.findIndex((s: any) => s.id === currentStop.id) + 1 || null
+    : null;
+  const currentStopNumber = stopPinNumber(currentStop, idIdxFallback ?? (currentLegIndex + 1));
   const geocodeMetaEntries = useMemo(
     () => getGeocodeMetadataEntries(currentLeg?.to_stop?.geocode_metadata),
     [currentLeg?.to_stop?.geocode_metadata]
