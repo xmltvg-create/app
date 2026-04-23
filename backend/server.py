@@ -504,14 +504,7 @@ DEV_USER = User(
     created_at=datetime.now(timezone.utc)
 )
 
-# ALLOWED USERS WHITELIST - Only these emails can sign in
-# Set to empty list to allow all users, or add specific emails to restrict access
-ALLOWED_USERS: List[str] = [
-    "xmltvg@gmail.com",
-]
-
-# If True, block new signups (only existing users can log in)
-SIGNUPS_DISABLED = True
+# Auth access policy (ALLOWED_USERS / SIGNUPS_DISABLED) lives in routes/auth.py.
 
 async def get_current_user(request: Request) -> User:
     # DEV MODE: Return dev user without authentication
@@ -535,107 +528,8 @@ async def get_optional_user(request: Request) -> Optional[User]:
         return None
 
 # ===================== Auth Endpoints =====================
-
-class SessionDataResponse(BaseModel):
-    id: str
-    email: str
-    name: str
-    picture: Optional[str] = None
-    session_token: str
-
-@api_router.post("/auth/session")
-async def exchange_session(request: Request, response: Response):
-    """Exchange session_id for session data and create user session"""
-    session_id = request.headers.get("X-Session-ID")
-    if not session_id:
-        raise HTTPException(status_code=400, detail="Missing X-Session-ID header")
-    
-    # Exchange session_id with Emergent Auth
-    async with httpx.AsyncClient() as client:
-        try:
-            auth_response = await client.get(
-                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-                headers={"X-Session-ID": session_id}
-            )
-            if auth_response.status_code != 200:
-                raise HTTPException(status_code=401, detail="Invalid session")
-            
-            user_data = auth_response.json()
-        except Exception as e:
-            logger.error(f"Auth exchange error: {e}")
-            raise HTTPException(status_code=401, detail="Authentication failed")
-    
-    session_data = SessionDataResponse(**user_data)
-    
-    # Check if user exists
-    existing_user = await db.users.find_one({"email": session_data.email}, {"_id": 0})
-    
-    # SIGNUPS DISABLED CHECK
-    if SIGNUPS_DISABLED and not existing_user:
-        logger.warning(f"Blocked signup attempt from: {session_data.email}")
-        raise HTTPException(status_code=403, detail="Signups are currently disabled. Please contact the administrator.")
-    
-    # WHITELIST CHECK (if whitelist is configured)
-    if ALLOWED_USERS and session_data.email not in ALLOWED_USERS:
-        if not existing_user:  # New user not in whitelist
-            logger.warning(f"Blocked non-whitelisted user: {session_data.email}")
-            raise HTTPException(status_code=403, detail="Access denied. Your email is not authorized to use this application.")
-    
-    # Create or update user
-    user_id = f"user_{uuid.uuid4().hex[:12]}"
-    
-    if existing_user:
-        user_id = existing_user["user_id"]
-    else:
-        await db.users.insert_one({
-            "user_id": user_id,
-            "email": session_data.email,
-            "name": session_data.name,
-            "picture": session_data.picture,
-            "created_at": datetime.now(timezone.utc)
-        })
-    
-    # Create session (7 days from now)
-    from datetime import timedelta
-    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
-    await db.user_sessions.insert_one({
-        "user_id": user_id,
-        "session_token": session_data.session_token,
-        "expires_at": expires_at,
-        "created_at": datetime.now(timezone.utc)
-    })
-    
-    # Set cookie
-    response.set_cookie(
-        key="session_token",
-        value=session_data.session_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        path="/",
-        max_age=7 * 24 * 60 * 60
-    )
-    
-    return {
-        "user_id": user_id,
-        "email": session_data.email,
-        "name": session_data.name,
-        "picture": session_data.picture,
-        "session_token": session_data.session_token
-    }
-
-@api_router.get("/auth/me")
-async def get_me(current_user: User = Depends(get_current_user)):
-    return current_user
-
-@api_router.post("/auth/logout")
-async def logout(request: Request, response: Response):
-    session = await get_session_from_request(request)
-    if session:
-        await db.user_sessions.delete_one({"session_token": session.session_token})
-    
-    response.delete_cookie(key="session_token", path="/")
-    return {"message": "Logged out successfully"}
+# Moved to routes/auth.py. Wired on the shared api_router near the bottom
+# of this file alongside tiles/housenumbers routers.
 
 # ===================== Suburb Helpers =====================
 
@@ -6933,6 +6827,14 @@ api_router.include_router(tiles_router)
 # circuit breakers — no shared state with server.py.
 from routes.housenumbers import router as housenumbers_router
 api_router.include_router(housenumbers_router)
+
+# ── Auth endpoints moved to routes/auth.py ───────────────────────────────
+# /api/auth/session, /api/auth/me, /api/auth/logout. The whitelist +
+# SIGNUPS_DISABLED flags live in that module; auth.py lazily imports
+# db/User/get_current_user/get_session_from_request from this file to avoid
+# a circular load.
+from routes.auth import router as auth_router
+api_router.include_router(auth_router)
 
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')

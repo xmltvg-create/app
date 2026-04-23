@@ -23,7 +23,7 @@ if [ -f "$SERVER_PY" ]; then
   if [ "$LINES" -gt "$THRESHOLD" ]; then
     printf >&2 '\n\033[33m⚠  %s is %d lines (>%d).\033[0m\n' "$SERVER_PY" "$LINES" "$THRESHOLD"
     printf >&2 '   Consider pulling the next domain into backend/routes/\n'
-    printf >&2 '   See: backend/routes/ROUTES.md (pending: housenumbers, auth, stops, routing, exports)\n\n'
+    printf >&2 '   See: backend/routes/ROUTES.md (pending: stops, routing, exports)\n\n'
   fi
 fi
 

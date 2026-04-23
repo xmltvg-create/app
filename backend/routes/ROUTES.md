@@ -108,8 +108,8 @@ paths like `/tiles/parcels/*` and clients still hit
 | Module            | Status   | Endpoints                                        |
 |-------------------|----------|--------------------------------------------------|
 | `tiles.py`        | **Done** | `/tiles/parcels/*`, `/tiles/addresses/*`         |
-| `housenumbers.py` | TODO     | `/housenumbers`, `/housenumbers/prewarm`         |
-| `auth.py`         | TODO     | `/auth/session`, `/auth/me`, `/auth/logout`      |
+| `housenumbers.py` | **Done** | `/housenumbers`, `/housenumbers/prewarm`         |
+| `auth.py`         | **Done** | `/auth/session`, `/auth/me`, `/auth/logout`      |
 | `stops.py`        | TODO     | `/stops`, `/stops/{id}/*`, `/stops/bulk`         |
 | `routing.py`      | TODO     | `/optimize`, `/directions`, `/navigation`, solvers |
 | `exports.py`      | TODO     | `/export/*`                                      |
