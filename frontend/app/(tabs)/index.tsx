@@ -1160,6 +1160,11 @@ export default function RouteScreen() {
       if (matchedStop && matchedStop.id === lastNavActiveStopIdRef.current) {
         const pinNumber = matchIdx + 1;
         setResumeToast(`Resumed at stop #${pinNumber}`);
+        // Centred overlay — stays up ~400 ms, just long enough for the
+        // driver to read the pin number before autocam pitches the view.
+        // The small green pill above stays for the full 1.5 s as a
+        // secondary confirmation.
+        setResumingOverlayPin(pinNumber);
       }
     }
     setShowAlgorithmPicker(false);
@@ -2018,11 +2023,19 @@ export default function RouteScreen() {
   const [resumeToast, setResumeToast] = useState<string | null>(null);
   const resumeToastOpacity = useRef(new Animated.Value(0)).current;
   const resumeToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Large centred overlay — a beat of "we restored stop #N" that stays up
+  // just long enough for the driver's eye to find the matching pin before
+  // the autocam pitches the 3D view. Clears after 400ms.
+  const [resumingOverlayPin, setResumingOverlayPin] = useState<number | null>(null);
+  const resumingOverlayOpacity = useRef(new Animated.Value(0)).current;
+  const resumingOverlayScale = useRef(new Animated.Value(0.92)).current;
+  const resumingOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoToastOpacity = useRef(new Animated.Value(0)).current;
   // Clear any pending timer on unmount
   useEffect(() => () => {
     if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
     if (resumeToastTimerRef.current) clearTimeout(resumeToastTimerRef.current);
+    if (resumingOverlayTimerRef.current) clearTimeout(resumingOverlayTimerRef.current);
   }, []);
   // Fade the toast in/out when it appears/disappears
   useEffect(() => {
@@ -2045,6 +2058,31 @@ export default function RouteScreen() {
       resumeToastTimerRef.current = setTimeout(() => setResumeToast(null), 1500);
     }
   }, [resumeToast, resumeToastOpacity]);
+
+  // Centred "Resuming at stop #N" overlay — a 400 ms visual anchor that
+  // gives the driver a moment to spot the matching pin BEFORE autocam
+  // pitches the 3D view. Runs in parallel with the small top pill.
+  useEffect(() => {
+    if (resumingOverlayPin == null) return;
+    resumingOverlayOpacity.setValue(0);
+    resumingOverlayScale.setValue(0.92);
+    Animated.parallel([
+      Animated.timing(resumingOverlayOpacity, {
+        toValue: 1, duration: 120, useNativeDriver: true,
+      }),
+      Animated.spring(resumingOverlayScale, {
+        toValue: 1, friction: 6, tension: 90, useNativeDriver: true,
+      }),
+    ]).start();
+    if (resumingOverlayTimerRef.current) clearTimeout(resumingOverlayTimerRef.current);
+    resumingOverlayTimerRef.current = setTimeout(() => {
+      Animated.timing(resumingOverlayOpacity, {
+        toValue: 0, duration: 240, useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setResumingOverlayPin(null);
+      });
+    }, 400);
+  }, [resumingOverlayPin, resumingOverlayOpacity, resumingOverlayScale]);
   const queuedCount = pendingSyncIds.size;
 
   // Instant-reconnect queue drain. NetInfo fires whenever connectivity changes; the
@@ -2494,6 +2532,25 @@ export default function RouteScreen() {
           <View style={styles.resumeToast} data-testid="resume-toast">
             <Ionicons name="checkmark-circle" size={16} color="#dcfce7" />
             <Text style={styles.resumeToastText} numberOfLines={1}>{resumeToast}</Text>
+          </View>
+        </Animated.View>
+      )}
+      {/* Centred "resuming" anchor — reads the matching pin number for
+          ~400ms so the driver's eye locks onto it before autocam pitches. */}
+      {resumingOverlayPin != null && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.resumingOverlayWrap,
+            {
+              opacity: resumingOverlayOpacity,
+              transform: [{ scale: resumingOverlayScale }],
+            },
+          ]}
+        >
+          <View style={styles.resumingOverlay} data-testid="resuming-overlay">
+            <Text style={styles.resumingOverlayLabel}>RESUMING AT</Text>
+            <Text style={styles.resumingOverlayPin}>#{resumingOverlayPin}</Text>
           </View>
         </Animated.View>
       )}
@@ -3468,6 +3525,42 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.2,
+  },
+  // Centred "RESUMING AT #N" card — high-contrast, scale-in, 400 ms dwell.
+  resumingOverlayWrap: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10003,
+    elevation: 14,
+  },
+  resumingOverlay: {
+    alignItems: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 32,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)', // slate-900 / 92%
+    borderWidth: 1,
+    borderColor: 'rgba(134, 239, 172, 0.35)',
+    elevation: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  resumingOverlayLabel: {
+    color: '#86efac', // green-300
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 2.2,
+    marginBottom: 2,
+  },
+  resumingOverlayPin: {
+    color: '#f8fafc',
+    fontSize: 44,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   celebrationCard: {
     position: 'absolute',
