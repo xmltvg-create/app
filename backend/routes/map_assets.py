@@ -25,10 +25,11 @@ Design notes
 from __future__ import annotations
 
 import logging
+import os
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import _tile_cache as disk_cache
 
@@ -136,3 +137,30 @@ async def get_glyph_range(fontstack: str, range: str):
     body, ct = result
     return Response(content=body, media_type=ct,
                     headers={"Cache-Control": "public, max-age=604800"})
+
+
+# ── Admin surface ─────────────────────────────────────────────────────────
+# Tiny token-gated stats endpoint so the operator can watch the cache live
+# without SSH. Shares the `routes/map_assets.py` module because the disk
+# cache's dominant tenant IS the map-asset traffic — keeps the admin view
+# adjacent to what it introspects.
+_ADMIN_TOKEN_ENV = "TILE_CACHE_ADMIN_TOKEN"
+
+
+@router.get("/admin/tile-cache/stats")
+async def tile_cache_stats(request: Request):
+    """Return live cache stats. Requires `X-Admin-Token` (or
+    `?token=`) matching the `TILE_CACHE_ADMIN_TOKEN` env var. If the env
+    var is unset the endpoint returns 503 (fail-closed — we'd rather
+    hide the endpoint than expose counters without a gate)."""
+    expected = os.environ.get(_ADMIN_TOKEN_ENV)
+    if not expected:
+        raise HTTPException(status_code=503,
+                            detail=f"{_ADMIN_TOKEN_ENV} not configured")
+    provided = (request.headers.get("x-admin-token")
+                or request.query_params.get("token"))
+    if provided != expected:
+        raise HTTPException(status_code=401, detail="Invalid admin token")
+
+    from . import _tile_cache as tc  # noqa: WPS433 (local to avoid stale import)
+    return tc.stats_sync()

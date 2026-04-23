@@ -55,6 +55,12 @@ _conn: Optional[sqlite3.Connection] = None
 _writes_since_purge = 0
 _lock = asyncio.Lock()
 
+# Simple counters for the /api/admin/tile-cache/stats endpoint. Incremented
+# atomically from the request-path code; reset only on process restart.
+_hits = 0
+_misses = 0
+_writes = 0
+
 
 def _ensure_schema() -> sqlite3.Connection:
     """Open (or reopen) the SQLite file. Idempotent — re-running after a
@@ -153,24 +159,33 @@ def _put_sync(key: str, data: bytes, content_type: str) -> None:
 
 async def get(key: str, max_age_s: Optional[float] = None) -> Optional[tuple[bytes, str]]:
     """Return `(data, content_type)` if fresh, else None."""
+    global _hits, _misses  # noqa: PLW0603
     try:
-        return await asyncio.get_running_loop().run_in_executor(
+        result = await asyncio.get_running_loop().run_in_executor(
             None, _get_sync, key, max_age_s,
         )
     except Exception as e:
         logger.warning("tile_cache.get(%s) failed: %s", key, e)
+        _misses += 1
         return None
+    if result is None:
+        _misses += 1
+    else:
+        _hits += 1
+    return result
 
 
 async def put(key: str, data: bytes, content_type: str = "application/json") -> None:
     """Store or overwrite an entry. Best-effort — a write failure is logged
     but never propagates to the caller, because a degraded cache should not
     break the live request path."""
+    global _writes  # noqa: PLW0603
     async with _lock:
         try:
             await asyncio.get_running_loop().run_in_executor(
                 None, _put_sync, key, data, content_type,
             )
+            _writes += 1
         except Exception as e:
             logger.warning("tile_cache.put(%s) failed: %s", key, e)
 
@@ -181,7 +196,19 @@ def stats_sync() -> dict:
         conn = _get_conn()
         count = conn.execute("SELECT COUNT(*) FROM tile_cache").fetchone()[0]
         size = Path(_DB_PATH).stat().st_size if Path(_DB_PATH).exists() else 0
-        return {"rows": count, "bytes_on_disk": size, "path": _DB_PATH}
+        total = _hits + _misses
+        hit_rate = round(_hits / total, 4) if total else 0.0
+        return {
+            "rows": count,
+            "bytes_on_disk": size,
+            "path": _DB_PATH,
+            "hits": _hits,
+            "misses": _misses,
+            "writes": _writes,
+            "hit_rate": hit_rate,
+            "max_rows": _MAX_ROWS,
+            "last_vacuum_at": _last_vacuum_at,
+        }
     except Exception as e:
         return {"error": str(e), "path": _DB_PATH}
 
