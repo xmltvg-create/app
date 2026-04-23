@@ -4204,6 +4204,18 @@ class OptimizationRequest(BaseModel):
     sections: Optional[List[RefinementSection]] = None  # Lasso-drawn sections for route refinement
     traffic_aware: bool = False  # Apply time-of-day traffic multipliers to duration matrix
     departure_hour: Optional[int] = None  # 0-23, defaults to current hour if traffic_aware=True
+    start_time: Optional[str] = None  # ISO-8601 string (e.g. `new Date().toISOString()`) used for local school-zone avoidance
+
+
+# Local delivery constraints — school-zone avoidance + Sugar Bag Rd injection.
+from routes._route_constraints import (
+    school_penalty_factor,
+    apply_school_zone_penalty,
+    parse_start_time,
+    inject_sugar_bag_waypoints,
+    needs_sugar_bag_injection,
+    is_in_school_zone,
+)
 
 
 def _traffic_multiplier(hour: int) -> float:
@@ -4513,6 +4525,23 @@ async def optimize_route(
                 distance_matrix = await calculate_full_road_distance_matrix(stops)
             else:
                 distance_matrix = await calculate_road_distance_matrix(stops)
+
+    # ── Local school-zone avoidance (Sunshine Coast / Meridan State College) ──
+    # Soft-penalise inbound edges into the Parklands Blvd + W-Little-Mountain
+    # box when the driver's wall-clock start time lands inside (or imminently
+    # before) either school window. This nudges the solver to cluster
+    # school-zone stops for pickup-/drop-off-free hours without forbidding
+    # them outright.
+    _school_factor = school_penalty_factor(parse_start_time(request.start_time))
+    if duration_matrix is not None and _school_factor > 0:
+        before = sum(sum(row) for row in duration_matrix)
+        duration_matrix = apply_school_zone_penalty(duration_matrix, stops, _school_factor)
+        after = sum(sum(row) for row in duration_matrix)
+        _affected = sum(1 for s in stops if is_in_school_zone(s))
+        logger.info(
+            "Applied school-zone penalty factor=%.2f to %d of %d stops (Δsum=%ds)",
+            _school_factor, _affected, len(stops), after - before,
+        )
 
     reasoning = ""
     
@@ -5937,10 +5966,50 @@ async def get_directions(coordinates: str, response: Response):
 
     response.headers["X-Cache"] = "MISS"
 
+    # ── Sugar Bag Rd injection: for any consecutive LM ↔ Aroona transition,
+    # insert the Sugarbag Rd Reservoir midpoint so OSRM routes via Sugar Bag
+    # Rd (bypassing the traffic-lighted Caloundra Rd corridor). We track a
+    # `leg_map` so the downstream response still reports ONE leg per original
+    # stop transition — this preserves the frontend's nav.legs[i] contract.
+    stops_for_sb: List[dict] = []
+    for c in coord_list:
+        parts = c.split(",")
+        try:
+            stops_for_sb.append({"longitude": float(parts[0]), "latitude": float(parts[1])})
+        except (ValueError, IndexError):
+            stops_for_sb.append({"longitude": 0.0, "latitude": 0.0})
+
+    needs_sb = [False] + [
+        needs_sugar_bag_injection(stops_for_sb[i - 1], stops_for_sb[i])
+        for i in range(1, len(stops_for_sb))
+    ]
+    if any(needs_sb):
+        injected_coords = inject_sugar_bag_waypoints(coord_list, stops_for_sb)
+        osrm_coord_str = ";".join(injected_coords)
+        # leg_map[i] = list of OSRM leg indices that collectively form the
+        # ORIGINAL leg between stop i-1 and stop i. Injected legs produce a
+        # [pre, post] pair; non-injected legs produce a single index.
+        leg_map: List[List[int]] = []
+        osrm_idx = 0
+        for i in range(1, len(stops_for_sb)):
+            if needs_sb[i]:
+                leg_map.append([osrm_idx, osrm_idx + 1])
+                osrm_idx += 2
+            else:
+                leg_map.append([osrm_idx])
+                osrm_idx += 1
+        logger.info(
+            "Sugar Bag Rd injection: added %d waypoints across %d legs",
+            sum(1 for n in needs_sb if n), len(leg_map),
+        )
+    else:
+        osrm_coord_str = coordinates
+        leg_map = None
+
     # --- Primary: Local OSRM Route API ---
     if OSRM_URL:
         try:
-            url = f"{OSRM_URL}/route/v1/driving/{coordinates}"
+            url = f"{OSRM_URL}/route/v1/driving/{osrm_coord_str}"
             params = {
                 "overview": "full",
                 "geometries": "geojson",
@@ -5952,20 +6021,36 @@ async def get_directions(coordinates: str, response: Response):
                     data = resp.json()
                     if data.get("code") == "Ok" and data.get("routes"):
                         route = data["routes"][0]
-                        all_steps = _extract_steps(route.get("legs", []))
-                        legs_summary = []
-                        for leg in route.get("legs", []):
-                            legs_summary.append({
-                                "distance": leg.get("distance", 0),
-                                "duration": leg.get("duration", 0),
-                                "summary": leg.get("summary", "")
-                            })
+                        osrm_legs = route.get("legs", [])
+                        # Coalesce injected Sugar Bag legs back into the
+                        # original 1-leg-per-stop-transition shape so the
+                        # frontend's nav.legs[i] contract is preserved.
+                        if leg_map is not None:
+                            coalesced: list = []
+                            for indices in leg_map:
+                                coalesced.append({
+                                    "distance": sum(osrm_legs[i].get("distance", 0) for i in indices),
+                                    "duration": sum(osrm_legs[i].get("duration", 0) for i in indices),
+                                    "summary": osrm_legs[indices[0]].get("summary", ""),
+                                })
+                            legs_for_response = coalesced
+                            all_steps = _extract_steps(osrm_legs)  # keep all steps — incl. the Sugar Bag turn
+                        else:
+                            legs_for_response = [
+                                {
+                                    "distance": leg.get("distance", 0),
+                                    "duration": leg.get("duration", 0),
+                                    "summary": leg.get("summary", ""),
+                                }
+                                for leg in osrm_legs
+                            ]
+                            all_steps = _extract_steps(osrm_legs)
                         result = {
                             "geometry": route["geometry"],
                             "distance": route.get("distance", 0),
                             "duration": route.get("duration", 0),
                             "steps": all_steps,
-                            "legs": legs_summary,
+                            "legs": legs_for_response,
                             "waypoints": data.get("waypoints", []),
                             "source": "osrm"
                         }

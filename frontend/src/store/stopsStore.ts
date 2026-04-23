@@ -156,6 +156,7 @@ interface OptimizeOptions {
   useCurrentLocation?: boolean;
   hubs?: OptimizationHub[];
   sections?: RefinementSection[];  // For route refinement - lasso-drawn sections
+  startTime?: string;  // ISO-8601 wall-clock start; used for school-zone avoidance
 }
 
 export interface AlgorithmRecommendation {
