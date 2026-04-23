@@ -838,6 +838,21 @@ function initLayers() {
   // because OSM is empty in new AU estates (Pelican Waters, Ripley, etc.)
   // and this DB is often the ONLY source of building geometry there.
   map.addSource('buildings-self',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  // Flat fill layer underneath the 3D extrusion — a safety net so building
+  // footprints always paint even if a device's fill-extrusion stack fails to
+  // render (some low-end Android GPUs silently drop fill-extrusion when the
+  // tile has mixed polygon types). Low opacity so it doesn't clash with the
+  // 3D version when both succeed.
+  map.addLayer({
+    id:'buildings-self-fill', type:'fill', source:'buildings-self',
+    minzoom: 14,
+    paint:{
+      'fill-color': '#9ca3af',
+      'fill-opacity': ['interpolate',['linear'],['zoom'], 14, 0.25, 16, 0.35, 18, 0.45],
+      'fill-outline-color': '#6b7280'
+    },
+    layout:{'visibility':'visible'}
+  });
   map.addLayer({
     id:'buildings-self-3d', type:'fill-extrusion', source:'buildings-self',
     minzoom:13,
