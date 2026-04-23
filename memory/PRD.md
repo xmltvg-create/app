@@ -20,6 +20,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `app/stop-detail.tsx` — migrated the inline `stop.order + 1` fallback to the shared helper so all four surfaces (bottom-sheet, resume overlay, jump-menu, detail) share one source of truth.
   - Verified: `yarn run deploy:preflight` clean, OTA published to `production` (update ID `019dbb13-c182-7654-9468-548b8e49ec8b`).
 
+- [x] **Solver audit + P0/P1 fixes** (2026-04-23):
+  - #1 **School-zone penalty applied to distance_matrix too** (not only duration) — 8 of 18 algorithms were previously ignoring the Meridan rule. Added `SCHOOL_ZONE_BASE_PENALTY_METERS` (3333 m ≈ 5 min @ 40 km/h) and a `unit` param to `apply_school_zone_penalty`.
+  - #2 **Duplicate-stop index bug** — replaced 26 occurrences of `[source.index(s) for s in ordered]` with a new `_indices_by_identity()` helper that uses `id()` instead of value-equality. Users with duplicate addresses (multiple units at same building) no longer silently lose stops.
+  - #3 **Timefold wrapped in `asyncio.to_thread`** — 5-15 s of JPype Java no longer blocks the event loop.
+  - #4 **Shadow benchmark parallelised** — now runs in a background thread concurrently with the road-distance fetch via `asyncio.create_task(asyncio.to_thread(...))`. Saves 5-10 s per optimize call.
+  - **15-case Hamiltonicity test suite** (`tests/test_solver_hamiltonicity.py`) proves every solver returns exactly the input stops with no drops/dupes — including a fixture with duplicate-valued stops that would have caught #2.
+  - Verified end-to-end on the 160-stop Little Mountain / Aroona / Meridan dataset: in=160, out=160, all IDs match, penalty applied to both matrices (log: `duration=yes, distance=yes`).
+
 ## Completed Features
 - [x] Stop management, Route optimization, Navigation, Route History
 - [x] DeliveryMap (web + native), Driver marker, Driving mode, HUD

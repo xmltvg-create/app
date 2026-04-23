@@ -3025,13 +3025,13 @@ def _run_inner_algorithm(
 
     if result is None:
         nn = nearest_neighbor_optimize(stops, matrix, start_index)
-        ri = [stops.index(s) for s in nn]
+        ri = _indices_by_identity(stops, nn)
         result = [stops[i] for i in two_opt_improve(ri, matrix)]
 
     # Post-optimization: apply road-distance or-opt-1 then 2-opt to catch missed local swaps
     # This fixes cases where stops on the same street get split by stops on adjacent streets
     if len(result) > 3:
-        indices = [stops.index(s) for s in result]
+        indices = _indices_by_identity(stops, result)
         indices = _or_opt_1_improve(indices, matrix)
         indices = two_opt_improve(indices, matrix)
         result = [stops[i] for i in indices]
@@ -3489,6 +3489,23 @@ def calculate_route_distance(route: List[int], matrix: List[List[float]]) -> flo
     return sum(matrix[route[i]][route[i + 1]] for i in range(len(route) - 1))
 
 
+def _indices_by_identity(source_list: List[dict], ordered: List[dict]) -> List[int]:
+    """Map each dict in `ordered` back to its position in `source_list` using
+    Python object identity (`id()`), not equality.
+
+    Why: every pre-existing call site used ``[source_list.index(s) for s in ordered]``,
+    which returns the FIRST equal dict. For users with duplicate-address stops
+    (same lat/lng, different stop ids) that silently collapses two different
+    stops onto the same index → the optimizer output loses a real stop.
+
+    Since every solver in this file returns the same dict *references* that
+    were passed in (see e.g. ``nearest_neighbor_optimize``: ``return [stops[i] for i in route]``),
+    `id()` identifies each dict uniquely regardless of duplicate values.
+    """
+    id_map = {id(item): idx for idx, item in enumerate(source_list)}
+    return [id_map[id(item)] for item in ordered]
+
+
 def two_opt_improve(route_indices: List[int], distance_matrix: List[List[float]]) -> List[int]:
     """2-Opt improvement - reverse segments to reduce total distance"""
     improved = True
@@ -3565,7 +3582,7 @@ def iterated_local_search(
 
     # Seed: nearest-neighbour → local search
     nn_result = nearest_neighbor_optimize(stops, cost_matrix, start_index)
-    current = _local_search([stops.index(s) for s in nn_result])
+    current = _local_search(_indices_by_identity(stops, nn_result))
     best = current[:]
     best_cost = calculate_route_distance(best, cost_matrix)
 
@@ -4399,7 +4416,7 @@ def optimize_segment(stops: List[dict], algorithm: str, start_point: dict = None
         except Exception as exc:
             logger.warning("ALNS segment optimization failed, using 2-Opt fallback: %s", exc)
             nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
-            route_indices = [working_stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(working_stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized = [working_stops[i] for i in improved_indices]
     elif algorithm == 'ortools':
@@ -4413,12 +4430,12 @@ def optimize_segment(stops: List[dict], algorithm: str, start_point: dict = None
         except Exception as exc:
             logger.warning("OR-Tools segment optimization failed, using 2-Opt fallback: %s", exc)
             nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
-            route_indices = [working_stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(working_stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized = [working_stops[i] for i in improved_indices]
     elif algorithm in ['two_opt', 'auto'] or len(working_stops) <= 10:
         nn_result = nearest_neighbor_optimize(working_stops, distance_matrix, start_idx)
-        route_indices = [working_stops.index(s) for s in nn_result]
+        route_indices = _indices_by_identity(working_stops, nn_result)
         improved_indices = two_opt_improve(route_indices, distance_matrix)
         optimized = [working_stops[i] for i in improved_indices]
     elif algorithm == 'simulated_annealing':
@@ -4531,16 +4548,28 @@ async def optimize_route(
     # box when the driver's wall-clock start time lands inside (or imminently
     # before) either school window. This nudges the solver to cluster
     # school-zone stops for pickup-/drop-off-free hours without forbidding
-    # them outright.
+    # them outright. We apply the penalty to BOTH matrices — duration is used
+    # by time-optimal solvers (VROOM, OR-Tools, LKH, Timefold); distance is
+    # used by NN, 2-opt, genetic, clarke_wright, ILS, ALNS. Without both,
+    # ~half the algorithms would silently ignore the school-zone rule.
     _school_factor = school_penalty_factor(parse_start_time(request.start_time))
-    if duration_matrix is not None and _school_factor > 0:
-        before = sum(sum(row) for row in duration_matrix)
-        duration_matrix = apply_school_zone_penalty(duration_matrix, stops, _school_factor)
-        after = sum(sum(row) for row in duration_matrix)
+    if _school_factor > 0:
         _affected = sum(1 for s in stops if is_in_school_zone(s))
+        if duration_matrix is not None:
+            duration_matrix = apply_school_zone_penalty(
+                duration_matrix, stops, _school_factor, unit="seconds"
+            )
+        if distance_matrix is not None:
+            distance_matrix = apply_school_zone_penalty(
+                distance_matrix, stops, _school_factor, unit="meters"
+            )
         logger.info(
-            "Applied school-zone penalty factor=%.2f to %d of %d stops (Δsum=%ds)",
-            _school_factor, _affected, len(stops), after - before,
+            "Applied school-zone penalty factor=%.2f to %d of %d stops (duration=%s, distance=%s)",
+            _school_factor,
+            _affected,
+            len(stops),
+            "yes" if duration_matrix is not None else "no",
+            "yes" if distance_matrix is not None else "no",
         )
 
     reasoning = ""
@@ -4741,7 +4770,7 @@ async def optimize_route(
                 except Exception as vroom_err:
                     logger.warning("VROOM section optimization failed, using 2-Opt: %s", vroom_err)
                     nn_result = nearest_neighbor_optimize(section_stops, section_distance_matrix, start_idx)
-                    route_indices = [section_stops.index(s) for s in nn_result]
+                    route_indices = _indices_by_identity(section_stops, nn_result)
                     improved_indices = two_opt_improve(route_indices, section_distance_matrix)
                     optimized_section = [section_stops[i] for i in improved_indices]
                 
@@ -4793,7 +4822,7 @@ async def optimize_route(
                     optimized_unassigned = [unassigned_stops[i] for i in indices]
                 except Exception:
                     nn_result = nearest_neighbor_optimize(unassigned_stops, unassigned_distance_matrix, start_idx)
-                    route_indices = [unassigned_stops.index(s) for s in nn_result]
+                    route_indices = _indices_by_identity(unassigned_stops, nn_result)
                     improved_indices = two_opt_improve(route_indices, unassigned_distance_matrix)
                     optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
                 optimized_stops.extend(optimized_unassigned)
@@ -4847,7 +4876,7 @@ async def optimize_route(
         except Exception as e:
             print(f"Generoute optimization failed: {e}, falling back to 2-opt")
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             if current_loc_stop:
@@ -4866,7 +4895,7 @@ async def optimize_route(
             print(f"Mapbox optimization failed: {e}, falling back to 2-opt")
             # Fallback to 2-opt if Mapbox fails
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             if current_loc_stop:
@@ -4886,7 +4915,7 @@ async def optimize_route(
         except Exception as e:
             logger.warning("ALNS optimization failed, using 2-Opt fallback: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"ALNS failed ({str(e)[:80]}), used 2-Opt fallback"
@@ -4913,7 +4942,7 @@ async def optimize_route(
                 reasoning = f"Cluster-first failed ({str(e)[:50]}), used ALNS fallback"
             except Exception:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                route_indices = [stops.index(s) for s in nn_result]
+                route_indices = _indices_by_identity(stops, nn_result)
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = f"Cluster-first failed ({str(e)[:50]}), used 2-Opt fallback"
@@ -4988,7 +5017,7 @@ async def optimize_route(
             except Exception as e2:
                 logger.warning("OR-Tools fallback also failed: %s", e2)
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                route_indices = [stops.index(s) for s in nn_result]
+                route_indices = _indices_by_identity(stops, nn_result)
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = "VROOM+OR-Tools failed, used 2-Opt fallback"
@@ -5007,7 +5036,7 @@ async def optimize_route(
         except Exception as e:
             logger.warning("OR-Tools optimization failed, using 2-Opt fallback: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"OR-Tools failed ({str(e)[:80]}), used 2-Opt fallback"
@@ -5046,7 +5075,7 @@ async def optimize_route(
                 reasoning = f"VROOM→OR-Tools failed ({str(e)[:60]}), OR-Tools cold-start fallback"
             except Exception:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                route_indices = [stops.index(s) for s in nn_result]
+                route_indices = _indices_by_identity(stops, nn_result)
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = "VROOM+OR-Tools both failed, used 2-Opt fallback"
@@ -5058,7 +5087,7 @@ async def optimize_route(
     elif algorithm_used == "two_opt":
         # Start with nearest neighbor, then improve with 2-opt
         nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        route_indices = [stops.index(s) for s in nn_result]
+        route_indices = _indices_by_identity(stops, nn_result)
         improved_indices = two_opt_improve(route_indices, distance_matrix)
         optimized_stops = [stops[i] for i in improved_indices]
         reasoning = "Optimized using 2-Opt improvement heuristic"
@@ -5078,7 +5107,7 @@ async def optimize_route(
         except Exception as e:
             logger.warning("ILS optimization failed, using 2-Opt fallback: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"ILS failed ({str(e)[:80]}), used 2-Opt fallback"
@@ -5110,7 +5139,7 @@ async def optimize_route(
                 reasoning = f"LKH failed ({str(e)[:50]}), OR-Tools fallback"
             except Exception:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                route_indices = [stops.index(s) for s in nn_result]
+                route_indices = _indices_by_identity(stops, nn_result)
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = "LKH+OR-Tools failed, 2-Opt fallback"
@@ -5123,7 +5152,7 @@ async def optimize_route(
                 indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
             else:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                indices = [stops.index(s) for s in nn_result]
+                indices = _indices_by_identity(stops, nn_result)
             # Stage 2: LKH refinement
             if LKH_AVAILABLE:
                 try:
@@ -5142,7 +5171,7 @@ async def optimize_route(
         except Exception as e:
             logger.warning("VROOM+LKH+3opt failed: %s", e)
             nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            route_indices = [stops.index(s) for s in nn_result]
+            route_indices = _indices_by_identity(stops, nn_result)
             improved_indices = two_opt_improve(route_indices, distance_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = "VROOM+LKH+3opt failed, 2-Opt fallback"
@@ -5152,7 +5181,13 @@ async def optimize_route(
             if not TIMEFOLD_AVAILABLE:
                 raise RuntimeError(f"Timefold not available: {TIMEFOLD_IMPORT_ERROR}")
             time_limit = max(5, min(15, 5 + len(stops) // 20))
-            optimized_stops = timefold_optimize(stops, distance_matrix, start_index=start_index, time_limit_seconds=time_limit)
+            # Timefold runs a Java constraint solver via JPype — CPU-bound for
+            # the full time_limit. Wrap in to_thread so the event loop stays
+            # responsive for concurrent requests (health checks, map tiles…).
+            optimized_stops = await asyncio.to_thread(
+                timefold_optimize, stops, distance_matrix,
+                start_index=start_index, time_limit_seconds=time_limit,
+            )
             reasoning = f"Timefold Java constraint solver ({len(stops)} stops, {time_limit}s limit)"
         except Exception as e:
             logger.warning("Timefold failed, falling back to OR-Tools: %s", e)
@@ -5163,14 +5198,14 @@ async def optimize_route(
                 reasoning = f"Timefold failed ({str(e)[:50]}), OR-Tools fallback"
             except Exception:
                 nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-                route_indices = [stops.index(s) for s in nn_result]
+                route_indices = _indices_by_identity(stops, nn_result)
                 improved_indices = two_opt_improve(route_indices, distance_matrix)
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = "Timefold+OR-Tools failed, 2-Opt fallback"
 
     elif algorithm_used == "three_opt":
         nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        route_indices = [stops.index(s) for s in nn_result]
+        route_indices = _indices_by_identity(stops, nn_result)
         improved_indices = three_opt_improve(route_indices, distance_matrix, max_iterations=5)
         optimized_stops = [stops[i] for i in improved_indices]
         reasoning = "Optimized using 3-Opt improvement heuristic (NN seed + 3-edge reconnection)"
@@ -5194,10 +5229,26 @@ async def optimize_route(
     if bulk_ops:
         await db.stops.bulk_write(bulk_ops, ordered=False)
     
-    # Calculate total distance — prefer Mapbox road distance, fall back to haversine
+    # Calculate total distance — prefer Mapbox road distance, fall back to haversine.
+    # Kick off the shadow benchmark in a background thread FIRST so it runs in
+    # parallel with the async OSRM/Mapbox fetch below.
     all_stops_for_distance = optimized_stops
     if current_loc_stop:
         all_stops_for_distance = [current_loc_stop] + optimized_stops
+
+    # Shadow-test: run the best alternative algorithm for comparison. Wrapped
+    # in `asyncio.to_thread` + `create_task` so it runs CONCURRENTLY with the
+    # road-distance fetch instead of serialising another 5-10 s onto every
+    # optimize call. We await the task right before we need the result.
+    SHADOW_CANDIDATES = ["alns", "ortools", "two_opt"]
+    shadow_algo = next((a for a in SHADOW_CANDIDATES if a != algorithm_used), None)
+    shadow_task = (
+        asyncio.create_task(
+            asyncio.to_thread(_run_algorithm_benchmark, shadow_algo, stops, distance_matrix, start_index)
+        )
+        if shadow_algo and len(stops) >= 2
+        else None
+    )
 
     road_distance = await calculate_road_distance_km(all_stops_for_distance)
 
@@ -5210,14 +5261,18 @@ async def optimize_route(
     total_distance = road_distance if road_distance is not None else round(haversine_distance, 2)
     distance_source = "road" if road_distance is not None else "haversine"
 
-    # Shadow-test: run the best alternative algorithm for comparison
+    # Collect the shadow result now (it's been running concurrently with the
+    # road-distance fetch above). `await` on the task just waits for whatever
+    # time remains — usually zero when the main solver was slower.
     shadow = None
-    SHADOW_CANDIDATES = ["alns", "ortools", "two_opt"]
-    shadow_algo = next((a for a in SHADOW_CANDIDATES if a != algorithm_used), None)
-    if shadow_algo and len(stops) >= 2:
-        shadow = _run_algorithm_benchmark(shadow_algo, stops, distance_matrix, start_index)
-        if shadow.get("error") is None:
-            shadow["savings_km"] = round(shadow["total_distance_km"] - haversine_distance, 3)
+    if shadow_task is not None:
+        try:
+            shadow = await shadow_task
+            if shadow and shadow.get("error") is None:
+                shadow["savings_km"] = round(shadow["total_distance_km"] - haversine_distance, 3)
+        except Exception as _shadow_err:
+            logger.warning("Shadow benchmark failed: %s", _shadow_err)
+            shadow = None
 
     # ── Quality badge: optimized vs nearest-neighbor baseline ──
     # NN is O(n²), always available, and is the universally-understood naïve
@@ -5227,7 +5282,7 @@ async def optimize_route(
     try:
         if algorithm_used != "nearest_neighbor" and len(stops) >= 3:
             nn_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            nn_indices = [stops.index(s) for s in nn_stops]
+            nn_indices = _indices_by_identity(stops, nn_stops)
             nn_km = sum(
                 distance_matrix[nn_indices[i]][nn_indices[i + 1]]
                 for i in range(len(nn_indices) - 1)
@@ -5669,12 +5724,12 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
             optimized = nearest_neighbor_optimize(stops, distance_matrix, start_index)
         elif algo_id == "two_opt":
             nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            ri = [stops.index(s) for s in nn]
+            ri = _indices_by_identity(stops, nn)
             improved = two_opt_improve(ri, distance_matrix)
             optimized = [stops[i] for i in improved]
         elif algo_id == "three_opt":
             nn = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-            ri = [stops.index(s) for s in nn]
+            ri = _indices_by_identity(stops, nn)
             improved = three_opt_improve(ri, distance_matrix, max_iterations=3)
             optimized = [stops[i] for i in improved]
         elif algo_id == "simulated_annealing":

@@ -80,6 +80,13 @@ PRE_WINDOW_LOOKBACK_HOURS = 1.5
 # still gets visited before a farther one.
 SCHOOL_ZONE_BASE_PENALTY_SECONDS = 300
 
+# Distance-matrix equivalent of the duration penalty. Picked so that a solver
+# reading a distance_matrix (meters) gets a comparable "5 extra minutes" nudge.
+# 5 min × 40 km/h typical urban pace ≈ 3333 m. Used by algorithms that don't
+# have a duration matrix (nearest_neighbor, two_opt, genetic, clarke_wright,
+# ils, alns) — they would otherwise silently ignore the school-zone rule.
+SCHOOL_ZONE_BASE_PENALTY_METERS = 3333
+
 
 def _in_bbox(lat: float, lng: float, bbox: dict) -> bool:
     return (
@@ -157,15 +164,24 @@ def apply_school_zone_penalty(
     matrix: List[List[int]],
     stops: List[dict],
     factor: float,
+    unit: str = "seconds",
 ) -> List[List[int]]:
     """Mutate `matrix` in-place to discourage edges entering school-zone stops.
 
     Returns the same matrix for chaining. Noop when factor <= 0 — cheap to
     call unconditionally from the optimize handler.
+
+    unit: "seconds" for a duration matrix, "meters" for a distance matrix.
+    Picks the right base penalty so both matrix types get an equivalent
+    "5-minute nudge" at factor 1.0.
     """
     if factor <= 0:
         return matrix
-    extra = int(SCHOOL_ZONE_BASE_PENALTY_SECONDS * factor)
+    if unit == "meters":
+        base = SCHOOL_ZONE_BASE_PENALTY_METERS
+    else:
+        base = SCHOOL_ZONE_BASE_PENALTY_SECONDS
+    extra = int(base * factor)
     if extra <= 0:
         return matrix
     school_indices = {i for i, s in enumerate(stops) if is_in_school_zone(s)}
