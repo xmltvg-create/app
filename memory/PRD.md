@@ -20,6 +20,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `app/stop-detail.tsx` — migrated the inline `stop.order + 1` fallback to the shared helper so all four surfaces (bottom-sheet, resume overlay, jump-menu, detail) share one source of truth.
   - Verified: `yarn run deploy:preflight` clean, OTA published to `production` (update ID `019dbb13-c182-7654-9468-548b8e49ec8b`).
 
+- [x] **Auth: OTA-reload sign-in loop fixed** (2026-04-23):
+  - Symptom reported: sign in with Google → app briefly opens → kicks back to sign-in screen. User had Force-Stopped; not a stale-bundle ghost.
+  - Root cause: after a successful sign-in, `Updates.reloadAsync()` ran the OTA fetched in the same session. On the next cold start, Android redelivered the same auth redirect URL via `Linking.getInitialURL()` to a fresh JS context. `exchangedRef` (in-memory dedupe) was wiped, so the session_id was re-exchanged — but demobackend treats session_ids as one-shot and returned 404. Our backend mapped that to 401 → frontend showed "Sign-in failed" alert → kicked back to login.
+  - Fix: in `exchangeSessionOnce`, `await AsyncStorage.getItem('session_token')` BEFORE calling demobackend. If a token already exists, record the session_id as consumed and return silently. Matches the Emergent Auth playbook rule: "skip session_id processing when we already have a session".
+  - Verified: backend `/api/auth/me` returning 200 OK continuously; no user-facing toast required.
+  - OTA published to `production` (update ID `019dbc2c-8287-7348-b175-6df60f07049e`).
+
 - [x] **Solver audit + P0/P1 fixes** (2026-04-23):
   - #1 **School-zone penalty applied to distance_matrix too** (not only duration) — 8 of 18 algorithms were previously ignoring the Meridan rule. Added `SCHOOL_ZONE_BASE_PENALTY_METERS` (3333 m ≈ 5 min @ 40 km/h) and a `unit` param to `apply_school_zone_penalty`.
   - #2 **Duplicate-stop index bug** — replaced 26 occurrences of `[source.index(s) for s in ordered]` with a new `_indices_by_identity()` helper that uses `id()` instead of value-equality. Users with duplicate addresses (multiple units at same building) no longer silently lose stops.

@@ -44,6 +44,22 @@ export default function LoginScreen() {
     // second exchange call would hit a demobackend 404 (one-shot session_id)
     // and spuriously surface "Sign-in failed" even though we ARE logged in.
     if (user) { exchangedRef.current.add(sessionId); return; }
+
+    // OTA-reload ghost guard: `Updates.reloadAsync()` after a successful
+    // sign-in resets every in-memory ref, and Android may redeliver the
+    // same auth redirect URL to the fresh JS context via
+    // `Linking.getInitialURL()`. If a valid session_token is already on
+    // disk the user is logged in — discard this URL's session_id instead
+    // of hitting demobackend again (which 404s one-shot session_ids and
+    // would kick the driver back to the login screen with a "Sign-in
+    // failed" alert). This matches the Emergent Auth playbook rule:
+    // skip session_id processing when we already have a session.
+    const existingToken = await AsyncStorage.getItem('session_token').catch(() => null);
+    if (existingToken) {
+      exchangedRef.current.add(sessionId);
+      return;
+    }
+
     inFlightRef.current = sessionId;
     try {
       setAuthLoading(true);
