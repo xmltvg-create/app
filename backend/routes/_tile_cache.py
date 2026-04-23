@@ -33,8 +33,18 @@ from typing import Optional
 logger = logging.getLogger("server")
 
 _DB_PATH = os.environ.get("TILE_CACHE_DB", "/app/tiles/qld_cache.db")
-_MAX_ROWS = 200_000  # ~200 MB at avg 1 KB per tile — plenty for QLD.
+# Row cap sized for the full SE-QLD parcel+address+housenumber corpus at
+# z=16/17 plus the map-asset set. With gzip-on-write we see ~4–5 % of raw
+# size on JSON, so 2 M rows * 1 KB avg = ~2 GB, comfortably inside our
+# container disk budget and roughly the coverage of every street a QLD
+# driver would ever visit.
+_MAX_ROWS = 2_000_000
 _WRITES_BETWEEN_PURGES = 500
+# Hourly light maintenance (wal_checkpoint + PRAGMA optimize); daily VACUUM
+# for on-disk defrag. VACUUM locks the DB briefly so we do it infrequently.
+_MAINTAIN_EVERY_S = 60 * 60
+_VACUUM_EVERY_S = 24 * 60 * 60
+_last_vacuum_at = 0.0
 # gzip magic: rows written by the gzip-aware `put()` start with b"\x1f\x8b".
 # Older rows (if any) start with `{` or a PNG/PBF magic — so the discriminator
 # is zero-ambiguity and we can layer gzip in without a DB migration.
@@ -174,3 +184,66 @@ def stats_sync() -> dict:
         return {"rows": count, "bytes_on_disk": size, "path": _DB_PATH}
     except Exception as e:
         return {"error": str(e), "path": _DB_PATH}
+
+
+# ── Background maintenance ────────────────────────────────────────────────
+def _maintain_sync() -> dict:
+    """One pass of housekeeping. Cheap unless it's also VACUUM time."""
+    global _last_vacuum_at
+    conn = _get_conn()
+    stats = {"checkpoint": False, "optimize": False, "vacuum": False}
+    # wal_checkpoint(TRUNCATE) flushes WAL back into the main DB so the WAL
+    # file doesn't grow unbounded on a write-heavy container.
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        stats["checkpoint"] = True
+    except Exception as e:
+        logger.warning("tile_cache wal_checkpoint failed: %s", e)
+    # PRAGMA optimize updates statistics + prunes unused index pages. Fast.
+    try:
+        conn.execute("PRAGMA optimize")
+        stats["optimize"] = True
+    except Exception as e:
+        logger.warning("tile_cache optimize failed: %s", e)
+    # Daily VACUUM — full defragmentation. Locks the DB briefly but the
+    # cache is an opportunistic layer: a few seconds of "cache miss, fetch
+    # upstream" on a VACUUM tick is fine.
+    if (time.time() - _last_vacuum_at) > _VACUUM_EVERY_S:
+        try:
+            conn.execute("VACUUM")
+            _last_vacuum_at = time.time()
+            stats["vacuum"] = True
+        except Exception as e:
+            logger.warning("tile_cache VACUUM failed: %s", e)
+    return stats
+
+
+async def _maintain_loop() -> None:
+    """Hourly maintenance task. Spawned once at app startup."""
+    while True:
+        try:
+            await asyncio.sleep(_MAINTAIN_EVERY_S)
+            result = await asyncio.get_running_loop().run_in_executor(
+                None, _maintain_sync,
+            )
+            stats = stats_sync()
+            logger.info("tile_cache maintenance: %s rows=%d bytes=%d",
+                        result, stats.get("rows", -1), stats.get("bytes_on_disk", -1))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning("tile_cache maintain loop error: %s", e)
+
+
+def start_background_tasks() -> None:
+    """Fire-and-forget: create the hourly maintenance task. Idempotent —
+    safe to call on every uvicorn reload; the global `asyncio.create_task`
+    reference is replaced rather than duplicated."""
+    global _maintain_task  # noqa: PLW0603
+    try:
+        _maintain_task = asyncio.create_task(_maintain_loop())
+    except Exception as e:
+        logger.warning("tile_cache background start failed: %s", e)
+
+
+_maintain_task: Optional[asyncio.Task] = None

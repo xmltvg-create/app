@@ -6785,6 +6785,16 @@ async def startup_db_client():
     except Exception as idx_err:
         logger.warning(f"Index creation warning (non-fatal): {idx_err}")
 
+    # Spawn the tile-cache maintenance loop (hourly wal_checkpoint + optimize,
+    # daily VACUUM). Imported locally so the circular-import-safe lazy wiring
+    # used by routes/auth + stops also applies here.
+    try:
+        from routes import _tile_cache as _tc
+        _tc.start_background_tasks()
+        logger.info("tile_cache background maintenance started")
+    except Exception as e:
+        logger.warning(f"tile_cache maintenance start failed (non-fatal): {e}")
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
     """Close MongoDB connection and shared HTTP client on shutdown"""
