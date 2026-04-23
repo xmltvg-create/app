@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -28,19 +29,35 @@ export default function LoginScreen() {
     }
   }, [user, loading]);
 
-  const exchangeSessionOnce = async (sessionId: string) => {
-    if (!sessionId) return;
+  const exchangeSessionOnce = async (rawSessionId: string) => {
+    if (!rawSessionId) return;
+    // Normalise so percent-encoded vs decoded variants dedupe against each
+    // other — WebBrowser and Linking deliver subtly different URL forms on
+    // Android and the raw-string guard slipped through during the
+    // 2026-04-23 race (401 immediately followed by 200 in backend logs).
+    let sessionId = rawSessionId;
+    try { sessionId = decodeURIComponent(rawSessionId); } catch { /* leave as-is */ }
+
     if (exchangedRef.current.has(sessionId)) return; // already consumed
     if (inFlightRef.current === sessionId) return;   // in progress
+    // If another parallel handler already signed us in, bail silently — the
+    // second exchange call would hit a demobackend 404 (one-shot session_id)
+    // and spuriously surface "Sign-in failed" even though we ARE logged in.
+    if (user) { exchangedRef.current.add(sessionId); return; }
     inFlightRef.current = sessionId;
     try {
       setAuthLoading(true);
       await login(sessionId);
       exchangedRef.current.add(sessionId);
     } catch (error: any) {
-      // Only surface the error if we haven't already become logged in from
-      // another parallel call. `user` state is checked via the effect below.
       console.error('Login attempt failed for session:', error?.message);
+      // If the parallel call won the race while we were mid-fetch, user is
+      // now non-null — don't bother the driver with a failure alert.
+      if (user) return;
+      // Tiny grace window: setUser() from the sibling call may not have
+      // flushed into this closure yet. Re-check AsyncStorage after a tick.
+      const token = await AsyncStorage.getItem('session_token').catch(() => null);
+      if (token) return;
       Alert.alert(
         'Sign-in failed',
         'We could not complete the sign-in. Please tap "Continue with Google" again.',
