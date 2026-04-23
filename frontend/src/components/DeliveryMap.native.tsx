@@ -730,10 +730,12 @@ function initLayers() {
   // (4) Navigation puck icon
   map.addImage('nav-puck', makeNavPuck(96), {pixelRatio: 2});
 
-  // ── (3) 3D Buildings — fill-extrusion with height-based color gradient ────
-  // Uses render_height/render_min_height from OpenMapTiles vector tiles
-  // Progressive extrusion: buildings grow from flat→full as zoom 13→16
-  // Height-based color: warm gray (low) → cool steel blue (high-rise)
+  // ── (3) 3D Buildings — worldwide OpenMapTiles fallback ───────────────────
+  // Covers everywhere on Earth at z>=13 via the shared "openmaptiles" vector
+  // source. Kept ALWAYS VISIBLE (not gated on driving mode) so drivers outside
+  // SE Queensland -- where our richer self-hosted DB has no coverage -- still
+  // see 3D context when zoomed in. Height ramps from 0 at z=13 to full at
+  // z=16, so low-zoom city views are not overwhelmed by tall extrusions.
   map.addLayer({
     id: 'buildings-3d',
     type: 'fill-extrusion',
@@ -768,7 +770,7 @@ function initLayers() {
         17, 0.7
       ]
     },
-    layout: { 'visibility': 'none' }
+    layout: { 'visibility': 'visible' }
   });
 
   // ── Stops source ─────────────────────────────────────────────────────────
@@ -1313,7 +1315,7 @@ function processMessage(d) {
       // Reset route progress — each driving session starts fresh at the line origin.
       _routeProgressKm = 0;
       _routeTotalKm = 0;
-      if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility',_drivingMode?'visible':'none');
+      if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility','visible'); // OSM worldwide: ALWAYS on — fallback for non-QLD.
       if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility',_drivingMode?'visible':'none');
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
       // Ghost-split (gray completed + blue upcoming) only in driving mode. Hide the plain
