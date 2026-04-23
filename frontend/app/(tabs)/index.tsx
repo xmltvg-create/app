@@ -1158,13 +1158,22 @@ export default function RouteScreen() {
       // aligned.
       const matchedStop = freshLegs[matchIdx]?.to_stop;
       if (matchedStop && matchedStop.id === lastNavActiveStopIdRef.current) {
-        const pinNumber = matchIdx + 1;
-        setResumeToast(`Resumed at stop #${pinNumber}`);
-        // Centred overlay — stays up ~400 ms, just long enough for the
-        // driver to read the pin number before autocam pitches the view.
-        // The small green pill above stays for the full 1.5 s as a
-        // secondary confirmation.
-        setResumingOverlayPin(pinNumber);
+        // Pin number on the map sprite is `stop-${order}`, so the label
+        // painted on the pin equals `order + 1`. Using the stop's own DB
+        // `order` field keeps the toast + overlay in lock-step with the
+        // actual pin the driver is looking at (not its position in the
+        // freshLegs array — that array sometimes has a `current_location`
+        // prefix leg which would make matchIdx=0 for a pin the user reads
+        // as "#6").
+        const pinNumber = typeof matchedStop.order === 'number'
+          ? matchedStop.order + 1
+          : null;
+        if (pinNumber != null) {
+          setResumeToast(`Resumed at stop #${pinNumber}`);
+          setResumingOverlayPin(pinNumber);
+        } else {
+          setResumeToast('Resumed');
+        }
       }
     }
     setShowAlgorithmPicker(false);
