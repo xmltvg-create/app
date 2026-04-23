@@ -7,6 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { hasConsumedSessionId, markSessionIdConsumed } from '../src/utils/consumedSessionIds';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -38,7 +39,7 @@ export default function LoginScreen() {
     let sessionId = rawSessionId;
     try { sessionId = decodeURIComponent(rawSessionId); } catch { /* leave as-is */ }
 
-    if (exchangedRef.current.has(sessionId)) return; // already consumed
+    if (exchangedRef.current.has(sessionId)) return; // already consumed (this JS context)
     if (inFlightRef.current === sessionId) return;   // in progress
     // If another parallel handler already signed us in, bail silently — the
     // second exchange call would hit a demobackend 404 (one-shot session_id)
@@ -48,14 +49,18 @@ export default function LoginScreen() {
     // OTA-reload ghost guard: `Updates.reloadAsync()` after a successful
     // sign-in resets every in-memory ref, and Android may redeliver the
     // same auth redirect URL to the fresh JS context via
-    // `Linking.getInitialURL()`. If a valid session_token is already on
-    // disk the user is logged in — discard this URL's session_id instead
-    // of hitting demobackend again (which 404s one-shot session_ids and
-    // would kick the driver back to the login screen with a "Sign-in
-    // failed" alert). This matches the Emergent Auth playbook rule:
-    // skip session_id processing when we already have a session.
+    // `Linking.getInitialURL()`. Two layers of persistent defence:
+    //   (1) Session token on disk → user is already logged in, bail.
+    //   (2) Consumed-session-id list on disk (10-min TTL) → catches the
+    //       narrow window between exchange success and AsyncStorage flush.
+    // Both match the Emergent Auth playbook rule: skip session_id processing
+    // when we already have a session.
     const existingToken = await AsyncStorage.getItem('session_token').catch(() => null);
     if (existingToken) {
+      exchangedRef.current.add(sessionId);
+      return;
+    }
+    if (await hasConsumedSessionId(sessionId)) {
       exchangedRef.current.add(sessionId);
       return;
     }
@@ -65,6 +70,9 @@ export default function LoginScreen() {
       setAuthLoading(true);
       await login(sessionId);
       exchangedRef.current.add(sessionId);
+      // Persist the consumed id so a subsequent OTA reload / process kill
+      // still sees it as used.
+      await markSessionIdConsumed(sessionId);
     } catch (error: any) {
       console.error('Login attempt failed for session:', error?.message);
       // If the parallel call won the race while we were mid-fetch, user is

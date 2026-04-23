@@ -20,6 +20,11 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - `app/stop-detail.tsx` — migrated the inline `stop.order + 1` fallback to the shared helper so all four surfaces (bottom-sheet, resume overlay, jump-menu, detail) share one source of truth.
   - Verified: `yarn run deploy:preflight` clean, OTA published to `production` (update ID `019dbb13-c182-7654-9468-548b8e49ec8b`).
 
+- [x] **Auth: persisted session_id dedupe** (2026-04-23):
+  - Added `/app/frontend/src/utils/consumedSessionIds.ts` — AsyncStorage-backed map of consumed `session_id` → expiry (10-min TTL, auto-prunes on read).
+  - `exchangeSessionOnce` now checks this map (and the existing `session_token` on disk) BEFORE hitting demobackend, and records the id after a successful exchange. Dedupe now survives `Updates.reloadAsync()`, Force Stop, and process kills — not just the in-memory `exchangedRef`.
+  - OTA published to `production` (update ID `019dbc31-440e-7808-bbe9-61aac2a362fb`).
+
 - [x] **Auth: OTA-reload sign-in loop fixed** (2026-04-23):
   - Symptom reported: sign in with Google → app briefly opens → kicks back to sign-in screen. User had Force-Stopped; not a stale-bundle ghost.
   - Root cause: after a successful sign-in, `Updates.reloadAsync()` ran the OTA fetched in the same session. On the next cold start, Android redelivered the same auth redirect URL via `Linking.getInitialURL()` to a fresh JS context. `exchangedRef` (in-memory dedupe) was wiped, so the session_id was re-exchanged — but demobackend treats session_ids as one-shot and returned 404. Our backend mapped that to 401 → frontend showed "Sign-in failed" alert → kicked back to login.
