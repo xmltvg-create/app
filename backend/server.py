@@ -6678,6 +6678,15 @@ api_router.include_router(auth_router)
 from routes.stops import router as stops_router
 api_router.include_router(stops_router)
 
+# ── Map-asset proxy moved to routes/map_assets.py ────────────────────────
+# /api/map/style, /api/map/sprites/*, /api/map/fonts/*. Self-hosts the
+# Liberty sprite + glyph fetches on our origin so MapLibre can reuse the
+# warm HTTP/2 connection instead of a cold TLS handshake to openfreemap.org.
+# Backed by the shared disk cache — first request is upstream, every
+# subsequent one is a local SQLite read.
+from routes.map_assets import router as map_assets_router
+api_router.include_router(map_assets_router)
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 

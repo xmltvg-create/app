@@ -90,7 +90,19 @@ const LOOK_AHEAD = 0.0004;
 // ─── Inline HTML Builder ─────────────────────────────────────────────────────
 
 const MAPLIBRE_CDN = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+// MapLibre style. We serve a proxied + self-hosted variant of OpenFreeMap's
+// Liberty: the vector tiles still come from openfreemap.org (they're too
+// huge to self-host), but sprites + glyphs are rewritten by the backend to
+// point at /api/map/*. That keeps label rendering on the same warm HTTPS/2
+// connection the rest of the API uses — no cold TLS to a third-party
+// origin on app start.
+//
+// Fallback: if `EXPO_PUBLIC_BACKEND_URL` is missing (offline dev, preview
+// probe), drop back to the upstream style URL directly.
+const _BACKEND_FOR_STYLE = (process.env.EXPO_PUBLIC_BACKEND_URL || '').replace(/\/$/, '');
+const MAP_STYLE = _BACKEND_FOR_STYLE
+  ? `${_BACKEND_FOR_STYLE}/api/map/style`
+  : 'https://tiles.openfreemap.org/styles/liberty';
 
 function buildHtml(center: [number, number], zoom: number): string {
   return `<!DOCTYPE html>

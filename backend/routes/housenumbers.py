@@ -21,6 +21,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from ._constants import QLD_ADDRESS_ARCGIS_URL
+from . import _tile_cache as disk_cache
 
 logger = logging.getLogger("server")
 router = APIRouter()
@@ -28,6 +29,10 @@ router = APIRouter()
 # ── Response cache (FIFO) ─────────────────────────────────────────────────
 _HOUSENUMBER_CACHE: Dict[str, bytes] = {}
 _HOUSENUMBER_CACHE_LIMIT = 256
+# Disk TTL: address data changes slowly but not as glacially as parcels.
+# 7 days keeps the cache fresh while absorbing ArcGIS outages that last
+# hours-to-days (we've seen the portal drop for a whole afternoon).
+_DISK_TTL_S = 7 * 24 * 60 * 60
 
 # ── Negative cache / circuit-breakers ─────────────────────────────────────
 # When upstream is persistently timing out we must NOT keep trying on every
@@ -153,6 +158,15 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
     if cached is not None:
         return Response(content=cached, media_type="application/json", headers=_RESP_HEADERS)
 
+    # Disk cache — survives restarts, shields us from ArcGIS 500s and the
+    # Overpass breaker. Same bbox+limit always hashes to the same key, so
+    # two drivers planning the same area both hit the disk cache.
+    disk_key = f"housenumbers:{cache_key}"
+    disk_hit = await disk_cache.get(disk_key, max_age_s=_DISK_TTL_S)
+    if disk_hit is not None:
+        _HOUSENUMBER_CACHE[cache_key] = disk_hit[0]
+        return Response(content=disk_hit[0], media_type="application/json", headers=_RESP_HEADERS)
+
     now_mono = time.monotonic()
     neg_exp = _HOUSENUMBER_EMPTY_TTL.get(cache_key)
     if neg_exp and neg_exp > now_mono:
@@ -211,6 +225,13 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
         for k in to_drop:
             _HOUSENUMBER_CACHE.pop(k, None)
     _HOUSENUMBER_CACHE[cache_key] = body
+
+    # Persist the normalised payload (not the raw ArcGIS response) so the
+    # disk hit skips the `street_number → housenumber` massage next time.
+    # Only cache non-empty bodies — empty results stay in the short-lived
+    # negative TTL dict above so we retry promptly when data is added.
+    if payload.get("features"):
+        await disk_cache.put(disk_key, body, "application/json")
 
     return Response(content=body, media_type="application/json", headers=_RESP_HEADERS)
 

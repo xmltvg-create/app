@@ -15,13 +15,20 @@ import httpx
 from fastapi import APIRouter, Response
 
 from ._constants import QLD_PARCEL_ARCGIS_URL, QLD_ADDRESS_ARCGIS_URL
+from . import _tile_cache as disk_cache
 
 logger = logging.getLogger("server")
 router = APIRouter()
 
-# ── Module-level caches (in-memory, keyed by z/x/y) ────────────────────────
+# ── Module-level caches ────────────────────────────────────────────────────
+# Two-tier: in-memory dict (warm, current process) → SQLite on disk (cold,
+# fork-surviving). The disk cache is shared with `housenumbers.py` so raw
+# ArcGIS fetches for the same tile are deduped across endpoints.
 _parcel_cache: Dict[str, bytes] = {}
 _address_cache: Dict[str, bytes] = {}
+# Disk-cache TTLs: cadastre updates slowly, so a 30-day TTL is generous and
+# still bounded for the (rare) case where a lot plan actually changes.
+_DISK_TTL_S = 30 * 24 * 60 * 60
 
 _EMPTY = b'{"type":"FeatureCollection","features":[]}'
 _OK_HEADERS = {
@@ -90,12 +97,19 @@ async def get_parcel_tile(z: int, x: int, y: int):
     cache_key = f"{z}/{x}/{y}"
     if cache_key in _parcel_cache:
         return Response(content=_parcel_cache[cache_key], media_type="application/json", headers=_OK_HEADERS)
+    # Disk cache — survives restarts, shields us from ArcGIS 500s.
+    disk_key = f"parcels:{z}/{x}/{y}"
+    disk_hit = await disk_cache.get(disk_key, max_age_s=_DISK_TTL_S)
+    if disk_hit is not None:
+        _parcel_cache[cache_key] = disk_hit[0]
+        return Response(content=disk_hit[0], media_type="application/json", headers=_OK_HEADERS)
     data = await _fetch_arcgis_tile(
         QLD_PARCEL_ARCGIS_URL, z, x, y,
         fields="lotplan,lot,plan,locality,lot_area,parcel_typ",
     )
     if data is not None:
         _parcel_cache[cache_key] = data
+        await disk_cache.put(disk_key, data, "application/json")
         return Response(content=data, media_type="application/json", headers=_OK_HEADERS)
     # Do NOT cache empty responses — lets the endpoint auto-recover.
     return Response(content=_EMPTY, media_type="application/json", headers=_UPSTREAM_DOWN_HEADERS)
@@ -109,11 +123,17 @@ async def get_address_tile(z: int, x: int, y: int):
     cache_key = f"addr/{z}/{x}/{y}"
     if cache_key in _address_cache:
         return Response(content=_address_cache[cache_key], media_type="application/json", headers=_OK_HEADERS)
+    disk_key = f"addresses:{z}/{x}/{y}"
+    disk_hit = await disk_cache.get(disk_key, max_age_s=_DISK_TTL_S)
+    if disk_hit is not None:
+        _address_cache[cache_key] = disk_hit[0]
+        return Response(content=disk_hit[0], media_type="application/json", headers=_OK_HEADERS)
     data = await _fetch_arcgis_tile(
         QLD_ADDRESS_ARCGIS_URL, z, x, y,
         fields="street_number,street_name,street_type,locality,lotplan",
     )
     if data is not None:
         _address_cache[cache_key] = data
+        await disk_cache.put(disk_key, data, "application/json")
         return Response(content=data, media_type="application/json", headers=_OK_HEADERS)
     return Response(content=_EMPTY, media_type="application/json", headers=_UPSTREAM_DOWN_HEADERS)
