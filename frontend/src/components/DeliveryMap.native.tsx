@@ -316,6 +316,48 @@ var _backendUrl = '${process.env.EXPO_PUBLIC_BACKEND_URL || ''}';
 // keys hasn't changed. Prevents a per-moveend GPU re-upload of thousands of
 // building extrusions during driving mode (easeTo fires moveend every ~400ms).
 var _lastBuildingsKey = '';
+var _nextStopLng = null;
+var _nextStopLat = null;
+
+// Default zoom-based opacity stops — reused when we drop out of driving
+// mode or when there's no active next-stop target to fade around.
+var _BASE_OPACITY_SELF = ['interpolate',['linear'],['zoom'],13,0.35,15,0.65,17,0.8];
+var _BASE_OPACITY_OSM  = ['interpolate',['linear'],['zoom'],13,0.30,15,0.55,17,0.70];
+
+function _updateBuildingFade(){
+  // During driving mode we fade buildings that are CLOSE to the active stop
+  // so the pulse + destination marker read clearly against the 3D volume.
+  // Outside driving mode (or with no active target) restore the default
+  // zoom-based opacity so buildings render solid while planning a route.
+  if (!map) return;
+  var haveTarget = _drivingMode && typeof _nextStopLng === 'number' && typeof _nextStopLat === 'number';
+  var selfOp, osmOp;
+  if (haveTarget) {
+    // distance() returns metres from the feature to the literal point. Near
+    // the stop (<=10m) fade hard to ~0.12, ramp back to the base curve at
+    // >=200m so the surrounding city context stays visible.
+    var target = ['literal', {type:'Point', coordinates:[_nextStopLng, _nextStopLat]}];
+    selfOp = ['interpolate', ['exponential', 1.4], ['distance', target],
+      10, 0.12,
+      40, 0.28,
+      120, 0.55,
+      220, 0.80
+    ];
+    osmOp = ['interpolate', ['exponential', 1.4], ['distance', target],
+      10, 0.10,
+      40, 0.22,
+      120, 0.45,
+      220, 0.70
+    ];
+  } else {
+    selfOp = _BASE_OPACITY_SELF;
+    osmOp = _BASE_OPACITY_OSM;
+  }
+  try {
+    if (map.getLayer('buildings-self-3d')) map.setPaintProperty('buildings-self-3d','fill-extrusion-opacity', selfOp);
+    if (map.getLayer('buildings-3d'))      map.setPaintProperty('buildings-3d','fill-extrusion-opacity', osmOp);
+  } catch(e) { /* older MapLibre without distance() expression — keep defaults */ }
+}
 var _lastParcelsKey = '';
 var _lastAddressesKey = '';
 var _moveendTimer = null;
@@ -1219,8 +1261,14 @@ function processMessage(d) {
           type: 'Feature', properties: {},
           geometry: { type: 'Point', coordinates: [d.lng, d.lat] },
         });
+        _nextStopLng = d.lng;
+        _nextStopLat = d.lat;
+      } else {
+        _nextStopLng = null;
+        _nextStopLat = null;
       }
       map.getSource('next-stop').setData({type:'FeatureCollection', features: features});
+      _updateBuildingFade();
       // Colour coding — amber default, green=on-time, red=late. Parent derives
       // from ETA vs the stop's time_window. Applied to both the pulsing ring
       // and the static core border for a unified look.
@@ -1325,6 +1373,7 @@ function processMessage(d) {
       _routeTotalKm = 0;
       if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d','visibility','visible'); // OSM worldwide: ALWAYS on — fallback for non-QLD.
       if (map.getLayer('buildings-self-3d')) map.setLayoutProperty('buildings-self-3d','visibility','visible'); // QLD cadastre: ALWAYS on — OSM is empty in new estates, so this is the only source.
+      _updateBuildingFade(); // Re-evaluate fade: fade near next-stop only while driving, full opacity otherwise.
       if (map.getLayer('route-pulse')) map.setLayoutProperty('route-pulse','visibility',_drivingMode?'visible':'none');
       // Ghost-split (gray completed + blue upcoming) only in driving mode. Hide the plain
       // purple 'route-line' behind it so the user sees distinct segments, not a continuous line.
