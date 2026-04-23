@@ -216,13 +216,26 @@ const getAuthHeaders = async (): Promise<HeadersInit> => {
   };
 };
 
-const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+const authFetch = async (url: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> => {
   const headers = await getAuthHeaders();
-  return fetch(url, {
-    ...options,
-    headers: { ...headers, ...options.headers },
-    credentials: 'include',
-  });
+  // Mobile carriers sometimes drop long-lived responses mid-flight without
+  // surfacing an error — the RN `fetch` Promise then never resolves and the
+  // UI spinner hangs forever. An AbortController with a call-site-specific
+  // timeout turns the silent drop into a real rejection we can show to the
+  // driver. Default is undefined (no timeout) to preserve existing behaviour
+  // for every short call; only heavy endpoints (optimize) opt in explicitly.
+  const controller = timeoutMs ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  try {
+    return await fetch(url, {
+      ...options,
+      headers: { ...headers, ...options.headers },
+      credentials: 'include',
+      signal: controller?.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 };
 
 export const useStopsStore = create<StopsStore>((set, get) => ({
@@ -327,6 +340,10 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         current_latitude: options?.currentLatitude,
         current_longitude: options?.currentLongitude,
         use_current_location: options?.useCurrentLocation ?? true,
+        // Device-clock wall-time drives the school-zone avoidance factor on
+        // the backend (1a rule: "always read device clock at Optimize-press").
+        // Callers can override for "what-if" scheduling; default is now.
+        start_time: options?.startTime ?? new Date().toISOString(),
       };
       
       // Add hubs if provided
@@ -339,10 +356,14 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         body.sections = options.sections;
       }
       
+      // 90 s ceiling matches our backend's worst-case optimize time (~30 s
+      // for 500 stops on VROOM+LKH+3opt, tripled for headroom). Without
+      // this, a carrier drop anywhere in the response leaves the driver
+      // staring at an endless spinner. With it, they get a retryable error.
       const response = await authFetch(`${BACKEND_URL}/api/optimize`, {
         method: 'POST',
         body: JSON.stringify(body),
-      });
+      }, 90_000);
 
       if (!response.ok) {
         throw new Error('Optimization failed');
