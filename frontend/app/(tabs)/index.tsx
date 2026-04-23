@@ -1148,12 +1148,18 @@ export default function RouteScreen() {
       }
       // Friendly confirmation — "Resumed at stop #N". Only show the toast
       // when we actually matched the saved stop (not when we fell back).
+      //
+      // Label reflects the ON-MAP PIN number (1-indexed position in the
+      // current active-legs array — which is what the driver actually sees
+      // next to each stop marker), NOT the DB `order` field. The two differ
+      // once a driver completes earlier stops: backend filters completed
+      // stops out of /api/navigation, so what the driver sees as map-pin #1
+      // could have DB order=3. Using matchIdx+1 keeps the toast and the map
+      // aligned.
       const matchedStop = freshLegs[matchIdx]?.to_stop;
       if (matchedStop && matchedStop.id === lastNavActiveStopIdRef.current) {
-        const orderNum = typeof matchedStop.order === 'number'
-          ? matchedStop.order + 1 // backend orders are 0-indexed; pins show 1-indexed
-          : null;
-        setResumeToast(orderNum ? `Resumed at stop #${orderNum}` : 'Resumed');
+        const pinNumber = matchIdx + 1;
+        setResumeToast(`Resumed at stop #${pinNumber}`);
       }
     }
     setShowAlgorithmPicker(false);
