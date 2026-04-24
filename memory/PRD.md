@@ -10,8 +10,16 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Map (Android/iOS)**: `DeliveryMap.native.tsx` — WebView + MapLibre GL JS v4.7.1
 - **Self-Hosted Tiles**: `/api/tiles/buildings/{z}/{x}/{y}.json` — 564K buildings from Queensland OSM
 - **Cadastral Tiles**: `/api/tiles/parcels/{z}/{x}/{y}.json` + `/api/tiles/addresses/{z}/{x}/{y}.json` — QLD ArcGIS MapServer proxy
-- **Routing**: OSRM (local), VROOM (local), OR-Tools, VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
+- **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
+
+- [x] **PyVRP HGS solver integration** (2026-04-24):
+  - Added `backend/solvers/pyvrp_tsp_solver.py`: production-ready `PyVRPTspSolver` class with `DeliveryStop` dataclass — pure-TSP, single-vehicle, no time windows, minimises duration (travel + service time) via `unit_distance_cost=0, unit_duration_cost=1`.
+  - Wired `pyvrp_tsp_solve(duration_matrix, depot, time_limit_seconds)` into `server.py` matching the existing solver signature pattern (vroom/lkh).
+  - Registered new `algorithm="pyvrp"` branch in `/api/optimize` (wrapped in `asyncio.to_thread`, time budget `0.5 + 0.04·N`s capped at 3s, with OR-Tools + 2-Opt fallbacks).
+  - Exposed in `/api/optimize/algorithms` so the UI picker can select it.
+  - New pytest: `backend/tests/test_pyvrp_solver.py` (Hamiltonicity + non-zero depot + trivial-input guards). All 16 solver tests pass.
+  - `pyvrp==0.13.3` added to `requirements.txt` via `pip freeze`.
 
 - [x] **Absolute stop-numbering eradication** (2026-04-23):
   - Goal: every UI surface that paints a stop number must match the map-pin sprite (`stop-${order}`) — no array-index drift when stops are filtered/reordered.

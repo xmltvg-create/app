@@ -52,6 +52,14 @@ except Exception as _lkh_exc:
     LKH_AVAILABLE = False
     LKH_IMPORT_ERROR = str(_lkh_exc)
 
+PYVRP_AVAILABLE = True
+PYVRP_IMPORT_ERROR: Optional[str] = None
+try:
+    from solvers.pyvrp_tsp_solver import PyVRPTspSolver, DeliveryStop  # noqa: F401
+except Exception as _pyvrp_exc:
+    PYVRP_AVAILABLE = False
+    PYVRP_IMPORT_ERROR = str(_pyvrp_exc)
+
 # Self-heal: if the LKH binary is missing (the case in the production Docker
 # image), trigger a background compile. When it finishes, flip LKH_AVAILABLE
 # back to True so subsequent /api/benchmark requests include LKH again.
@@ -2214,6 +2222,75 @@ def vroom_tsp_solve(
             route_indices.append(i)
 
     return route_indices
+
+
+def pyvrp_tsp_solve(
+    duration_matrix: List[List[int]],
+    depot: int = 0,
+    time_limit_seconds: float = 2.0,
+    seed: int = 0,
+) -> List[int]:
+    """Solve open-path TSP using PyVRP's Hybrid Genetic Search.
+
+    Thin adapter over `PyVRPTspSolver` that matches the shape of the other
+    native-solver wrappers (`vroom_tsp_solve`, `lkh_tsp_solve`, …): take a
+    duration matrix whose row/col 0 is the depot, return an index list that
+    starts at `depot` and visits every other node exactly once.
+
+    Args:
+        duration_matrix: N×N integer seconds matrix.
+        depot: Index of the starting node inside `duration_matrix`.
+        time_limit_seconds: HGS search budget (1-2s is plenty for pure TSP).
+        seed: Deterministic seed for reproducible test runs.
+
+    Returns:
+        Ordered list of node indices beginning with `depot`.
+    """
+    if not PYVRP_AVAILABLE:
+        raise RuntimeError(f"pyvrp not available: {PYVRP_IMPORT_ERROR}")
+
+    n = len(duration_matrix)
+    if n <= 1:
+        return list(range(n))
+
+    # PyVRP expects numpy + integer seconds. Build the matrix so row/col 0
+    # correspond to the depot regardless of what `depot` the caller passed.
+    import numpy as _np  # local import — matches the pattern used elsewhere
+    matrix = _np.asarray(duration_matrix, dtype=_np.int64)
+    if depot != 0:
+        order = [depot] + [i for i in range(n) if i != depot]
+        matrix = matrix[_np.ix_(order, order)]
+    else:
+        order = list(range(n))
+
+    stops = [
+        DeliveryStop(stop_id=original_idx, service_duration=0)
+        for original_idx in order[1:]
+    ]
+
+    solver = PyVRPTspSolver(
+        max_runtime_seconds=time_limit_seconds,
+        seed=seed,
+        display=False,
+    )
+    sequence = solver.solve(
+        depot=DeliveryStop(stop_id=depot, service_duration=0),
+        stops=stops,
+        time_matrix=matrix,
+    )
+
+    # `sequence` is already a list of ORIGINAL node indices (we stuffed the
+    # original index into `stop_id`), so just prepend the depot to match the
+    # convention used by `vroom_tsp_solve` and `lkh_tsp_solve`.
+    visited = [depot] + [int(sid) for sid in sequence]
+
+    # Defensive: if PyVRP ever drops a node, append it so callers never lose
+    # a stop. Mirrors the guard at the bottom of `vroom_tsp_solve`.
+    seen = set(visited)
+    for i in range(n):
+        if i not in seen:
+            visited.append(i)
+    return visited
 
 
 def lkh_tsp_solve(
@@ -5041,6 +5118,39 @@ async def optimize_route(
             optimized_stops = [stops[i] for i in improved_indices]
             reasoning = f"OR-Tools failed ({str(e)[:80]}), used 2-Opt fallback"
 
+    elif algorithm_used == "pyvrp":
+        try:
+            solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            # HGS converges very quickly on pure TSP; cap at 3s so the request
+            # still fits inside the frontend's 90s AbortController.
+            pyvrp_seconds = max(1.0, min(3.0, 0.5 + len(stops) * 0.04))
+            indices = await asyncio.to_thread(
+                pyvrp_tsp_solve,
+                solver_matrix,
+                start_index,
+                pyvrp_seconds,
+            )
+            optimized_stops = [stops[i] for i in indices]
+            matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"
+            reasoning = (
+                f"PyVRP Hybrid Genetic Search ({matrix_source} duration matrix, "
+                f"{len(stops)} stops, {pyvrp_seconds:.1f}s budget)"
+            )
+        except Exception as e:
+            logger.warning("PyVRP optimization failed, using OR-Tools fallback: %s", e)
+            try:
+                ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
+                solver_matrix = duration_matrix if duration_matrix else distance_matrix
+                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
+                optimized_stops = [stops[i] for i in indices]
+                reasoning = f"PyVRP failed ({str(e)[:60]}), OR-Tools fallback"
+            except Exception:
+                nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+                route_indices = _indices_by_identity(stops, nn_result)
+                improved_indices = two_opt_improve(route_indices, distance_matrix)
+                optimized_stops = [stops[i] for i in improved_indices]
+                reasoning = "PyVRP + OR-Tools both failed, used 2-Opt fallback"
+
     elif algorithm_used == "vroom_ortools":
         try:
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
@@ -5408,6 +5518,13 @@ async def list_optimization_algorithms(response: Response):
                 "description": "Google OR-Tools single-vehicle optimization prioritizing travel time, then distance",
                 "best_for": "High-quality sequencing with fallback safety",
                 "complexity": "CP-SAT / local search"
+            },
+            {
+                "id": "pyvrp",
+                "name": "PyVRP (HGS)",
+                "description": "State-of-the-art Hybrid Genetic Search — minimises total driving time (OSRM duration matrix) for a single driver pure TSP",
+                "best_for": "Fastest drop-off sequencing, no time windows, 10-200 stops",
+                "complexity": "HGS population-based metaheuristic"
             },
             {
                 "id": "nearest_neighbor",
