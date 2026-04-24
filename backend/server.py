@@ -243,11 +243,30 @@ OSRM_URL = os.environ.get('OSRM_URL', 'https://router.project-osrm.org')
 # ── OSRM circuit breaker ───────────────────────────────────────────────
 # In production (no local OSRM binary), every request fails and floods logs with
 # identical warnings. After 3 consecutive failures we suppress subsequent warnings
-# for 5 minutes (the fallback to Mapbox still happens transparently).
+# for 5 minutes (the fallback to Mapbox still happens transparently). While
+# suppressed, we ALSO short-circuit the HTTP attempt entirely — avoids spending
+# 2-5 s per request waiting for a TCP timeout on a host we know is unreachable.
 _osrm_consecutive_failures = 0
 _osrm_suppress_until = 0.0
 _OSRM_FAIL_THRESHOLD = 3
 _OSRM_SUPPRESS_SECONDS = 300
+
+
+def _osrm_enabled() -> bool:
+    """True when OSRM should be attempted on this request.
+
+    Returns False when the URL is unset, or when the circuit breaker is open
+    (i.e. we hit the failure threshold within the suppression window).
+    Callers that currently gate on `if OSRM_URL:` should switch to this so
+    they don't burn a TCP timeout on every request in production.
+    """
+    if not OSRM_URL:
+        return False
+    import time as _time
+    if _osrm_consecutive_failures >= _OSRM_FAIL_THRESHOLD and _time.time() < _osrm_suppress_until:
+        return False
+    return True
+
 
 def _osrm_log_failure(context: str, exc) -> None:
     """Log an OSRM failure once; after threshold is reached, suppress for a window."""
@@ -261,9 +280,17 @@ def _osrm_log_failure(context: str, exc) -> None:
     if _osrm_consecutive_failures >= _OSRM_FAIL_THRESHOLD:
         _osrm_suppress_until = now + _OSRM_SUPPRESS_SECONDS
         logger.warning(
-            "OSRM unreachable (%d consecutive failures). Suppressing further OSRM warnings for %ds; falling back to Mapbox.",
+            "OSRM unreachable (%d consecutive failures). Suppressing OSRM attempts for %ds; falling back to Mapbox.",
             _osrm_consecutive_failures, _OSRM_SUPPRESS_SECONDS,
         )
+
+
+def _osrm_note_success() -> None:
+    """Reset the circuit breaker after a successful OSRM response."""
+    global _osrm_consecutive_failures, _osrm_suppress_until
+    if _osrm_consecutive_failures:
+        _osrm_consecutive_failures = 0
+        _osrm_suppress_until = 0.0
 
 # Generoute API for route optimization
 GENEROUTE_API_KEY = os.environ.get('GENEROUTE_API_KEY', '')
@@ -1773,7 +1800,7 @@ async def calculate_road_distance_km(stops: List[dict]) -> Optional[float]:
         return None
 
     # --- Primary: OSRM Route API ---
-    if OSRM_URL:
+    if _osrm_enabled():
         try:
             coord_list = [f"{s['longitude']},{s['latitude']}" for s in stops]
             coords = ";".join(coord_list)
@@ -1785,6 +1812,7 @@ async def calculate_road_distance_km(stops: List[dict]) -> Optional[float]:
                 if resp.status_code == 200:
                     data = resp.json()
                     if data.get("code") == "Ok" and data.get("routes"):
+                        _osrm_note_success()
                         total_meters = data["routes"][0].get("distance", 0)
                         return round(total_meters / 1000, 2)
         except Exception as e:
@@ -1975,7 +2003,7 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     function needs to serve production optimize requests.
     """
     n = len(stops)
-    if n < 2 or not OSRM_URL:
+    if n < 2 or not _osrm_enabled():
         return None
 
     # --- Cache lookup ---
@@ -2081,7 +2109,7 @@ async def _osrm_distance_matrix(stops: List[dict]) -> Optional[List[List[float]]
     Cached with 10-min TTL. Returns matrix of floats in km, or None on failure.
     """
     n = len(stops)
-    if n < 2 or not OSRM_URL:
+    if n < 2 or not _osrm_enabled():
         return None
 
     cache_key = "dist_" + _osrm_cache_key(stops)
@@ -6179,7 +6207,7 @@ async def get_directions(coordinates: str, response: Response):
         leg_map = None
 
     # --- Primary: Local OSRM Route API ---
-    if OSRM_URL:
+    if _osrm_enabled():
         try:
             url = f"{OSRM_URL}/route/v1/driving/{osrm_coord_str}"
             params = {
@@ -6445,7 +6473,7 @@ async def get_navigation_route(
         coordinates = ";".join([f"{s['longitude']},{s['latitude']}" for s in chunk_stops])
 
         # --- Primary: OSRM ---
-        if OSRM_URL:
+        if _osrm_enabled():
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
                     resp = await client.get(
