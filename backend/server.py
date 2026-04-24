@@ -239,6 +239,12 @@ EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
 
 # OSRM routing server URL (for VROOM duration matrix)
 OSRM_URL = os.environ.get('OSRM_URL', 'https://router.project-osrm.org')
+# Public OSRM demo server, used as a last-ditch fallback when the local
+# OSRM is unreachable (e.g. on production where the binary isn't shipped).
+# It's rate-limited (~1 req/sec) and has a per-call 100-coord cap, but
+# delivers real road-network durations — far better than the Mapbox
+# clustered matrix for solver quality. Set empty to disable.
+OSRM_PUBLIC_URL = os.environ.get('OSRM_PUBLIC_URL', 'https://router.project-osrm.org')
 
 # ── OSRM circuit breaker ───────────────────────────────────────────────
 # In production (no local OSRM binary), every request fails and floods logs with
@@ -1990,29 +1996,51 @@ def _osrm_cache_key(stops: List[dict]) -> str:
 async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     """Fetch full NxN duration matrix from OSRM Table service.
 
-    Results are cached in-memory (TTL 10 min, max 50 entries) keyed by
-    the coordinate set. Re-optimizing the same stops skips the OSRM call.
-
-    OSRM demo server limit: ~100 coordinates per call.
-    For >100 stops, batches into sub-matrices and stitches them together.
-    Returns matrix of integer seconds, or None on failure.
-
-    NOTE: For scripts, tests, or new standalone endpoints, prefer
-    `osrm_matrix_service.OSRMMatrixService` — it has a cleaner API but lacks
-    the async + batching + TTL-cache + Haversine-fallback features this
-    function needs to serve production optimize requests.
+    Tries the locally-configured OSRM first, then falls back to the public
+    OSRM demo server if the local one is unreachable (circuit breaker open).
+    This is critical for production where the local OSRM binary isn't
+    shipped — a real road-network matrix from public OSRM, even rate-limited,
+    is strictly better for solver quality than a stitched Mapbox clustered
+    matrix (which has approximate cells across cluster seams and causes
+    visible zigzags in the optimised route).
     """
     n = len(stops)
-    if n < 2 or not _osrm_enabled():
+    if n < 2:
         return None
 
-    # --- Cache lookup ---
+    # --- Cache lookup (shared across candidate URLs) ---
     cache_key = _osrm_cache_key(stops)
     cached = _osrm_matrix_cache.get(cache_key)
     if cached is not None:
         logger.info("OSRM matrix CACHE HIT (%d stops, key=%s)", n, cache_key)
         return cached
 
+    # Try local OSRM first (fast when available), then the public demo.
+    candidates: List[tuple[str, str]] = []
+    if _osrm_enabled():
+        candidates.append(("local", OSRM_URL))
+    if OSRM_PUBLIC_URL and OSRM_PUBLIC_URL != OSRM_URL:
+        candidates.append(("public", OSRM_PUBLIC_URL))
+
+    for label, base_url in candidates:
+        matrix = await _osrm_duration_matrix_for_url(stops, base_url, label)
+        if matrix is not None:
+            _osrm_matrix_cache.set(cache_key, matrix)
+            return matrix
+    return None
+
+
+async def _osrm_duration_matrix_for_url(
+    stops: List[dict], base_url: str, label: str
+) -> Optional[List[List[int]]]:
+    """Single-URL variant of the OSRM duration matrix fetch.
+
+    Returns the N×N matrix on success, None on failure so the caller can try
+    the next candidate URL. Handles the 100-coord per-call OSRM limit by
+    falling back to cross-batch table queries stitched on top of a Haversine
+    baseline for any cells the batched queries fail to cover.
+    """
+    n = len(stops)
     OSRM_BATCH = 100
 
     try:
@@ -2020,19 +2048,19 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
             # Try single call first (local OSRM with --max-table-size=500 supports this)
             coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
             resp = await client.get(
-                f"{OSRM_URL}/table/v1/driving/{coords}",
+                f"{base_url}/table/v1/driving/{coords}",
                 timeout=30,
             )
             if resp.status_code == 200:
                 data = resp.json()
                 if data.get("code") == "Ok" and data.get("durations"):
-                    logger.info("OSRM duration matrix: full %dx%d in single call", n, n)
-                    matrix = [
+                    logger.info("OSRM[%s] duration matrix: full %dx%d in single call", label, n, n)
+                    if label == "local":
+                        _osrm_note_success()
+                    return [
                         [max(1, int(round(d))) if d is not None else 9999 for d in row]
                         for row in data["durations"]
                     ]
-                    _osrm_matrix_cache.set(cache_key, matrix)
-                    return matrix
 
             # If single call fails (e.g., public OSRM TooBig limit), fall back to batching
             if n <= OSRM_BATCH:
@@ -2060,7 +2088,7 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
 
                     for attempt in range(3):
                         resp = await client.get(
-                            f"{OSRM_URL}/table/v1/driving/{coords}",
+                            f"{base_url}/table/v1/driving/{coords}",
                             params={"sources": src_local, "destinations": dst_local},
                             timeout=30,
                         )
@@ -2090,12 +2118,28 @@ async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
                             matrix[gi][gj] = max(1, int(round(val)))
                             upgraded += 1
 
-            logger.info("OSRM duration matrix: %d/%d cells upgraded (%d batches)", upgraded, n * (n - 1), len(tasks))
-            _osrm_matrix_cache.set(cache_key, matrix)
+            total_cells = n * (n - 1)
+            # Require at least 70% coverage before trusting the matrix; below
+            # that the haversine baseline dominates and solvers will again
+            # see false diagonals. Letting the caller fall through to the
+            # next candidate (or to Mapbox clusters) is the safer choice.
+            if upgraded < int(total_cells * 0.7):
+                logger.warning(
+                    "OSRM[%s] matrix only %d/%d cells upgraded (%.0f%%) — rejecting, will try next candidate",
+                    label, upgraded, total_cells, 100.0 * upgraded / max(1, total_cells),
+                )
+                return None
+
+            logger.info(
+                "OSRM[%s] duration matrix: %d/%d cells upgraded (%d batches)",
+                label, upgraded, total_cells, len(tasks),
+            )
+            if label == "local":
+                _osrm_note_success()
             return matrix
 
     except Exception as exc:
-        _osrm_log_failure("OSRM duration matrix failed", exc)
+        _osrm_log_failure(f"OSRM[{label}] duration matrix failed", exc)
         return None
 
 
