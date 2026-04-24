@@ -127,7 +127,7 @@ export default function RouteScreen() {
   const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'alns' | 'ortools' | 'vroom' | 'nearest_neighbor' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
+    'auto' | 'alns' | 'ortools' | 'vroom' | 'pyvrp' | 'nearest_neighbor' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
   
   // Navigation state
@@ -252,6 +252,7 @@ export default function RouteScreen() {
     { id: 'lkh', name: '🔬 LKH-3', desc: 'Lin-Kernighan-Helsgott - near-optimal TSP' },
     { id: 'alns', name: '⚡ Hybrid Metaheuristic', desc: 'ALNS + SA + Local Search - best quality' },
     { id: 'ortools', name: '🧠 OR-Tools', desc: 'Google OR-Tools TSP with duration matrix' },
+    { id: 'pyvrp', name: '🧬 PyVRP (HGS)', desc: 'Hybrid Genetic Search — fastest drop-off sequencing' },
     { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
     { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
     { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },

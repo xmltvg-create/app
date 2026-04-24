@@ -5965,7 +5965,7 @@ async def benchmark_algorithms(
 
     LOCAL_ALGORITHMS = [
         "vroom_lkh_3opt", "vroom_ortools", "vroom", "lkh", "timefold",
-        "alns", "ortools", "ils",
+        "alns", "ortools", "pyvrp", "ils",
         "nearest_neighbor", "two_opt", "three_opt",
         "simulated_annealing", "genetic", "clarke_wright",
     ]
@@ -5976,6 +5976,8 @@ async def benchmark_algorithms(
         LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a not in ("lkh", "vroom_lkh_3opt")]
     if not TIMEFOLD_AVAILABLE:
         LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a != "timefold"]
+    if not PYVRP_AVAILABLE:
+        LOCAL_ALGORITHMS = [a for a in LOCAL_ALGORITHMS if a != "pyvrp"]
     algos_to_run = request.algorithms if request.algorithms else LOCAL_ALGORITHMS
 
     # Run each algorithm (sequentially to avoid CPU contention skewing times).
