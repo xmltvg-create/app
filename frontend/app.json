@@ -15,7 +15,8 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Track your route in real-time",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "bundleIdentifier": "com.xmltvg.pathpilot"
+      "bundleIdentifier": "com.xmltvg.pathpilot",
+      "runtimeVersion": "1.0.0"
     },
     "android": {
       "adaptiveIcon": {
@@ -28,7 +29,8 @@
         "ACCESS_COARSE_LOCATION",
         "FOREGROUND_SERVICE"
       ],
-      "package": "com.xmltvg.pathpilot"
+      "package": "com.xmltvg.pathpilot",
+      "runtimeVersion": "1.0.0"
     },
     "androidStatusBar": {
       "backgroundColor": "#000000"
