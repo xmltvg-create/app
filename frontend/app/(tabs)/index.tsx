@@ -522,6 +522,25 @@ export default function RouteScreen() {
         order: h.order,
       })) : undefined,
     });
+    if (!result) {
+      // optimizeRoute() returns null on any failure (network, timeout, 401,
+      // 5xx, server-side solver error). Without this Alert the spinner just
+      // disappears silently and drivers think the app is broken — they were
+      // seeing exactly that on expired sessions and carrier drops. The
+      // store already logs the underlying error to console; here we only
+      // need to give the driver an actionable next step.
+      const lastErr = useStopsStore.getState().lastOptimizeError;
+      const isAuth = lastErr?.status === 401 || lastErr?.status === 403;
+      Alert.alert(
+        isAuth ? 'Session expired' : 'Optimization failed',
+        isAuth
+          ? 'Your sign-in expired. Please log out and sign back in to continue.'
+          : (lastErr?.message
+              ? `${lastErr.message}\n\nCheck your connection and try again.`
+              : 'Could not reach the optimizer. Check your connection and try again.'),
+        [{ text: 'OK', style: 'default' }],
+      );
+    }
     return result;
   };
 

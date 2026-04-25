@@ -239,6 +239,12 @@ interface StopsStore {
   /** Cluster-spike warnings from the most recent optimise. Cleared after
    *  any successful tighten action so banners don't outlive their data. */
   clusterWarnings: ClusterWarning[];
+  /** Most recent optimize failure — cleared on every Optimise press.
+   *  `status` is the HTTP code (401 for expired session, 5xx for solver
+   *  errors, null for network/timeout). The screen reads this to render
+   *  an Alert with an actionable message instead of the spinner just
+   *  silently disappearing. */
+  lastOptimizeError: { status: number | null; message: string } | null;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -281,21 +287,36 @@ const authFetch = async (url: string, options: RequestInit = {}, timeoutMs?: num
   const headers = await getAuthHeaders();
   // Mobile carriers sometimes drop long-lived responses mid-flight without
   // surfacing an error — the RN `fetch` Promise then never resolves and the
-  // UI spinner hangs forever. An AbortController with a call-site-specific
-  // timeout turns the silent drop into a real rejection we can show to the
-  // driver. Default is undefined (no timeout) to preserve existing behaviour
-  // for every short call; only heavy endpoints (optimize) opt in explicitly.
+  // UI spinner hangs forever. AbortController fixes most of these, but on
+  // some Android+carrier combinations the native fetch ignores the abort
+  // signal entirely (the request is stuck in a TCP-handshake retry loop).
+  // To bullet-proof against that, we ALSO race the fetch against a hard
+  // Promise that rejects on timeout — guarantees the caller sees a
+  // rejection within `timeoutMs` regardless of native fetch state.
   const controller = timeoutMs ? new AbortController() : undefined;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await fetch(url, {
+    const fetchPromise = fetch(url, {
       ...options,
       headers: { ...headers, ...options.headers },
       credentials: 'include',
       signal: controller?.signal,
     });
+    if (!timeoutMs) return await fetchPromise;
+    timer = setTimeout(() => controller?.abort(), timeoutMs);
+    const hardTimeoutPromise = new Promise<Response>((_, reject) => {
+      // Add 5 s grace beyond the abort window so the abort path takes
+      // precedence when it works; the hard timer is the last-resort eject.
+      hardTimer = setTimeout(
+        () => reject(new Error(`Request timeout after ${timeoutMs + 5000} ms`)),
+        timeoutMs + 5000,
+      );
+    });
+    return await Promise.race([fetchPromise, hardTimeoutPromise]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (hardTimer) clearTimeout(hardTimer);
   }
 };
 
@@ -309,6 +330,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   recommendation: null,
   routeCharacteristics: null,
   clusterWarnings: [],
+  lastOptimizeError: null,
 
   fetchStops: async () => {
     set({ loading: true });
@@ -396,7 +418,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   optimizeRoute: async (options?: OptimizeOptions) => {
-    set({ optimizing: true });
+    set({ optimizing: true, lastOptimizeError: null });
     try {
       const body: Record<string, unknown> = {
         algorithm: options?.algorithm || 'auto',
@@ -429,7 +451,21 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }, 90_000);
 
       if (!response.ok) {
-        throw new Error('Optimization failed');
+        // Capture the status so the caller can render a useful message
+        // (e.g. "Session expired" on 401, generic "Optimization failed"
+        // otherwise) rather than just the spinner silently disappearing.
+        let detail = '';
+        try {
+          const j = await response.json();
+          detail = typeof j?.detail === 'string' ? j.detail : '';
+        } catch { /* response body wasn't JSON — ignore */ }
+        set({
+          lastOptimizeError: {
+            status: response.status,
+            message: detail || `Optimization failed (HTTP ${response.status})`,
+          },
+        });
+        throw new Error(detail || `Optimization failed (HTTP ${response.status})`);
       }
 
       const result: OptimizeResult = await response.json();
@@ -441,8 +477,18 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         clusterWarnings: result.cluster_warnings ?? [],
       });
       return result;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Optimize error:', error);
+      // Network/timeout/abort path — only set if the !response.ok branch
+      // didn't already populate the structured error above.
+      if (!useStopsStore.getState().lastOptimizeError) {
+        set({
+          lastOptimizeError: {
+            status: null,
+            message: error?.message || 'Network error',
+          },
+        });
+      }
       return null;
     } finally {
       set({ optimizing: false });
