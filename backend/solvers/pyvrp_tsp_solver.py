@@ -72,7 +72,16 @@ def sanitize_osrm_matrix(matrix) -> np.ndarray:
            a shortcut, producing visibly absurd tours; making them MORE
            expensive than any realistic alternative forces the solver to
            detour around them instead.
-        3. The output is a contiguous `int64` ndarray — PyVRP's hot path
+        3. **No zero-cost traps**: any *non-diagonal* cell that is exactly
+           `0` (this can happen when two stops geocode to the same lat/lon,
+           when OSRM rounds a sub-second hop down, or when haversine returns
+           a sub-metre distance) is clamped to `1` second. PyVRP's HGS
+           treats zero-cost edges as "these two nodes are the same point"
+           and freely shuffles them inside any tour, producing visible
+           map-side fragmentation (`28 → 29 → 30` where 28 and 30 are
+           neighbours). Forcing a 1-second floor breaks the tie without
+           meaningfully distorting the objective.
+        4. The output is a contiguous `int64` ndarray — PyVRP's hot path
            never has to coerce dtype again.
 
     The input is never mutated; callers can keep using the original matrix
@@ -100,6 +109,17 @@ def sanitize_osrm_matrix(matrix) -> np.ndarray:
     float_arr[bad] = float(PENALTY_SECONDS)
 
     int_arr = float_arr.astype(np.int64, copy=False)
+
+    # Rule 3: clamp non-diagonal zeros to 1s before we restore the diagonal.
+    # `int_arr == 0` catches both honest zeros from OSRM and any cells that
+    # rounded down through `astype(int64)`. We mask off the diagonal so its
+    # legitimate zero is preserved by step 4.
+    n = int_arr.shape[0]
+    diag_mask = np.eye(n, dtype=bool)
+    zero_off_diag = (int_arr == 0) & ~diag_mask
+    if zero_off_diag.any():
+        int_arr[zero_off_diag] = 1
+
     np.fill_diagonal(int_arr, 0)
     return np.ascontiguousarray(int_arr)
 

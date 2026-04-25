@@ -5649,6 +5649,16 @@ async def optimize_route(
         logger.debug(f"Time savings computation skipped: {_ts_err}")
 
     all_output_stops = optimized_stops + completed_stops
+    # ── Absolute stop-id binding (no positional drift) ──────────────────
+    # Frontend currently maps the route by positional order of `stops`.
+    # That works as long as nothing reorders the array in transit, but it
+    # silently breaks if a serialiser or middleware ever shuffles them.
+    # `optimized_sequence` is the canonical, ID-based answer to "what
+    # order should the driver visit?"  — a flat list of `stop.id` strings
+    # in the optimised order (uncompleted stops first, then completed).
+    optimized_sequence = [
+        s["id"] for s in all_output_stops if s.get("id") is not None
+    ]
     response_body = {
         "message": "Route optimized",
         "algorithm": algorithm_used,
@@ -5658,6 +5668,7 @@ async def optimize_route(
         "stop_count": len(all_output_stops),
         "started_from_current_location": current_loc_stop is not None,
         "stops": all_output_stops,
+        "optimized_sequence": optimized_sequence,
         "shadow": shadow,
         "quality_badge": quality_badge,
         "time_savings": time_savings,
