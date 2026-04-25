@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { router } from 'expo-router';
 import {
   View,
   Text,
@@ -393,6 +394,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Ionicons name="speedometer" size={16} color="#818cf8" />
                   <Text style={styles.actionBtnMiniText}>Benchmark</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Van bin grid configuration — one-tap entry point to the
+                  parcel-finding setup. Persists per-driver, so this only
+                  needs to be set once. */}
+              <View style={styles.actionRow2col}>
+                <TouchableOpacity
+                  style={[styles.actionBtnMini, { flex: 1 }]}
+                  onPress={() => router.push('/configure-van')}
+                  data-testid="configure-van-btn"
+                >
+                  <Ionicons name="grid" size={16} color="#FF5A00" />
+                  <Text style={styles.actionBtnMiniText}>Configure Van</Text>
                 </TouchableOpacity>
               </View>
 

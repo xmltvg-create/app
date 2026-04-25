@@ -216,6 +216,43 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Smart `auto` algorithm selection** (2026-04-25, OTA `019dc408-9273-78cb-921f-31fa61342252`): `auto` previously resolved to raw VROOM. On real 79-stop user data VROOM gave 96.0 min while LKH-3 (with the open-path fix) finds the true optimum at 95.7 min in 0.11s. Now `auto` resolves to **`vroom_lkh_3opt`** for ≥11 stops (VROOM seed → LKH refine → 3-opt polish) which is strictly ≥ VROOM-alone quality. Also fixed the `vroom_lkh_3opt` cascade to **only keep 3-opt's output if it monotonically improves** — 3-opt was sometimes regressing LKH's optimum back by ~0.3 min.
 - **Known remaining issue (P1)**: `timefold_solver.py` `TfLocation.distance_to()` uses haversine instead of the OSRM matrix passed in — Timefold is producing 3.26× worse routes on synthetic test. Construction phase also times out at 35/178 stops in 13s budget. Not yet fixed.
 
+## Configure Van — Per-Driver Bin Grid (2026-04-25)
+
+**First slice of the Parcel-Finding-in-Van feature**: a one-time setup where
+the driver picks the shape of their van's parcel grid (2×3 / 3×3 / 3×4).
+Saved per-driver and reused across every route. Bin labels follow
+spreadsheet notation (A1, B2, C3…).
+
+### Backend
+- `GET /api/van-layout` — returns the saved layout, falls back to a 3×3
+  default with `is_default: true` when nothing is saved.
+- `PUT /api/van-layout` — idempotent upsert into `db.van_layouts`. Validates
+  against the explicit `ALLOWED_VAN_SHAPES = {(2,3), (3,3), (3,4)}` set so a
+  driver can't accidentally save a 50×50 grid.
+- New Pydantic `VanLayout` model.
+
+### Frontend
+- `vanLayoutStore.ts` (Zustand) — `fetchLayout`, `saveLayout`, plus the
+  `binLabel(rowIdx, colIdx)` helper that converts (0,0) → "A1".
+- `app/configure-van.tsx` — Swiss Brutalist setup screen following
+  `/app/design_guidelines.json`: 4px black borders, safety-orange CTA,
+  monospace bin labels, ≥56px tap targets. Shows a live preview grid the
+  moment the driver toggles between shapes. "Save Configuration" is
+  disabled when the pending selection equals the saved layout, so re-taps
+  are a no-op instead of generating round-trip noise.
+- Sidebar entry point: a single full-width "Configure Van" tile under the
+  Export/Benchmark row, with a `data-testid="configure-van-btn"` for E2E.
+
+### Tests
+- `tests/test_van_layout_endpoints.py` (4 cases, all green) — pins the
+  allowed-shapes constant, the model accepts every supported grid,
+  Pydantic rejects non-int input, and the endpoint's set-membership
+  validation works end-to-end.
+
+### OTA
+- Published to `production` branch as `019dc618-ea64-7e1f-98a6-ebcf13977243`
+  — drivers see "Configure Van" in the sidebar after restart.
+
 ## Auto-tighten Cluster Spikes Inside `/api/optimize` (2026-04-25)
 
 - **User report**: even with `pyvrp` solver the optimised route was visibly zig-zagging — stop 14 (north) sandwiched between stops 12-13 (south) and 15-16 (south-west) on the Beerburrum St / Albatross Ave route. The user explicitly asked: "improve the optimiser itself so it never produces visible zig-zags in the first place."
