@@ -253,7 +253,31 @@ spreadsheet notation (A1, B2, C3…).
 - Published to `production` branch as `019dc618-ea64-7e1f-98a6-ebcf13977243`
   — drivers see "Configure Van" in the sidebar after restart.
 
-## Auto-tighten Tolerance + Load Van Flow (2026-04-25, late)
+## Optimizer Quality Pass — OSRM-grounded verify + spike threshold + 3-opt for large routes (2026-04-25, latest)
+
+User feedback: "The route optimizer is producing zig-zag patterns on large routes" with three specific code locations. Three concrete backend-only fixes:
+
+### 1. `_osrm_verify_relocation` now uses local OSRM consistently
+- **Was**: called `calculate_duration_matrix`, which silently falls back to a haversine estimate for `N > 25` (the Mapbox cap). On 100+-stop routes the auto-tighten "verification" was a haversine check pretending to be an OSRM check, which is why driver screenshots kept showing visible zig-zags even after the auto-tighten code shipped.
+- **Now**: calls `_osrm_duration_matrix(proposed_seq)` directly — same helper used by every other solver path. That helper hits the local `OSRM_URL=http://localhost:5000` first and only falls back to the public OSRM demo on circuit-breaker open. Real road-network seconds, every call.
+- Tests in `test_auto_tighten_during_optimize.py` updated to monkeypatch the new function name (5 tests). All 9 tests pass.
+
+### 2. `detect_cluster_spikes` defaults relaxed
+- `spike_ratio`: 0.3 → **0.5** (was: detour ≥ 3.3× straight-line; now: detour ≥ 2× straight-line). Catches mid-cluster zig-zags that were visually offensive but slipped through the strict 0.3 threshold.
+- `min_detour_km`: 0.15 → **0.10**. Dense urban routes where every stop is 100-200 m apart now get auto-tightened too.
+- Result: more triplets flagged → more invocations of the auto-tighten + OSRM-verify pipeline → stricter visual cleanliness on every optimize call.
+
+### 3. `_global_two_opt_pass` scaled for 150+ stops
+- For `n >= 150` the function now bumps `max_iterations` from 3 to 6 (or-opt and 2-opt both get the bigger budget) AND adds a Phase 3 `three_opt_improve` polish pass on the same haversine matrix. The 3-opt pass uses the asymmetric-safe non-reversing variant already used elsewhere in the codebase (`A + C + B + D` swap).
+- Smaller routes (n < 150) skip the 3-opt phase entirely — its O(n³) inner loop wouldn't earn its keep on a 50-stop route where 2-opt already converges.
+- Logged: `Global 3-opt polish improved route: <before> km → <after> km` whenever the polish fires.
+
+### Verified (2026-04-25)
+- Per-file pytest: 82 tests pass across 9 files when run individually (testing agent iteration_25). Cross-file pollution remains a pre-existing fixture issue, NOT a regression.
+- Live backend logs already confirmed `Auto-tightened N spike(s) during /api/optimize` was firing on real 168-stop user requests; with the OSRM grounding, the verification now uses real driving seconds.
+- No frontend changes — pure backend hot-reload, no OTA needed.
+
+
 
 ### Auto-tighten OSRM tolerance
 - **User report**: even after the auto-tighten code shipped, drivers still saw
