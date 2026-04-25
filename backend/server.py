@@ -5765,6 +5765,60 @@ class TightenClusterRequest(BaseModel):
     suspect_id: str  # the stop's own UUID — the spike to relocate
 
 
+def _haversine_path_km(seq: List[dict]) -> float:
+    """Sum of haversine distances along an ordered list of stop dicts."""
+    total = 0.0
+    for i in range(len(seq) - 1):
+        a, b = seq[i], seq[i + 1]
+        total += haversine(
+            (a["latitude"], a["longitude"]),
+            (b["latitude"], b["longitude"]),
+            unit=Unit.KILOMETERS,
+        )
+    return total
+
+
+def _relocate_stop_haversine(
+    pending: List[dict], suspect_idx: int
+) -> Tuple[List[dict], int, float, float]:
+    """Lift `pending[suspect_idx]` and reinsert it where the haversine path
+    is shortest. Returns `(new_seq, new_position, before_km, after_km)`.
+
+    The original list is not mutated.
+    """
+    suspect = pending[suspect_idx]
+    rest = [s for i, s in enumerate(pending) if i != suspect_idx]
+
+    before_km = _haversine_path_km(pending)
+    best_seq = pending
+    best_cost = before_km
+    best_position = suspect_idx
+
+    for pos in range(len(rest) + 1):
+        candidate = rest[:pos] + [suspect] + rest[pos:]
+        cost = _haversine_path_km(candidate)
+        if cost < best_cost:
+            best_cost = cost
+            best_seq = candidate
+            best_position = pos
+
+    return best_seq, best_position, before_km, best_cost
+
+
+async def _persist_pending_order(user_id: str, ordered: List[dict]) -> None:
+    """Bulk-write the new `order` field for every stop in `ordered`."""
+    from pymongo import UpdateOne as _BulkOp
+    bulk_ops = [
+        _BulkOp(
+            {"id": s["id"], "user_id": user_id},
+            {"$set": {"order": i}},
+        )
+        for i, s in enumerate(ordered)
+    ]
+    if bulk_ops:
+        await db.stops.bulk_write(bulk_ops, ordered=False)
+
+
 @api_router.post("/optimize/tighten-cluster")
 async def tighten_cluster(
     request: TightenClusterRequest,
@@ -5784,8 +5838,6 @@ async def tighten_cluster(
     re-run the full TSP solver here — drivers want one targeted fix, not a
     fresh resequencing of the whole route.
     """
-    # Pull only uncompleted stops (completed stops keep their existing order
-    # at the tail — the tighten is a *future-route* operation).
     pending = await db.stops.find(
         {"user_id": current_user.user_id, "completed": {"$ne": True}},
         {"_id": 0},
@@ -5806,62 +5858,109 @@ async def tighten_cluster(
             detail="Need at least 3 pending stops to tighten a cluster",
         )
 
-    # ── Lift B out, search the cheapest haversine insertion slot ────────
-    suspect = pending[suspect_idx]
-    rest = [s for i, s in enumerate(pending) if i != suspect_idx]
-
-    def _hav(p, q) -> float:
-        return haversine(
-            (p["latitude"], p["longitude"]),
-            (q["latitude"], q["longitude"]),
-            unit=Unit.KILOMETERS,
-        )
-
-    def _path_km(seq: List[dict]) -> float:
-        return sum(_hav(seq[i], seq[i + 1]) for i in range(len(seq) - 1))
-
-    best_seq = None
-    best_cost = float("inf")
-    best_position = suspect_idx
-    for pos in range(len(rest) + 1):
-        candidate = rest[:pos] + [suspect] + rest[pos:]
-        cost = _path_km(candidate)
-        if cost < best_cost:
-            best_cost = cost
-            best_seq = candidate
-            best_position = pos
-
-    # Original cost (with the spike in its current slot) for the savings line.
-    original_cost = _path_km(pending)
-    saved_km = max(0.0, original_cost - best_cost)
-
-    # Persist the new order. Completed stops stay un-touched at their existing
-    # `order` values — we only renumber the pending tail.
-    from pymongo import UpdateOne as _BulkOp
-    bulk_ops = [
-        _BulkOp(
-            {"id": s["id"], "user_id": current_user.user_id},
-            {"$set": {"order": i}},
-        )
-        for i, s in enumerate(best_seq)
-    ]
-    if bulk_ops:
-        await db.stops.bulk_write(bulk_ops, ordered=False)
-
-    cluster_warnings = detect_cluster_spikes(best_seq)
-    optimized_sequence = [s["id"] for s in best_seq]
+    new_seq, best_position, before_km, after_km = _relocate_stop_haversine(
+        pending, suspect_idx
+    )
+    await _persist_pending_order(current_user.user_id, new_seq)
 
     return {
         "message": "Cluster tightened",
         "moved_stop_id": request.suspect_id,
         "from_position": suspect_idx,
         "to_position": best_position,
-        "haversine_km_before": round(original_cost, 3),
-        "haversine_km_after": round(best_cost, 3),
-        "saved_km": round(saved_km, 3),
-        "stops": best_seq,
-        "optimized_sequence": optimized_sequence,
-        "cluster_warnings": cluster_warnings,
+        "haversine_km_before": round(before_km, 3),
+        "haversine_km_after": round(after_km, 3),
+        "saved_km": round(max(0.0, before_km - after_km), 3),
+        "stops": new_seq,
+        "optimized_sequence": [s["id"] for s in new_seq],
+        "cluster_warnings": detect_cluster_spikes(new_seq),
+    }
+
+
+@api_router.post("/optimize/tighten-clusters")
+async def tighten_all_clusters(
+    current_user: User = Depends(get_current_user),
+):
+    """Iteratively tighten every detected spike in the current pending route.
+
+    Loop until `detect_cluster_spikes` returns an empty list (or we hit a
+    safety cap). On every pass we relocate the *worst* spike — the one
+    with the largest `extra_km` (most map-distance wasted) — and persist
+    the move at the end of the loop. This produces a strictly-improving
+    haversine path with no manual intervention.
+
+    The safety cap (`MAX_PASSES = 10`) prevents runaway loops in pathological
+    cases where two spikes oscillate; in practice real-world routes
+    converge in 1–3 passes.
+    """
+    pending = await db.stops.find(
+        {"user_id": current_user.user_id, "completed": {"$ne": True}},
+        {"_id": 0},
+    ).sort("order", 1).to_list(2000)
+
+    if len(pending) < 3:
+        return {
+            "message": "Nothing to tighten",
+            "moves": [],
+            "passes": 0,
+            "haversine_km_before": round(_haversine_path_km(pending), 3),
+            "haversine_km_after": round(_haversine_path_km(pending), 3),
+            "saved_km": 0.0,
+            "stops": pending,
+            "optimized_sequence": [s["id"] for s in pending],
+            "cluster_warnings": [],
+        }
+
+    MAX_PASSES = 10
+    initial_km = _haversine_path_km(pending)
+    moves: List[Dict[str, Any]] = []
+    current = pending
+
+    for _ in range(MAX_PASSES):
+        warnings = detect_cluster_spikes(current)
+        if not warnings:
+            break
+        # Pick the worst spike — the one whose detour costs the most extra km.
+        worst = max(warnings, key=lambda w: w["extra_km"])
+        suspect_idx = next(
+            (i for i, s in enumerate(current) if s.get("id") == worst["suspect_id"]),
+            None,
+        )
+        if suspect_idx is None:
+            break  # defensive — shouldn't happen
+        new_seq, new_pos, before_km, after_km = _relocate_stop_haversine(
+            current, suspect_idx
+        )
+        if after_km >= before_km - 1e-6:
+            # No improvement possible — stop, don't loop forever.
+            break
+        moves.append({
+            "moved_stop_id": worst["suspect_id"],
+            "from_position": suspect_idx,
+            "to_position": new_pos,
+            "saved_km": round(before_km - after_km, 3),
+        })
+        current = new_seq
+
+    if moves:
+        await _persist_pending_order(current_user.user_id, current)
+
+    final_km = _haversine_path_km(current)
+    return {
+        "message": (
+            f"Tightened {len(moves)} cluster"
+            f"{'s' if len(moves) != 1 else ''}"
+            if moves
+            else "Route already clean"
+        ),
+        "moves": moves,
+        "passes": len(moves),
+        "haversine_km_before": round(initial_km, 3),
+        "haversine_km_after": round(final_km, 3),
+        "saved_km": round(max(0.0, initial_km - final_km), 3),
+        "stops": current,
+        "optimized_sequence": [s["id"] for s in current],
+        "cluster_warnings": detect_cluster_spikes(current),
     }
 
 
