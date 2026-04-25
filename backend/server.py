@@ -7,7 +7,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Literal
+from typing import List, Optional, Dict, Any, Literal, Tuple
 import uuid
 import hashlib
 from datetime import datetime, timezone, timedelta
@@ -2341,6 +2341,7 @@ def pyvrp_tsp_solve(
     depot: int = 0,
     time_limit_seconds: float = 2.0,
     seed: int = 0,
+    coordinates: Optional[List[Tuple[float, float]]] = None,
 ) -> List[int]:
     """Solve open-path TSP using PyVRP's Hybrid Genetic Search.
 
@@ -2354,6 +2355,13 @@ def pyvrp_tsp_solve(
         depot: Index of the starting node inside `duration_matrix`.
         time_limit_seconds: HGS search budget (1-2s is plenty for pure TSP).
         seed: Deterministic seed for reproducible test runs.
+        coordinates: Optional list of `(longitude, latitude)` per matrix row
+            (length must equal `len(duration_matrix)`). When supplied,
+            stops sharing identical `(lon, lat)` are collapsed into a single
+            PyVRP super-node and re-expanded in input order — this stops the
+            HGS solver from randomly shuffling stops at the same address
+            (apartments/units in one building) which would otherwise produce
+            visible zig-zags on the map.
 
     Returns:
         Ordered list of node indices beginning with `depot`.
@@ -2364,6 +2372,12 @@ def pyvrp_tsp_solve(
     n = len(duration_matrix)
     if n <= 1:
         return list(range(n))
+
+    if coordinates is not None and len(coordinates) != n:
+        raise ValueError(
+            f"coordinates length {len(coordinates)} does not match matrix "
+            f"size {n}"
+        )
 
     # ── Open-path TSP via free return edge ────────────────────────────────
     # PyVRP's HGS is a closed-loop solver (vehicle.end_depot = depot is a
@@ -2386,10 +2400,31 @@ def pyvrp_tsp_solve(
     else:
         order = list(range(n))
 
-    stops = [
-        DeliveryStop(stop_id=original_idx, service_duration=0)
-        for original_idx in order[1:]
-    ]
+    # Build per-stop DeliveryStop including coords (if any) so PyVRPTspSolver
+    # can collapse identical-coordinate clusters into super-nodes.
+    if coordinates is not None:
+        stops = [
+            DeliveryStop(
+                stop_id=original_idx,
+                service_duration=0,
+                x=float(coordinates[original_idx][0]),
+                y=float(coordinates[original_idx][1]),
+            )
+            for original_idx in order[1:]
+        ]
+        depot_lon, depot_lat = coordinates[depot]
+        depot_stop = DeliveryStop(
+            stop_id=depot,
+            service_duration=0,
+            x=float(depot_lon),
+            y=float(depot_lat),
+        )
+    else:
+        stops = [
+            DeliveryStop(stop_id=original_idx, service_duration=0)
+            for original_idx in order[1:]
+        ]
+        depot_stop = DeliveryStop(stop_id=depot, service_duration=0)
 
     solver = PyVRPTspSolver(
         max_runtime_seconds=time_limit_seconds,
@@ -2397,7 +2432,7 @@ def pyvrp_tsp_solve(
         display=False,
     )
     sequence = solver.solve(
-        depot=DeliveryStop(stop_id=depot, service_duration=0),
+        depot=depot_stop,
         stops=stops,
         time_matrix=matrix,
     )
@@ -5268,11 +5303,21 @@ async def optimize_route(
             # HGS converges very quickly on pure TSP; cap at 3s so the request
             # still fits inside the frontend's 90s AbortController.
             pyvrp_seconds = max(1.0, min(3.0, 0.5 + len(stops) * 0.04))
+            # Pass coordinates so identical-address clusters (multi-unit
+            # buildings, apartments, units sharing one front door) are
+            # collapsed into a single PyVRP super-node — prevents random
+            # zig-zag ordering between zero-distance stops.
+            stop_coords = [
+                (float(s["longitude"]), float(s["latitude"]))
+                for s in stops
+            ]
             indices = await asyncio.to_thread(
                 pyvrp_tsp_solve,
                 solver_matrix,
                 start_index,
                 pyvrp_seconds,
+                0,  # seed
+                stop_coords,
             )
             optimized_stops = [stops[i] for i in indices]
             matrix_source = "OSRM" if (duration_matrix and OSRM_URL) else "Mapbox"

@@ -13,6 +13,12 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+
+- [x] **PyVRP duplicate-coordinate handling** (2026-04-25):
+  - Refactored `backend/solvers/pyvrp_tsp_solver.py` to collapse stops with identical `(lon, lat)` into a single PyVRP super-node before solving, then re-expand to the original input order. Sums grouped service durations. Eliminates the random ordering between zero-cost duplicate addresses (multi-unit buildings) that produced visible map zig-zags.
+  - `DeliveryStop.x`/`y` now `Optional[float]` — when omitted the legacy code path is preserved (each stop is its own group). `pyvrp_tsp_solve` adapter in `server.py` accepts an optional `coordinates` list and the optimize endpoint now passes `(longitude, latitude)` for every stop.
+  - Added `backend/tests/test_pyvrp_duplicate_coords.py` — 8 regression tests covering: unique-coord no-op, duplicate clusters stay contiguous, input-order preservation, summed service durations, and open-path optimum unaffected on the river-crossing matrix. All 19 PyVRP/open-path tests pass.
+
 - [x] **PyVRP HGS solver integration** (2026-04-24):
   - Added `backend/solvers/pyvrp_tsp_solver.py`: production-ready `PyVRPTspSolver` class with `DeliveryStop` dataclass — pure-TSP, single-vehicle, no time windows, minimises duration (travel + service time) via `unit_distance_cost=0, unit_duration_cost=1`.
   - Wired `pyvrp_tsp_solve(duration_matrix, depot, time_limit_seconds)` into `server.py` matching the existing solver signature pattern (vroom/lkh).

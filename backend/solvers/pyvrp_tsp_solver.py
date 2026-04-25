@@ -7,13 +7,30 @@ service time, producing the fastest possible drop-off sequence.
 
 The class is deliberately self-contained and stateless between solves so it can
 be safely reused from request handlers or background workers.
+
+Duplicate-coordinate handling
+─────────────────────────────
+Real delivery rounds frequently contain *clusters of stops at the exact same
+[longitude, latitude]* — e.g. multiple apartments inside one building, several
+parcels for one office, or a row of subdivided units sharing one front door.
+For PyVRP these collapse to zero-cost edges between distinct nodes and the
+HGS metaheuristic ends up shuffling them in a random order, producing visible
+zig-zags on the map ("stop 5 → stop 50 → stop 6 → stop 51 …").
+
+We avoid that by collapsing every group of stops sharing identical
+coordinates into a single PyVRP super-node *before* solving. The super-node's
+service duration is the sum of its members' service durations, and we keep a
+strict `super_node_index → [stop_id, …]` mapping so we can expand the solver's
+output back into a flat list of `stop_id`s in the caller's original input
+order — no information is lost, no stop is dropped, and no random tie-breaks
+between identical coordinates are required.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Hashable, Sequence
+from typing import Hashable, Optional, Sequence
 
 import numpy as np
 from pyvrp import Model
@@ -31,14 +48,19 @@ _UNCAPPED_CAPACITY: list[int] = []
 
 @dataclass(frozen=True)
 class DeliveryStop:
-    """One delivery in the route. Coordinates are optional — PyVRP only needs
-    them when no explicit edge is provided; we always provide edges from the
-    OSRM matrix, so the placeholders below are harmless."""
+    """One delivery in the route.
+
+    `x` / `y` are interpreted as `(longitude, latitude)` for duplicate-
+    coordinate detection. They are optional — when both are `None` the stop
+    is always treated as unique and PyVRP sees one node per input stop. When
+    coordinates ARE provided, stops sharing identical `(x, y)` are collapsed
+    into a single PyVRP super-node (see module docstring).
+    """
 
     stop_id: Hashable
     service_duration: int  # seconds spent at the stop (non-negative)
-    x: float = 0.0
-    y: float = 0.0
+    x: Optional[float] = None
+    y: Optional[float] = None
 
 
 class PyVRPTspSolver:
@@ -48,7 +70,7 @@ class PyVRPTspSolver:
         solver = PyVRPTspSolver(max_runtime_seconds=2)
         ordered_ids = solver.solve(
             depot=DeliveryStop("DEPOT", service_duration=0),
-            stops=[DeliveryStop("A", 60), DeliveryStop("B", 45), ...],
+            stops=[DeliveryStop("A", 60, x=lon, y=lat), ...],
             time_matrix=osrm_seconds_matrix,  # (N+1, N+1) int ndarray
         )
     """
@@ -77,13 +99,61 @@ class PyVRPTspSolver:
 
         `time_matrix[i][j]` is the travel time in seconds from node i to node
         j, where index 0 is the depot and indices 1..N match `stops` order.
+
+        Stops with identical `(x, y)` are collapsed into a single super-node
+        before solving and re-expanded afterwards in input order.
         """
         if not stops:
             return []
 
         matrix = self._validate_matrix(time_matrix, expected_dim=len(stops) + 1)
-        model = self._build_model(depot, stops, matrix)
 
+        # ── Group identical coordinates ────────────────────────────────────
+        # `groups` holds, for each unique coord key, the list of input
+        # stop indices (0-based into `stops`) sharing that coord. We rely on
+        # Python's dict preserving insertion order so the *first* occurrence
+        # of each coord defines the super-node's representative — that index
+        # is what we use to read travel times out of the original matrix.
+        groups: list[list[int]] = []
+        key_to_group: dict[object, int] = {}
+        for stop_idx, stop in enumerate(stops):
+            key = self._coord_key(stop, stop_idx)
+            existing = key_to_group.get(key)
+            if existing is None:
+                key_to_group[key] = len(groups)
+                groups.append([stop_idx])
+            else:
+                groups[existing].append(stop_idx)
+
+        if logger.isEnabledFor(logging.DEBUG) and len(groups) < len(stops):
+            logger.debug(
+                "PyVRP: collapsed %d input stops → %d super-nodes (%d duplicate-coord groups)",
+                len(stops),
+                len(groups),
+                len(stops) - len(groups),
+            )
+
+        # Build the reduced (depot + G) time matrix using each group's
+        # representative (its first input index). matrix index for input
+        # stop i is (i + 1); index 0 is the depot.
+        reps = [g[0] for g in groups]
+        rep_matrix_indices = [0] + [r + 1 for r in reps]
+        reduced_matrix = matrix[np.ix_(rep_matrix_indices, rep_matrix_indices)]
+
+        # Per super-node service duration = sum of all members' service times.
+        super_stops = [
+            DeliveryStop(
+                stop_id=stops[reps[g_idx]].stop_id,  # placeholder, only id matters
+                service_duration=sum(
+                    max(int(stops[i].service_duration), 0) for i in members
+                ),
+                x=stops[reps[g_idx]].x,
+                y=stops[reps[g_idx]].y,
+            )
+            for g_idx, members in enumerate(groups)
+        ]
+
+        model = self._build_model(depot, super_stops, reduced_matrix)
         result = model.solve(
             stop=MaxRuntime(self._max_runtime),
             seed=self._seed,
@@ -97,9 +167,41 @@ class PyVRPTspSolver:
                 result.cost(),
             )
 
-        return self._extract_sequence(result, stops)
+        # `_extract_sequence` returns ordered SUPER-NODE indices; expand each
+        # super-node into its members in their original input order so the
+        # caller sees a flat sequence of stop_ids matching `stops`.
+        super_sequence = self._extract_super_sequence(result, len(super_stops))
+
+        flat: list[Hashable] = []
+        emitted = set()
+        for g_idx in super_sequence:
+            for stop_idx in groups[g_idx]:
+                flat.append(stops[stop_idx].stop_id)
+                emitted.add(stop_idx)
+
+        # Defensive: if PyVRP ever drops a super-node, append its members at
+        # the end so callers never silently lose a stop.
+        if len(emitted) < len(stops):
+            for stop_idx in range(len(stops)):
+                if stop_idx not in emitted:
+                    flat.append(stops[stop_idx].stop_id)
+
+        return flat
 
     # ---------------------------------------------------------------- internal
+
+    @staticmethod
+    def _coord_key(stop: DeliveryStop, fallback_idx: int) -> object:
+        """Group-key for duplicate detection.
+
+        When BOTH `x` and `y` are explicitly supplied we group by their exact
+        floating-point value. When either is `None` we fall back to the input
+        index, which guarantees the stop never collides with another → no
+        accidental grouping in callers that don't provide coordinates.
+        """
+        if stop.x is None or stop.y is None:
+            return ("uniq", fallback_idx)
+        return ("coord", float(stop.x), float(stop.y))
 
     @staticmethod
     def _validate_matrix(matrix: np.ndarray, expected_dim: int) -> np.ndarray:
@@ -122,7 +224,10 @@ class PyVRPTspSolver:
     ) -> Model:
         model = Model()
 
-        depot_node = model.add_depot(x=depot.x, y=depot.y)
+        depot_node = model.add_depot(
+            x=depot.x if depot.x is not None else 0.0,
+            y=depot.y if depot.y is not None else 0.0,
+        )
 
         # One vehicle, effectively unbounded capacity, objective = duration.
         # unit_distance_cost=0 + unit_duration_cost=1 makes the solver minimise
@@ -138,8 +243,8 @@ class PyVRPTspSolver:
 
         client_nodes = [
             model.add_client(
-                x=s.x,
-                y=s.y,
+                x=s.x if s.x is not None else 0.0,
+                y=s.y if s.y is not None else 0.0,
                 service_duration=max(int(s.service_duration), 0),
             )
             for s in stops
@@ -160,26 +265,25 @@ class PyVRPTspSolver:
         return model
 
     @staticmethod
-    def _extract_sequence(result, stops: Sequence[DeliveryStop]) -> list[Hashable]:
+    def _extract_super_sequence(result, n_super: int) -> list[int]:
+        """Return ordered super-node indices (0-based into the grouped list).
+
+        PyVRP's `route.visits()` yields indices into the solver's *global*
+        location list. Depots are laid out first (indices 0 .. D-1) and the
+        N clients follow (indices D .. D+N-1), preserving the insertion
+        order we used in `_build_model`. We therefore subtract the depot
+        offset (always 1 here) to recover the 0-based index into the
+        super-node list.
+        """
         routes = result.best.routes()
         if not routes:
             return []
 
-        # PyVRP's `route.visits()` yields indices into the solver's *global*
-        # location list. Depots are laid out first (indices 0 .. D-1) and the
-        # N clients follow (indices D .. D+N-1), preserving the insertion
-        # order we used in `_build_model`. We therefore only need to subtract
-        # the number of depots (always 1 here) to recover the 0-based index
-        # into the caller's `stops` list.
-        n_stops = len(stops)
         depot_offset = 1
-
-        # Pure TSP ⇒ exactly one route; defensively flatten if PyVRP ever
-        # returns more (e.g. because capacity was somehow binding).
-        sequence: list[Hashable] = []
+        seq: list[int] = []
         for route in routes:
             for global_idx in route.visits():
-                stop_idx = global_idx - depot_offset
-                if 0 <= stop_idx < n_stops:
-                    sequence.append(stops[stop_idx].stop_id)
-        return sequence
+                super_idx = global_idx - depot_offset
+                if 0 <= super_idx < n_super:
+                    seq.append(super_idx)
+        return seq
