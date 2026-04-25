@@ -253,6 +253,58 @@ spreadsheet notation (A1, B2, C3…).
 - Published to `production` branch as `019dc618-ea64-7e1f-98a6-ebcf13977243`
   — drivers see "Configure Van" in the sidebar after restart.
 
+## Auto-tighten Tolerance + Load Van Flow (2026-04-25, late)
+
+### Auto-tighten OSRM tolerance
+- **User report**: even after the auto-tighten code shipped, drivers still saw
+  zig-zags because OSRM's strict driving-time check rolled back the visually
+  cleaner sequence whenever it was even 1 s slower (one-way streets, turn
+  restrictions). Real example: the Parklands Blvd 68→69→70 spike.
+- **Fix** (`server.py:_osrm_verify_relocation`): the function now takes
+  `slack_seconds=0` and `slack_ratio=0.0` parameters. The auto-tighten path
+  inside `/api/optimize` calls it with `slack_seconds=90, slack_ratio=0.03` —
+  effective threshold `max(90 s, before_s · 0.03)`. So a 1-hour route can
+  grow by up to ~108 s (3 %) if the cleaned sequence kills a visible
+  cross-suburb detour. Manual `/api/optimize/tighten-cluster*` endpoints
+  keep the strict default (slack=0) so an explicit user tap never makes
+  the route slower.
+- **Tests** (`tests/test_auto_tighten_during_optimize.py`, +5 cases for
+  9 total, all green): `_osrm_verify_relocation` keeps strictly faster
+  routes, rolls back at slack=0 when slower, accepts inside `slack_seconds`,
+  accepts inside `slack_ratio`, and rolls back beyond combined threshold.
+- **Live verification**: backend logs show `Auto-tightened 3 spike(s) during
+  /api/optimize (remaining warnings: 3)` on a real 169-stop user request.
+- **Backend regression** (testing agent): 45/45 tests pass across 5 critical
+  files (`test_auto_tighten_during_optimize.py`, `test_van_layout_endpoints.py`,
+  `test_open_path_tsp.py`, `test_pyvrp_duplicate_coords.py`, +1 HTTP suite).
+- **OTA**: `019dc646-ed93-7f17-9394-3fc9dadfd7ea` to `production`.
+
+### Load Van flow — bin assignment + reverse-load sequence
+- **Spec**: "Reverse-order zone: last-stop-first → bottom-row first" — the
+  driver loads the LAST delivery first (deepest in the van, bottom row) and
+  the FIRST delivery last (closest to the door, top row).
+- **Pure helper** (`vanLayoutStore.ts:assignBin(stopIdx, totalStops, rows,
+  cols)`): proportional mapping `bin = floor(stopIdx · rows·cols /
+  totalStops)`; clamps negative / out-of-range indices; guarantees the
+  first stop hits A1 and the last stop hits the bottom row. Multiple
+  stops share a bin when N > rows·cols (within-bin order still follows
+  delivery order so the driver picks closest-first).
+- **Frontend screen** `app/load-van.tsx` (Swiss Brutalist, matches
+  `configure-van.tsx`): mini grid preview with per-bin loaded/total
+  counts; load-order list (reversed delivery order) with bin badge,
+  stop number, address, and a 4 px-bordered checkbox; bulk
+  "Mark all loaded" / "Reset" buttons; per-route loaded state persisted
+  in AsyncStorage under `load-van-loaded:<route-fingerprint>` so closing
+  the app and resuming preserves progress (and resets when the optimised
+  sequence changes).
+- **Sidebar entry**: `Configure Van` and `Load Van` now sit side-by-side as
+  half-width tiles. `Load Van` disables when `stops.length < 1`.
+- **Tests** (`src/store/__tests__/vanLayoutStore.assignBin.test.js`, 12 cases,
+  all green): `binLabel`, exact-fit / sparse / over-capacity grids on
+  2×3, 3×3, 3×4, monotonic bin index in delivery order, defensive
+  fallbacks for empty/negative inputs.
+- **OTA**: `019dc64d-4b45-7188-ba83-b1616154658e` to `production`.
+
 ## Auto-tighten Cluster Spikes Inside `/api/optimize` (2026-04-25)
 
 - **User report**: even with `pyvrp` solver the optimised route was visibly zig-zagging — stop 14 (north) sandwiched between stops 12-13 (south) and 15-16 (south-west) on the Beerburrum St / Albatross Ave route. The user explicitly asked: "improve the optimiser itself so it never produces visible zig-zags in the first place."
