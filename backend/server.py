@@ -2475,6 +2475,15 @@ def lkh_tsp_solve(
     if n <= 2:
         return list(range(n))
 
+    # ── Matrix sanitisation ──────────────────────────────────────────────
+    # OSRM occasionally returns `null`/negative cells for un-snappable coords;
+    # passed verbatim to LKH those become "free" or "negative-cost" edges and
+    # the solver gladly exploits them, producing visibly absurd tours. Force
+    # `null/NaN/<0 → PENALTY_SECONDS` and the diagonal to 0 BEFORE the
+    # open-path patch so the depot column zero-out is preserved.
+    from solvers.pyvrp_tsp_solver import sanitize_osrm_matrix
+    clean = sanitize_osrm_matrix(duration_matrix).tolist()
+
     # ── Open-path TSP via free return edge ────────────────────────────────
     # LKH solves a closed Hamiltonian cycle. For delivery routes we DO NOT
     # return to the depot — the driver finishes wherever the last stop is.
@@ -2483,7 +2492,7 @@ def lkh_tsp_solve(
     # out of the objective. Without this, LKH produced routes that started
     # `depot → far_cluster → ...` because returning past near_cluster was
     # cheap in the cycle, even though the driver never actually returns.
-    open_path_matrix = _open_path_matrix(duration_matrix, depot)
+    open_path_matrix = _open_path_matrix(clean, depot)
 
     # LKH uses ATSP format with FULL_MATRIX edge weights.
     problem = lkh.LKHProblem(
@@ -3846,19 +3855,32 @@ def iterated_local_search(
 
 
 def three_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], max_iterations: int = 5) -> List[int]:
-    """3-Opt improvement — remove 3 edges, reconnect in the best of 8 ways.
+    """3-Opt improvement — non-reversal segment swap (asymmetric-safe).
 
-    More powerful than 2-opt: can untangle complex crossings that 2-opt misses.
-    Runs in O(n^3) per pass, so capped at `max_iterations` full passes.
-    Keeps the first node (depot) fixed.
+    On an open-path tour we want to escape 2-opt local optima without breaking
+    on directed-graph cost matrices. The classic textbook 3-opt enumerates 7
+    reconnections, six of which REVERSE one or both inner segments
+    (`A + B[::-1] + C + D`, `A + C[::-1] + B + D`, etc.). When the cost
+    matrix is asymmetric (OSRM's one-way streets, turn restrictions) reversing
+    a segment changes every internal edge cost — but the textbook delta-cost
+    formula only re-prices the 3 boundary edges and assumes internal costs
+    are unchanged. The result: 3-opt accepts moves that LOOK cheaper than
+    they actually are, occasionally producing worse tours than its input
+    (the symptom: zig-zags and "doubling back" past a stop the route already
+    passed). We saw this in production with stops 11→12→13→14 doubling back.
+
+    Fix: keep only the ONE 3-opt candidate that doesn't reverse any segment:
+    `A + C + B + D` (swap segments B and C, preserving their internal
+    direction). Its boundary-delta cost is correct on any matrix, symmetric
+    or not. We lose some search power (no reversal escapes) but every move
+    we DO accept is guaranteed to be a real improvement.
+
+    The first node (depot) is held fixed.
     """
     best = route_indices[:]
     n = len(best)
     if n < 5:
         return best
-
-    def _cost(route):
-        return sum(cost_matrix[route[k]][route[k + 1]] for k in range(len(route) - 1))
 
     for _ in range(max_iterations):
         improved = False
@@ -3866,45 +3888,26 @@ def three_opt_improve(route_indices: List[int], cost_matrix: List[List[float]], 
             for j in range(i + 1, n - 2):
                 for k in range(j + 1, n - 1):
                     # Segments: A = best[:i], B = best[i:j], C = best[j:k], D = best[k:]
-                    A = best[:i]
-                    B = best[i:j]
-                    C = best[j:k]
-                    D = best[k:]
+                    A_last = best[i - 1]
+                    B_first, B_last = best[i], best[j - 1]
+                    C_first, C_last = best[j], best[k - 1]
+                    D_first = best[k]
 
-                    # Current cost of the 3 edges being removed
-                    d0 = (cost_matrix[best[i - 1]][best[i]]
-                          + cost_matrix[best[j - 1]][best[j]]
-                          + cost_matrix[best[k - 1]][best[k]])
+                    # Old boundary edges removed by the move.
+                    d0 = (cost_matrix[A_last][B_first]
+                          + cost_matrix[B_last][C_first]
+                          + cost_matrix[C_last][D_first])
 
-                    # Try all 3-opt reconnections (excluding the identity)
-                    candidates = [
-                        # 2-opt moves (subset of 3-opt)
-                        (A + B[::-1] + C + D,
-                         cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[0]] + cost_matrix[C[-1]][D[0]] if D else cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[0]]),
-                        (A + B + C[::-1] + D,
-                         cost_matrix[A[-1]][B[0]] + cost_matrix[B[-1]][C[-1]] + cost_matrix[C[0]][D[0]] if D else cost_matrix[A[-1]][B[0]] + cost_matrix[B[-1]][C[-1]]),
-                        # True 3-opt moves
-                        (A + C + B + D,
-                         cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[0]] + cost_matrix[B[-1]][D[0]] if D else cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[0]]),
-                        (A + C[::-1] + B[::-1] + D,
-                         cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[-1]] + cost_matrix[B[0]][D[0]] if D else cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[-1]]),
-                        (A + B[::-1] + C[::-1] + D,
-                         cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[-1]] + cost_matrix[C[0]][D[0]] if D else cost_matrix[A[-1]][B[-1]] + cost_matrix[B[0]][C[-1]]),
-                        (A + C + B[::-1] + D,
-                         cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[-1]] + cost_matrix[B[0]][D[0]] if D else cost_matrix[A[-1]][C[0]] + cost_matrix[C[-1]][B[-1]]),
-                        (A + C[::-1] + B + D,
-                         cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[0]] + cost_matrix[B[-1]][D[0]] if D else cost_matrix[A[-1]][C[-1]] + cost_matrix[C[0]][B[0]]),
-                    ]
+                    # Non-reversing swap: tour becomes A + C + B + D, with
+                    # internal edges of B and C unchanged. Delta is exact
+                    # on any (a)symmetric matrix because no edge inside B
+                    # or C is altered — only the 3 join edges change.
+                    d_new = (cost_matrix[A_last][C_first]
+                             + cost_matrix[C_last][B_first]
+                             + cost_matrix[B_last][D_first])
 
-                    best_new_cost = d0
-                    best_new_route = None
-                    for route_candidate, new_edge_cost in candidates:
-                        if new_edge_cost < best_new_cost:
-                            best_new_cost = new_edge_cost
-                            best_new_route = route_candidate
-
-                    if best_new_route is not None:
-                        best = best_new_route
+                    if d_new < d0:
+                        best = best[:i] + best[j:k] + best[i:j] + best[k:]
                         improved = True
 
         if not improved:
