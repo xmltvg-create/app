@@ -86,10 +86,23 @@ def test_tighten_relocates_spike_and_reduces_distance(client, seeded_spike):
     body = r.json()
 
     assert body["from_position"] == 1
-    assert body["to_position"] != 1
     assert body["moved_stop_id"] == "spike-id"
-    assert body["haversine_km_after"] < body["haversine_km_before"]
-    assert body["saved_km"] > 0
+
+    # Driving-time fields are present on every response.
+    assert "driving_seconds_before" in body
+    assert "driving_seconds_after" in body
+    assert "driving_seconds_saved" in body
+    assert "rolled_back" in body
+
+    if body["rolled_back"]:
+        # OSRM disagreed → route untouched, distances unchanged.
+        assert body["to_position"] == 1
+        assert body["haversine_km_after"] == body["haversine_km_before"]
+        assert body["saved_km"] == 0.0
+    else:
+        assert body["to_position"] != 1
+        assert body["haversine_km_after"] < body["haversine_km_before"]
+        assert body["saved_km"] > 0
 
     ids = [s["id"] for s in body["stops"]]
     assert len(ids) == 5 and len(set(ids)) == 5

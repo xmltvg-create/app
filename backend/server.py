@@ -5819,6 +5819,57 @@ async def _persist_pending_order(user_id: str, ordered: List[dict]) -> None:
         await db.stops.bulk_write(bulk_ops, ordered=False)
 
 
+async def _osrm_verify_relocation(
+    original_seq: List[dict], proposed_seq: List[dict]
+) -> Tuple[List[dict], Optional[int], Optional[int], bool]:
+    """Cost two stop sequences against the OSRM duration matrix and pick
+    whichever takes less time on the road.
+
+    Haversine is a fine visual proxy for "this looks zig-zaggy", but real
+    drivers feel OSRM seconds. We fetch the duration matrix once (on the
+    proposed sequence — same stops as original, just reordered) and re-cost
+    both orderings. If OSRM agrees the relocation is faster (or ties), we
+    keep it. If it disagrees, we roll back to the original. The matrix is
+    only fetched once per call; for medium routes it's already cached by
+    the wider /api/optimize matrix cache.
+
+    Returns:
+        (chosen_seq, before_seconds, after_seconds, rolled_back)
+        before_seconds / after_seconds are `None` if OSRM was unreachable
+        and verification couldn't be performed (in which case we fall
+        through, keeping the proposed sequence).
+    """
+    try:
+        duration_matrix = await calculate_duration_matrix(proposed_seq)
+    except Exception as exc:
+        logger.debug(f"OSRM duration matrix fetch failed: {exc}")
+        return proposed_seq, None, None, False
+
+    if not duration_matrix:
+        return proposed_seq, None, None, False
+
+    # `proposed_seq` and `original_seq` are permutations of the same stops, so
+    # we can build the id→row map once on `proposed_seq` and use it to look up
+    # rows for either ordering.
+    id_to_row = {s["id"]: i for i, s in enumerate(proposed_seq)}
+
+    def _seq_seconds(seq: List[dict]) -> int:
+        total = 0
+        for k in range(len(seq) - 1):
+            i = id_to_row[seq[k]["id"]]
+            j = id_to_row[seq[k + 1]["id"]]
+            total += int(duration_matrix[i][j])
+        return total
+
+    before_s = _seq_seconds(original_seq)
+    after_s = _seq_seconds(proposed_seq)
+
+    if after_s > before_s:
+        # OSRM disagrees with the visual fix. Roll back.
+        return original_seq, before_s, after_s, True
+    return proposed_seq, before_s, after_s, False
+
+
 @api_router.post("/optimize/tighten-cluster")
 async def tighten_cluster(
     request: TightenClusterRequest,
@@ -5828,15 +5879,10 @@ async def tighten_cluster(
 
     Lifts a single suspect stop B (identified by `suspect_id`) out of its
     current slot and re-inserts it at the position that minimises the
-    haversine perimeter of the route. Persist the new `order` to Mongo and
-    return the refreshed sequence + remaining cluster warnings.
-
-    Why haversine and not OSRM? The warning the driver tapped was based on
-    haversine geometry — a "this looks zig-zaggy on the map" signal. Using
-    the same metric to fix it keeps the UX consistent: the spike that was
-    flagged is guaranteed to be straightened. We deliberately do NOT
-    re-run the full TSP solver here — drivers want one targeted fix, not a
-    fresh resequencing of the whole route.
+    haversine perimeter of the route. Then double-checks against OSRM
+    seconds — if the relocation actually costs driving time we roll back
+    rather than mislead the driver. Persists the chosen order to Mongo and
+    returns the refreshed sequence + remaining cluster warnings.
     """
     pending = await db.stops.find(
         {"user_id": current_user.user_id, "completed": {"$ne": True}},
@@ -5858,22 +5904,45 @@ async def tighten_cluster(
             detail="Need at least 3 pending stops to tighten a cluster",
         )
 
-    new_seq, best_position, before_km, after_km = _relocate_stop_haversine(
+    proposed, best_position, before_km, after_km = _relocate_stop_haversine(
         pending, suspect_idx
     )
-    await _persist_pending_order(current_user.user_id, new_seq)
+    chosen, before_s, after_s, rolled_back = await _osrm_verify_relocation(
+        pending, proposed
+    )
+    await _persist_pending_order(current_user.user_id, chosen)
 
     return {
-        "message": "Cluster tightened",
+        "message": (
+            "Visual fix declined: OSRM says driving time would increase"
+            if rolled_back
+            else "Cluster tightened"
+        ),
         "moved_stop_id": request.suspect_id,
         "from_position": suspect_idx,
-        "to_position": best_position,
+        "to_position": suspect_idx if rolled_back else best_position,
+        "rolled_back": rolled_back,
         "haversine_km_before": round(before_km, 3),
-        "haversine_km_after": round(after_km, 3),
-        "saved_km": round(max(0.0, before_km - after_km), 3),
-        "stops": new_seq,
-        "optimized_sequence": [s["id"] for s in new_seq],
-        "cluster_warnings": detect_cluster_spikes(new_seq),
+        "haversine_km_after": round(
+            before_km if rolled_back else after_km, 3
+        ),
+        "saved_km": (
+            0.0 if rolled_back else round(max(0.0, before_km - after_km), 3)
+        ),
+        "driving_seconds_before": before_s,
+        "driving_seconds_after": (
+            before_s if rolled_back else after_s
+        ),
+        "driving_seconds_saved": (
+            None
+            if before_s is None or after_s is None
+            else 0
+            if rolled_back
+            else max(0, before_s - after_s)
+        ),
+        "stops": chosen,
+        "optimized_sequence": [s["id"] for s in chosen],
+        "cluster_warnings": detect_cluster_spikes(chosen),
     }
 
 
@@ -5943,45 +6012,16 @@ async def tighten_all_clusters(
         current = new_seq
 
     if moves:
-        await _persist_pending_order(current_user.user_id, current)
-
-    # ── OSRM driving-time double-check ──────────────────────────────────
-    # Haversine is a great visual proxy ("does it look zig-zaggy?") but the
-    # driver feels OSRM seconds. Fetch the duration matrix for the ACTIVE
-    # (post-tighten) sequence and re-cost both the original and final order
-    # against it; surface the delta so the UI can say
-    # "Saved 8.9 km on the map AND 4.2 min of driving" — or, in the rare
-    # case where OSRM disagrees (one-way pair, traffic-bias) "Saved 8.9 km
-    # but added 1 min of driving — leaving as is" and roll back.
-    driving_before_s: Optional[int] = None
-    driving_after_s: Optional[int] = None
-    rolled_back = False
-    if moves:
-        try:
-            duration_matrix = await calculate_duration_matrix(current)
-            if duration_matrix:
-                # Build an `id → row index in `current`` map. `pending` and
-                # `current` share the same set of stops (same ids), so we can
-                # look up each stop's row in `current` and read the OSRM
-                # duration accordingly.
-                id_to_row = {s["id"]: i for i, s in enumerate(current)}
-                def _seq_seconds(seq: List[dict]) -> int:
-                    total = 0
-                    for k in range(len(seq) - 1):
-                        i = id_to_row[seq[k]["id"]]
-                        j = id_to_row[seq[k + 1]["id"]]
-                        total += int(duration_matrix[i][j])
-                    return total
-                driving_before_s = _seq_seconds(pending)
-                driving_after_s = _seq_seconds(current)
-                if driving_after_s > driving_before_s:
-                    # OSRM says the visual fix actually costs driving time.
-                    # Be honest: roll back to the original order.
-                    await _persist_pending_order(current_user.user_id, pending)
-                    current = pending
-                    rolled_back = True
-        except Exception as _osrm_err:
-            logger.debug(f"OSRM driving-time verification skipped: {_osrm_err}")
+        # Apply the haversine-best chain BEFORE the OSRM verification.
+        # The verification will roll back to `pending` if OSRM disagrees.
+        chosen, before_s, after_s, rolled_back = await _osrm_verify_relocation(
+            pending, current
+        )
+        await _persist_pending_order(current_user.user_id, chosen)
+        current = chosen
+    else:
+        before_s = after_s = None
+        rolled_back = False
 
     final_km = _haversine_path_km(current)
     return {
@@ -6001,14 +6041,14 @@ async def tighten_all_clusters(
         "haversine_km_before": round(initial_km, 3),
         "haversine_km_after": round(final_km, 3),
         "saved_km": round(max(0.0, initial_km - final_km), 3),
-        "driving_seconds_before": driving_before_s,
+        "driving_seconds_before": before_s,
         "driving_seconds_after": (
-            driving_before_s if rolled_back else driving_after_s
+            before_s if rolled_back else after_s
         ),
         "driving_seconds_saved": (
             None
-            if driving_before_s is None or driving_after_s is None
-            else max(0, driving_before_s - driving_after_s)
+            if before_s is None or after_s is None
+            else max(0, before_s - after_s)
             if not rolled_back
             else 0
         ),
