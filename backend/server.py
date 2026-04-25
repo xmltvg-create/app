@@ -2235,6 +2235,46 @@ async def _osrm_distance_matrix(stops: List[dict]) -> Optional[List[List[float]]
         return None
 
 
+def _open_path_matrix(matrix: List[List[int]], depot: int) -> List[List[int]]:
+    """Convert a closed-loop matrix to an open-path matrix by zeroing return-to-depot.
+
+    Why this exists:
+        Delivery routes don't return to depot — the driver finishes at whichever
+        stop is last. Closed-loop TSP solvers (LKH, PyVRP via Hybrid Genetic
+        Search with `end_depot`) optimise the full Hamiltonian cycle including
+        the return leg back to the start. The "optimal" cycle is often
+        catastrophically wrong for open-path delivery: the solver routes
+        `depot → far_cluster → ... → near_cluster → back_to_depot` because that
+        minimises the cycle, but the driver actually drives `depot → far_cluster
+        → ... → near_cluster` and stops there — having driven past every
+        near_cluster house at the start.
+
+        The standard fix: tell the solver the return edge costs zero. Then the
+        closed-loop optimum is identical to the open-path optimum because the
+        return is "free" and never affects the objective.
+
+    Args:
+        matrix: N×N cost matrix (seconds or meters). Will be deep-copied.
+        depot: Index of the start node. The column `[i][depot]` is zeroed for
+            all i != depot, leaving the diagonal alone.
+
+    Returns:
+        A new N×N matrix with the same shape and same row/col semantics, but
+        with `result[i][depot] = 0` for `i != depot`. The original matrix is
+        left untouched (callers can still report distances from it).
+    """
+    n = len(matrix)
+    if n == 0:
+        return []
+    # Use list comprehension over per-row slice to keep the original immutable
+    out = [list(row) for row in matrix]
+    if 0 <= depot < n:
+        for i in range(n):
+            if i != depot:
+                out[i][depot] = 0
+    return out
+
+
 def vroom_tsp_solve(
     duration_matrix: List[List[int]],
     depot: int = 0,
@@ -2325,6 +2365,17 @@ def pyvrp_tsp_solve(
     if n <= 1:
         return list(range(n))
 
+    # ── Open-path TSP via free return edge ────────────────────────────────
+    # PyVRP's HGS is a closed-loop solver (vehicle.end_depot = depot is a
+    # required field). For delivery routes the driver does NOT return to
+    # depot, so we patch the return-to-depot column to 0 BEFORE handing the
+    # matrix to PyVRP. The closed-loop optimum on the patched matrix equals
+    # the open-path optimum on the original. Without this, PyVRP routinely
+    # picked routes like `[0, 37, 38, ..., 1, 2, 3]` — efficient if you'd
+    # return to the start, but pessimal for one-way delivery (driver passed
+    # stop 1 at the start and had to come back at the end).
+    duration_matrix = _open_path_matrix(duration_matrix, depot)
+
     # PyVRP expects numpy + integer seconds. Build the matrix so row/col 0
     # correspond to the depot regardless of what `depot` the caller passed.
     import numpy as _np  # local import — matches the pattern used elsewhere
@@ -2389,15 +2440,23 @@ def lkh_tsp_solve(
     if n <= 2:
         return list(range(n))
 
+    # ── Open-path TSP via free return edge ────────────────────────────────
+    # LKH solves a closed Hamiltonian cycle. For delivery routes we DO NOT
+    # return to the depot — the driver finishes wherever the last stop is.
+    # Zeroing the return-to-depot column makes the closed-loop optimum equal
+    # to the open-path optimum because the return leg becomes free and drops
+    # out of the objective. Without this, LKH produced routes that started
+    # `depot → far_cluster → ...` because returning past near_cluster was
+    # cheap in the cycle, even though the driver never actually returns.
+    open_path_matrix = _open_path_matrix(duration_matrix, depot)
+
     # LKH uses ATSP format with FULL_MATRIX edge weights.
-    # Fix depot at position 1 by setting cost TO depot = 0 from all nodes
-    # (forces the tour to end at depot, then we rotate to start there).
     problem = lkh.LKHProblem(
         type='ATSP',
         dimension=n,
         edge_weight_type='EXPLICIT',
         edge_weight_format='FULL_MATRIX',
-        edge_weights=duration_matrix,
+        edge_weights=open_path_matrix,
     )
 
     # Scale runs and time with problem size

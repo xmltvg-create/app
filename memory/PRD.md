@@ -197,6 +197,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
   - Then run: `cd /app/frontend && node scripts/patch-hermesc-arm64.js`
   - This wraps `hermesc` in a qemu shim. Shim is idempotent (also runs as yarn postinstall).
 - OSRM boost libs: `/etc/supervisor/conf.d/osrm.conf` auto-installs `libboost*` on restart.
+  - **2026-04-25 hardening**: rewrote `/app/ensure_osrm_deps.sh` with 8× apt-retry on dpkg-lock and `ldd`-based loadability probe; `osrm.conf` now uses `startsecs=5` and `startretries=30`. Diagnostic log at `/var/log/osrm_deps.log`.
 - Ngrok patches: `node_modules/@expo/ngrok/src/client.js` + `@expo/cli/.../AsyncNgrok.js` — don't reinstall without re-patching.
 - OTA channel: APK is on `production` channel. Always push updates with `eas update --branch production`.
+- **EAS source upload**: `/app/.easignore` + `/app/.gcloudignore` exclude the ~800 MB OSRM data tree (`queensland.*`, `osrm-backend/`) from native builds — required to avoid `context deadline exceeded`.
+
+## Solver Quality Fixes (2026-04-25)
+
+- **Open-path TSP fix** (`server.py:_open_path_matrix`): LKH-3 and PyVRP are inherently closed-loop solvers; they minimise a Hamiltonian *cycle* including the return-to-depot edge. For delivery routing the driver does not return — both solvers were producing routes 5% WORSE than the unoptimised input order on real 78-stop user data, picking patterns like `[0, 37, 38, ..., 1, 2, 3]` (visit far cluster first, return through near cluster). Fix zeros the return-to-depot column before solving so the closed-loop optimum equals the open-path optimum. Verified: LKH-3 went from 4197s → 3955s (1.1% better than input); PyVRP from 4197s → 4071s. OR-Tools already had the dummy-end-node trick; VROOM was already configured open-path.
+- Regression tests: `/app/backend/tests/test_open_path_tsp.py` — river-crossing topology ensures any future regression of the closed-loop assumption is caught immediately.
+- **Known remaining issue (P1)**: `timefold_solver.py` `TfLocation.distance_to()` uses haversine instead of the OSRM matrix passed in — Timefold is producing 3.26× worse routes on synthetic test. Construction phase also times out at 35/178 stops in 13s budget. Not yet fixed.
 
