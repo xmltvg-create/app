@@ -176,20 +176,32 @@ def test_tighten_all_clears_every_spike(client, seeded_two_spikes):
     assert r.status_code == 200, r.text
     body = r.json()
 
-    # At least one move applied.
-    assert body["passes"] >= 1
-    assert len(body["moves"]) == body["passes"]
-    assert body["haversine_km_after"] < body["haversine_km_before"]
-    assert body["saved_km"] > 0
+    # If OSRM is unavailable we still expect the haversine fix; if OSRM is
+    # available AND agrees, even better. Either way we want passes ≥ 1
+    # UNLESS the OSRM check rolled back (rare on synthetic data).
+    if body.get("rolled_back"):
+        # Rollback path: route stays untouched, haversine_after == before.
+        assert body["passes"] == 0
+        assert body["moves"] == []
+        assert body["haversine_km_after"] == body["haversine_km_before"]
+    else:
+        assert body["passes"] >= 1
+        assert len(body["moves"]) == body["passes"]
+        assert body["haversine_km_after"] < body["haversine_km_before"]
+        assert body["saved_km"] > 0
+        assert body["cluster_warnings"] == []
 
-    # No remaining spikes.
-    assert body["cluster_warnings"] == []
+    # Driving-time fields are present whenever we attempted moves and OSRM
+    # was reachable. They may legitimately be None if OSRM is down.
+    assert "driving_seconds_before" in body
+    assert "driving_seconds_after" in body
+    assert "driving_seconds_saved" in body
 
     # All 6 stops still present, exactly once.
     ids = [s["id"] for s in body["stops"]]
     assert len(ids) == 6 and len(set(ids)) == 6
 
-    # Each move shape is correct.
+    # Each move shape is correct (only present when we kept the changes).
     for m in body["moves"]:
         assert {"moved_stop_id", "from_position", "to_position", "saved_km"} <= m.keys()
         assert m["saved_km"] >= 0

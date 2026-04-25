@@ -5945,19 +5945,73 @@ async def tighten_all_clusters(
     if moves:
         await _persist_pending_order(current_user.user_id, current)
 
+    # ── OSRM driving-time double-check ──────────────────────────────────
+    # Haversine is a great visual proxy ("does it look zig-zaggy?") but the
+    # driver feels OSRM seconds. Fetch the duration matrix for the ACTIVE
+    # (post-tighten) sequence and re-cost both the original and final order
+    # against it; surface the delta so the UI can say
+    # "Saved 8.9 km on the map AND 4.2 min of driving" — or, in the rare
+    # case where OSRM disagrees (one-way pair, traffic-bias) "Saved 8.9 km
+    # but added 1 min of driving — leaving as is" and roll back.
+    driving_before_s: Optional[int] = None
+    driving_after_s: Optional[int] = None
+    rolled_back = False
+    if moves:
+        try:
+            duration_matrix = await calculate_duration_matrix(current)
+            if duration_matrix:
+                # Build an `id → row index in `current`` map. `pending` and
+                # `current` share the same set of stops (same ids), so we can
+                # look up each stop's row in `current` and read the OSRM
+                # duration accordingly.
+                id_to_row = {s["id"]: i for i, s in enumerate(current)}
+                def _seq_seconds(seq: List[dict]) -> int:
+                    total = 0
+                    for k in range(len(seq) - 1):
+                        i = id_to_row[seq[k]["id"]]
+                        j = id_to_row[seq[k + 1]["id"]]
+                        total += int(duration_matrix[i][j])
+                    return total
+                driving_before_s = _seq_seconds(pending)
+                driving_after_s = _seq_seconds(current)
+                if driving_after_s > driving_before_s:
+                    # OSRM says the visual fix actually costs driving time.
+                    # Be honest: roll back to the original order.
+                    await _persist_pending_order(current_user.user_id, pending)
+                    current = pending
+                    rolled_back = True
+        except Exception as _osrm_err:
+            logger.debug(f"OSRM driving-time verification skipped: {_osrm_err}")
+
     final_km = _haversine_path_km(current)
     return {
         "message": (
-            f"Tightened {len(moves)} cluster"
-            f"{'s' if len(moves) != 1 else ''}"
-            if moves
-            else "Route already clean"
+            "Visual fix declined: OSRM says driving time would increase"
+            if rolled_back
+            else (
+                f"Tightened {len(moves)} cluster"
+                f"{'s' if len(moves) != 1 else ''}"
+                if moves
+                else "Route already clean"
+            )
         ),
-        "moves": moves,
-        "passes": len(moves),
+        "moves": [] if rolled_back else moves,
+        "passes": 0 if rolled_back else len(moves),
+        "rolled_back": rolled_back,
         "haversine_km_before": round(initial_km, 3),
         "haversine_km_after": round(final_km, 3),
         "saved_km": round(max(0.0, initial_km - final_km), 3),
+        "driving_seconds_before": driving_before_s,
+        "driving_seconds_after": (
+            driving_before_s if rolled_back else driving_after_s
+        ),
+        "driving_seconds_saved": (
+            None
+            if driving_before_s is None or driving_after_s is None
+            else max(0, driving_before_s - driving_after_s)
+            if not rolled_back
+            else 0
+        ),
         "stops": current,
         "optimized_sequence": [s["id"] for s in current],
         "cluster_warnings": detect_cluster_spikes(current),
