@@ -2602,6 +2602,18 @@ export default function RouteScreen() {
           </View>
         </Animated.View>
       )}
+      {/* Cluster Warnings Banner — surfaces post-optimisation route fragmentation
+          (haversine spike detection by `detect_cluster_spikes`). Self-hides when
+          `clusterWarnings` is empty. Only shown during planning so it doesn't
+          obstruct the immersive nav UI. */}
+      {viewMode === 'planning' && (
+        <View
+          pointerEvents="box-none"
+          style={[styles.clusterWarningsWrap, { top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8) }]}
+        >
+          <ClusterWarningsBanner />
+        </View>
+      )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
       <View style={styles.mapContainer} onLayout={(e) => {
         mapContainerLayoutRef.current = { width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height };
@@ -3398,6 +3410,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 10000,
     elevation: 10,
+  },
+  clusterWarningsWrap: {
+    position: 'absolute',
+    left: 0, right: 0,
+    zIndex: 9000,
+    elevation: 9,
   },
   offlineBanner: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
