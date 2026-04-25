@@ -1993,6 +1993,76 @@ def _osrm_cache_key(stops: List[dict]) -> str:
     return hashlib.sha256(coord_str.encode()).hexdigest()[:16]
 
 
+def detect_cluster_spikes(
+    stops: List[dict],
+    spike_ratio: float = 0.3,
+    min_detour_km: float = 0.15,
+) -> List[Dict[str, Any]]:
+    """Flag visual "spike" triplets in an already-optimised stop sequence.
+
+    For each consecutive (A, B, C) we compute haversine distances and ask:
+    is the *straight-line* A→C distance much smaller than the detour
+    A→B→C? If so, B sits well off the natural A→C line and the route will
+    look like a zig-zag on the map even when the OSRM time-matrix says
+    visiting B in the middle is optimal (e.g. one-way pair, highway split,
+    cul-de-sac inside a cluster).
+
+    Returns a list of warning dicts the frontend can render as
+    "tighten cluster?" hints — empty list when the route is clean. The
+    optimised order itself is NEVER mutated by this helper.
+
+    Args:
+        stops: optimised stop dicts in visit order. Each must have
+               `latitude`, `longitude`, `id` keys.
+        spike_ratio: trigger threshold. A triplet is flagged when
+            `haversine(A, C) / (haversine(A, B) + haversine(B, C)) < spike_ratio`.
+            Default 0.3 (visiting B costs >3.3× the straight A→C distance).
+        min_detour_km: floor on `A→B + B→C` to suppress micro-noise (0.15km).
+    """
+    warnings: List[Dict[str, Any]] = []
+    n = len(stops)
+    if n < 3 or spike_ratio <= 0:
+        return warnings
+
+    for i in range(1, n - 1):
+        a, b, c = stops[i - 1], stops[i], stops[i + 1]
+        try:
+            ac = haversine(
+                (a["latitude"], a["longitude"]),
+                (c["latitude"], c["longitude"]),
+                unit=Unit.KILOMETERS,
+            )
+            ab = haversine(
+                (a["latitude"], a["longitude"]),
+                (b["latitude"], b["longitude"]),
+                unit=Unit.KILOMETERS,
+            )
+            bc = haversine(
+                (b["latitude"], b["longitude"]),
+                (c["latitude"], c["longitude"]),
+                unit=Unit.KILOMETERS,
+            )
+        except (KeyError, TypeError):
+            continue  # missing coords on this triplet — skip silently
+        detour = ab + bc
+        if detour < min_detour_km:
+            continue
+        ratio = ac / detour if detour > 0 else 1.0
+        if ratio < spike_ratio:
+            warnings.append({
+                "position": i,
+                "prev_id": a.get("id"),
+                "suspect_id": b.get("id"),
+                "next_id": c.get("id"),
+                "straight_km": round(ac, 3),
+                "detour_km": round(detour, 3),
+                "ratio": round(ratio, 3),
+                "extra_km": round(detour - ac, 3),
+            })
+    return warnings
+
+
+
 async def _osrm_duration_matrix(stops: List[dict]) -> Optional[List[List[int]]]:
     """Fetch full NxN duration matrix from OSRM Table service.
 
@@ -5648,6 +5718,17 @@ async def optimize_route(
     except Exception as _ts_err:
         logger.debug(f"Time savings computation skipped: {_ts_err}")
 
+    # ── Visual cluster-spike detection (post-solve) ─────────────────────
+    # Even an optimal-by-OSRM-time tour can LOOK fragmented on the map: a
+    # stop B can be a small driving-time detour from A→C (highway split,
+    # one-way pair) yet be a large *geographic* spike. We sweep every
+    # consecutive triplet (A, B, C) using haversine distance and flag any
+    # B where `dist(A,C) < threshold * (dist(A,B) + dist(B,C))` — i.e. B
+    # is well off the natural A→C line. The frontend can then show a
+    # "tighten cluster" hint or a one-tap manual reorder, without us
+    # rewriting a route the time-matrix said was optimal.
+    cluster_warnings: List[Dict[str, Any]] = detect_cluster_spikes(optimized_stops)
+
     all_output_stops = optimized_stops + completed_stops
     # ── Absolute stop-id binding (no positional drift) ──────────────────
     # Frontend currently maps the route by positional order of `stops`.
@@ -5669,6 +5750,7 @@ async def optimize_route(
         "started_from_current_location": current_loc_stop is not None,
         "stops": all_output_stops,
         "optimized_sequence": optimized_sequence,
+        "cluster_warnings": cluster_warnings,
         "shadow": shadow,
         "quality_badge": quality_badge,
         "time_savings": time_savings,
