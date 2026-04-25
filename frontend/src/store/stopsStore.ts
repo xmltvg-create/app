@@ -94,6 +94,8 @@ interface OptimizeResult {
   clusters?: ClusterInfo[];
   quality_badge?: QualityBadge | null;
   time_savings?: TimeSavings | null;
+  cluster_warnings?: ClusterWarning[];
+  optimized_sequence?: string[];
 }
 
 export interface QualityBadge {
@@ -112,6 +114,45 @@ export interface TimeSavings {
   saved_minutes: number;
   saved_pct: number;
   improved: boolean;
+}
+
+/** A "this looks zig-zaggy on the map" warning surfaced post-optimisation by
+ *  the backend's `detect_cluster_spikes` sweep. The driver can tap it to fire
+ *  `/api/optimize/tighten-cluster` for that specific suspect, or use the
+ *  banner CTA to fire `/api/optimize/tighten-clusters` for all of them. */
+export interface ClusterWarning {
+  position: number;     // index of the spike in the optimised stop list
+  prev_id: string;
+  suspect_id: string;
+  next_id: string;
+  straight_km: number;
+  detour_km: number;
+  ratio: number;
+  extra_km: number;
+}
+
+/** Shape returned by both `/api/optimize/tighten-cluster` (singular) and
+ *  `/api/optimize/tighten-clusters` (batch). They share these fields so the
+ *  UI can render one consistent toast either way. */
+export interface TightenResult {
+  message: string;
+  rolled_back: boolean;
+  haversine_km_before: number;
+  haversine_km_after: number;
+  saved_km: number;
+  driving_seconds_before: number | null;
+  driving_seconds_after: number | null;
+  driving_seconds_saved: number | null;
+  stops: Stop[];
+  optimized_sequence: string[];
+  cluster_warnings: ClusterWarning[];
+  // Batch-only:
+  moves?: Array<{ moved_stop_id: string; from_position: number; to_position: number; saved_km: number }>;
+  passes?: number;
+  // Singular-only:
+  moved_stop_id?: string;
+  from_position?: number;
+  to_position?: number;
 }
 
 export interface ClusterInfo {
@@ -191,9 +232,13 @@ interface StopsStore {
   loading: boolean;
   optimizing: boolean;
   benchmarking: boolean;
+  tighteningClusters: boolean;
   lastBenchmark: BenchmarkResponse | null;
   recommendation: AlgorithmRecommendation | null;
   routeCharacteristics: RouteCharacteristics | null;
+  /** Cluster-spike warnings from the most recent optimise. Cleared after
+   *  any successful tighten action so banners don't outlive their data. */
+  clusterWarnings: ClusterWarning[];
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -204,6 +249,12 @@ interface StopsStore {
   fetchRecommendation: () => Promise<void>;
   completeStop: (id: string) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
+  /** Relocate a single suspect spike to its haversine-best slot, OSRM-verified.
+   *  Updates `stops` and refreshes `clusterWarnings` from the response. */
+  tightenCluster: (suspectId: string) => Promise<TightenResult | null>;
+  /** Iteratively flatten every spike. Same OSRM verification as the singular
+   *  endpoint. Updates `stops` and clears `clusterWarnings` on success. */
+  tightenAllClusters: () => Promise<TightenResult | null>;
   clearStops: () => void;
   deleteAllStops: () => Promise<boolean>;
   archiveRoute: () => Promise<boolean>;
@@ -253,9 +304,11 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   loading: false,
   optimizing: false,
   benchmarking: false,
+  tighteningClusters: false,
   lastBenchmark: null,
   recommendation: null,
   routeCharacteristics: null,
+  clusterWarnings: [],
 
   fetchStops: async () => {
     set({ loading: true });
@@ -380,14 +433,74 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }
 
       const result: OptimizeResult = await response.json();
-      // Merge: result.stops includes both optimized incomplete + completed stops from backend
-      set({ stops: result.stops });
+      // Merge: result.stops includes both optimized incomplete + completed stops from backend.
+      // Cluster warnings are surfaced post-solve by the backend's spike detector;
+      // banner UIs read them from the store.
+      set({
+        stops: result.stops,
+        clusterWarnings: result.cluster_warnings ?? [],
+      });
       return result;
     } catch (error) {
       console.error('Optimize error:', error);
       return null;
     } finally {
       set({ optimizing: false });
+    }
+  },
+
+  tightenCluster: async (suspectId: string) => {
+    set({ tighteningClusters: true });
+    try {
+      const response = await authFetch(
+        `${BACKEND_URL}/api/optimize/tighten-cluster`,
+        { method: 'POST', body: JSON.stringify({ suspect_id: suspectId }) },
+        30_000,
+      );
+      if (!response.ok) {
+        throw new Error(`tighten-cluster failed (${response.status})`);
+      }
+      const result: TightenResult = await response.json();
+      // The endpoint returns ONLY the pending uncompleted stops (the route to
+      // come). Merge them ahead of any locally-completed stops so we keep
+      // history visible while still showing the new visit order.
+      const completed = get().stops.filter((s) => s.completed);
+      set({
+        stops: [...result.stops, ...completed],
+        clusterWarnings: result.cluster_warnings,
+      });
+      return result;
+    } catch (error) {
+      console.error('Tighten cluster error:', error);
+      return null;
+    } finally {
+      set({ tighteningClusters: false });
+    }
+  },
+
+  tightenAllClusters: async () => {
+    set({ tighteningClusters: true });
+    try {
+      const response = await authFetch(
+        `${BACKEND_URL}/api/optimize/tighten-clusters`,
+        { method: 'POST' },
+        45_000,
+      );
+      if (!response.ok) {
+        throw new Error(`tighten-clusters failed (${response.status})`);
+      }
+      const result: TightenResult = await response.json();
+      const completed = get().stops.filter((s) => s.completed);
+      set({
+        stops: [...result.stops, ...completed],
+        clusterWarnings: result.cluster_warnings,
+      });
+      return result;
+    } catch (error) {
+      console.error('Tighten all clusters error:', error);
+      return null;
+    } finally {
+      set({ tighteningClusters: false });
     }
   },
 
