@@ -5760,6 +5760,111 @@ async def optimize_route(
         response_body["clusters"] = cluster_info
     return response_body
 
+
+class TightenClusterRequest(BaseModel):
+    suspect_id: str  # the stop's own UUID — the spike to relocate
+
+
+@api_router.post("/optimize/tighten-cluster")
+async def tighten_cluster(
+    request: TightenClusterRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """One-tap "fix this zig-zag" handler.
+
+    Lifts a single suspect stop B (identified by `suspect_id`) out of its
+    current slot and re-inserts it at the position that minimises the
+    haversine perimeter of the route. Persist the new `order` to Mongo and
+    return the refreshed sequence + remaining cluster warnings.
+
+    Why haversine and not OSRM? The warning the driver tapped was based on
+    haversine geometry — a "this looks zig-zaggy on the map" signal. Using
+    the same metric to fix it keeps the UX consistent: the spike that was
+    flagged is guaranteed to be straightened. We deliberately do NOT
+    re-run the full TSP solver here — drivers want one targeted fix, not a
+    fresh resequencing of the whole route.
+    """
+    # Pull only uncompleted stops (completed stops keep their existing order
+    # at the tail — the tighten is a *future-route* operation).
+    pending = await db.stops.find(
+        {"user_id": current_user.user_id, "completed": {"$ne": True}},
+        {"_id": 0},
+    ).sort("order", 1).to_list(2000)
+
+    suspect_idx = next(
+        (i for i, s in enumerate(pending) if s.get("id") == request.suspect_id),
+        None,
+    )
+    if suspect_idx is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"suspect_id {request.suspect_id} not found in pending stops",
+        )
+    if len(pending) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="Need at least 3 pending stops to tighten a cluster",
+        )
+
+    # ── Lift B out, search the cheapest haversine insertion slot ────────
+    suspect = pending[suspect_idx]
+    rest = [s for i, s in enumerate(pending) if i != suspect_idx]
+
+    def _hav(p, q) -> float:
+        return haversine(
+            (p["latitude"], p["longitude"]),
+            (q["latitude"], q["longitude"]),
+            unit=Unit.KILOMETERS,
+        )
+
+    def _path_km(seq: List[dict]) -> float:
+        return sum(_hav(seq[i], seq[i + 1]) for i in range(len(seq) - 1))
+
+    best_seq = None
+    best_cost = float("inf")
+    best_position = suspect_idx
+    for pos in range(len(rest) + 1):
+        candidate = rest[:pos] + [suspect] + rest[pos:]
+        cost = _path_km(candidate)
+        if cost < best_cost:
+            best_cost = cost
+            best_seq = candidate
+            best_position = pos
+
+    # Original cost (with the spike in its current slot) for the savings line.
+    original_cost = _path_km(pending)
+    saved_km = max(0.0, original_cost - best_cost)
+
+    # Persist the new order. Completed stops stay un-touched at their existing
+    # `order` values — we only renumber the pending tail.
+    from pymongo import UpdateOne as _BulkOp
+    bulk_ops = [
+        _BulkOp(
+            {"id": s["id"], "user_id": current_user.user_id},
+            {"$set": {"order": i}},
+        )
+        for i, s in enumerate(best_seq)
+    ]
+    if bulk_ops:
+        await db.stops.bulk_write(bulk_ops, ordered=False)
+
+    cluster_warnings = detect_cluster_spikes(best_seq)
+    optimized_sequence = [s["id"] for s in best_seq]
+
+    return {
+        "message": "Cluster tightened",
+        "moved_stop_id": request.suspect_id,
+        "from_position": suspect_idx,
+        "to_position": best_position,
+        "haversine_km_before": round(original_cost, 3),
+        "haversine_km_after": round(best_cost, 3),
+        "saved_km": round(saved_km, 3),
+        "stops": best_seq,
+        "optimized_sequence": optimized_sequence,
+        "cluster_warnings": cluster_warnings,
+    }
+
+
 @api_router.get("/stops/export/xlsx")
 async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
     """Export all stops as an Excel (.xlsx) file, ordered by route sequence."""
