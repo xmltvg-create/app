@@ -402,12 +402,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   needs to be set once. */}
               <View style={styles.actionRow2col}>
                 <TouchableOpacity
-                  style={[styles.actionBtnMini, { flex: 1 }]}
+                  style={[styles.actionBtnMini, styles.actionBtnHalf]}
                   onPress={() => router.push('/configure-van')}
                   data-testid="configure-van-btn"
                 >
                   <Ionicons name="grid" size={16} color="#FF5A00" />
                   <Text style={styles.actionBtnMiniText}>Configure Van</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtnMini,
+                    styles.actionBtnHalf,
+                    stops.length < 1 && styles.actionBtnDisabled,
+                  ]}
+                  onPress={() => router.push('/load-van')}
+                  disabled={stops.length < 1}
+                  data-testid="load-van-btn"
+                >
+                  <Ionicons name="cube" size={16} color="#FF5A00" />
+                  <Text style={styles.actionBtnMiniText}>Load Van</Text>
                 </TouchableOpacity>
               </View>
 

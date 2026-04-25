@@ -90,3 +90,43 @@ export const useVanLayoutStore = create<VanLayoutStore>((set) => ({
 /** Convert (row index, col index) → spreadsheet bin label, e.g. (0,0) → "A1". */
 export const binLabel = (rowIdx: number, colIdx: number): string =>
   `${String.fromCharCode(65 + rowIdx)}${colIdx + 1}`;
+
+/**
+ * Assigns a delivery-ordered stop (0 = first to deliver, N-1 = last) to a
+ * grid bin so the driver can load the van for fastest in-route retrieval.
+ *
+ * Loading rule (from the user spec):
+ *   "Reverse-order zone: last-stop-first → bottom-row first"
+ *
+ * Concretely, we want:
+ *   - First stop to deliver  → row A (top, closest to door, last to load)
+ *   - Last  stop to deliver  → row C/D (bottom, deepest in van, first to load)
+ *
+ * We map the stop's index in the optimised sequence onto the flat bin
+ * index 0…(rows·cols − 1) using a proportional split: bin = floor(i ·
+ * rows·cols / N). The grid is walked row-by-row, top→bottom, left→right.
+ * Multiple stops can share a bin when N exceeds rows·cols (the bin acts
+ * as a small stack); the order within the stack still follows delivery
+ * order so the driver picks the closest stop first.
+ *
+ * Pure / synchronous / no I/O — easy to unit-test.
+ */
+export const assignBin = (
+  stopIdx: number,
+  totalStops: number,
+  rows: number,
+  cols: number,
+): { row: number; col: number; label: string } => {
+  if (totalStops <= 0 || rows <= 0 || cols <= 0) {
+    return { row: 0, col: 0, label: 'A1' };
+  }
+  const totalBins = rows * cols;
+  const clamped = Math.max(0, Math.min(stopIdx, totalStops - 1));
+  // Map the stop's slot in the route onto the flat bin index. Multiplying
+  // before dividing keeps integer arithmetic exact and avoids the off-by-one
+  // you'd hit with `floor(i / (N/B))`.
+  const bin = Math.min(totalBins - 1, Math.floor((clamped * totalBins) / totalStops));
+  const row = Math.floor(bin / cols);
+  const col = bin % cols;
+  return { row, col, label: binLabel(row, col) };
+};

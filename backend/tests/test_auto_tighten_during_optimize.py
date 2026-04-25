@@ -94,3 +94,131 @@ def test_tighten_returns_same_stops_no_loss():
     cleaned, _ = _iterative_haversine_tighten(seq)
     assert sorted(s["id"] for s in cleaned) == sorted(s["id"] for s in seq)
     assert len(cleaned) == len(seq)
+
+
+# ── _osrm_verify_relocation tolerance behaviour ─────────────────────────────
+# These tests stub out `calculate_duration_matrix` so we can directly verify
+# how `slack_seconds` / `slack_ratio` decide whether a visually cleaner route
+# is accepted even when OSRM thinks it's marginally slower.
+import asyncio  # noqa: E402
+
+import server as srv  # noqa: E402
+
+
+def _run(coro):
+    return asyncio.get_event_loop().run_until_complete(coro)
+
+
+def _matrix_stub(matrix):
+    async def _fake(_seq):
+        return matrix
+    return _fake
+
+
+# Helper that builds a duration matrix indexed by `proposed_seq` order so the
+# id_to_row map inside `_osrm_verify_relocation` maps cleanly.
+def _build_matrix(stop_ids, edges):
+    """edges: dict {(from_id, to_id): seconds}. Missing entries default to 0."""
+    n = len(stop_ids)
+    mat = [[0] * n for _ in range(n)]
+    idx = {sid: i for i, sid in enumerate(stop_ids)}
+    for (a, b), sec in edges.items():
+        mat[idx[a]][idx[b]] = sec
+    return mat
+
+
+def test_verify_keeps_proposed_when_strictly_faster(monkeypatch):
+    # original=[A,B,C] uses A→B(100) + B→C(100) = 200s,
+    # proposed=[A,C,B] uses A→C(20) + C→B(20) = 40s — strictly faster.
+    A, B, C = ({"id": "A"}, {"id": "B"}, {"id": "C"})
+    proposed = [A, C, B]
+    matrix = _build_matrix(
+        [s["id"] for s in proposed],
+        {("A", "B"): 100, ("B", "C"): 100, ("A", "C"): 20, ("C", "B"): 20},
+    )
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    chosen, before, after, rolled = _run(
+        srv._osrm_verify_relocation([A, B, C], proposed)
+    )
+    assert rolled is False
+    assert [s["id"] for s in chosen] == ["A", "C", "B"]
+    assert before == 200 and after == 40
+
+
+def test_verify_rolls_back_when_slower_with_no_slack(monkeypatch):
+    # original=[A,B,C] = 100s; proposed=[A,C,B] = 200s; default slack=0.
+    A, B, C = ({"id": "A"}, {"id": "B"}, {"id": "C"})
+    proposed = [A, C, B]
+    matrix = _build_matrix(
+        [s["id"] for s in proposed],
+        {("A", "B"): 50, ("B", "C"): 50, ("A", "C"): 100, ("C", "B"): 100},
+    )
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    chosen, before, after, rolled = _run(
+        srv._osrm_verify_relocation([A, B, C], proposed)
+    )
+    assert rolled is True
+    assert [s["id"] for s in chosen] == ["A", "B", "C"]
+    assert before == 100 and after == 200
+
+
+def test_verify_accepts_slower_route_within_slack_seconds(monkeypatch):
+    # original=100s, proposed=200s (Δ=100s). slack_seconds=120 → accept.
+    A, B, C = ({"id": "A"}, {"id": "B"}, {"id": "C"})
+    proposed = [A, C, B]
+    matrix = _build_matrix(
+        [s["id"] for s in proposed],
+        {("A", "B"): 50, ("B", "C"): 50, ("A", "C"): 100, ("C", "B"): 100},
+    )
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    chosen, before, after, rolled = _run(
+        srv._osrm_verify_relocation(
+            [A, B, C], proposed, slack_seconds=120,
+        )
+    )
+    assert rolled is False
+    assert [s["id"] for s in chosen] == ["A", "C", "B"]
+
+
+def test_verify_accepts_slower_route_within_slack_ratio(monkeypatch):
+    # original=1000s, proposed=1029s (+2.9%); slack_ratio=0.03 → accept.
+    A, B, C = ({"id": "A"}, {"id": "B"}, {"id": "C"})
+    proposed = [A, C, B]
+    matrix = _build_matrix(
+        [s["id"] for s in proposed],
+        {
+            ("A", "B"): 500, ("B", "C"): 500,
+            ("A", "C"): 514, ("C", "B"): 515,
+        },
+    )
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    chosen, before, after, rolled = _run(
+        srv._osrm_verify_relocation(
+            [A, B, C], proposed, slack_ratio=0.03,
+        )
+    )
+    assert rolled is False
+    assert before == 1000 and after == 1029
+
+
+def test_verify_rolls_back_beyond_slack_threshold(monkeypatch):
+    # original=1000s, proposed=1100s (Δ=100s). Cap = max(90, 1000*0.03) = 90s.
+    # 100s > 90s → roll back.
+    A, B, C = ({"id": "A"}, {"id": "B"}, {"id": "C"})
+    proposed = [A, C, B]
+    matrix = _build_matrix(
+        [s["id"] for s in proposed],
+        {
+            ("A", "B"): 500, ("B", "C"): 500,
+            ("A", "C"): 550, ("C", "B"): 550,
+        },
+    )
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    chosen, before, after, rolled = _run(
+        srv._osrm_verify_relocation(
+            [A, B, C], proposed, slack_seconds=90, slack_ratio=0.03,
+        )
+    )
+    assert rolled is True
+    assert [s["id"] for s in chosen] == ["A", "B", "C"]
+    assert before == 1000 and after == 1100
