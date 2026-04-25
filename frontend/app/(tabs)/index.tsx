@@ -486,6 +486,28 @@ export default function RouteScreen() {
     return `\n📈 Saved ${savedKm.toFixed(1)} km (${savedPct.toFixed(0)}%) vs greedy baseline`;
   };
 
+  // Time-savings badge (vs the unoptimised input order — what the driver
+  // would actually have driven if they hadn't tapped Optimise). Returns the
+  // most user-visible signal in a delivery context: minutes saved.
+  const formatTimeSavingsBadge = (ts: any): string => {
+    if (!ts || !ts.improved) return '';
+    const savedMin = Math.max(0, ts.saved_minutes ?? 0);
+    const savedPct = Math.max(0, ts.saved_pct ?? 0);
+    if (savedMin < 0.5) return '';
+    // Round display: <1min show seconds, 1-60min show minutes, >60 show h+m.
+    let pretty: string;
+    if (savedMin < 1) {
+      pretty = `${Math.round((ts.saved_seconds ?? 0))}s`;
+    } else if (savedMin < 60) {
+      pretty = `${Math.round(savedMin)} min`;
+    } else {
+      const h = Math.floor(savedMin / 60);
+      const m = Math.round(savedMin - h * 60);
+      pretty = m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `\n⏱️ Saved ${pretty} (${savedPct.toFixed(0)}%) vs unoptimised`;
+  };
+
   const runOptimization = async (userLocation: { latitude: number; longitude: number } | null) => {
     const result = await optimizeRoute({
       algorithm: selectedAlgorithm,
@@ -665,7 +687,7 @@ export default function RouteScreen() {
         fromCurrent +
         `Algorithm: ${result.algorithm}\n` +
         `Total distance: ${result.total_distance_km} km\n` +
-        `${result.reasoning}${shadowText}${formatQualityBadge((result as any).quality_badge)}`,
+        `${result.reasoning}${shadowText}${formatTimeSavingsBadge((result as any).time_savings)}${formatQualityBadge((result as any).quality_badge)}`,
         alertButtons,
       );
       
@@ -742,7 +764,7 @@ export default function RouteScreen() {
       
       Alert.alert(
         '✨ Route Optimized!',
-        `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km${formatQualityBadge((result as any).quality_badge)}`,
+        `${result.reasoning}\n\nTotal distance: ${result.total_distance_km} km${formatTimeSavingsBadge((result as any).time_savings)}${formatQualityBadge((result as any).quality_badge)}`,
         [
           { text: 'Done', style: 'cancel' },
           { 
@@ -1074,7 +1096,7 @@ export default function RouteScreen() {
       exitRefineMode();
       Alert.alert(
         '✨ Route Refined!',
-        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km${formatQualityBadge((result as any).quality_badge)}`,
+        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km${formatTimeSavingsBadge((result as any).time_savings)}${formatQualityBadge((result as any).quality_badge)}`,
         [{ text: 'Great!', style: 'default' }]
       );
       fetchRouteDirections();

@@ -93,6 +93,7 @@ interface OptimizeResult {
   shadow?: ShadowResult | null;
   clusters?: ClusterInfo[];
   quality_badge?: QualityBadge | null;
+  time_savings?: TimeSavings | null;
 }
 
 export interface QualityBadge {
@@ -100,6 +101,15 @@ export interface QualityBadge {
   baseline_km: number;
   optimized_km: number;
   saved_km: number;
+  saved_pct: number;
+  improved: boolean;
+}
+
+export interface TimeSavings {
+  baseline_seconds: number;
+  optimized_seconds: number;
+  saved_seconds: number;
+  saved_minutes: number;
   saved_pct: number;
   improved: boolean;
 }

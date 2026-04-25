@@ -5542,6 +5542,41 @@ async def optimize_route(
     except Exception as _badge_err:
         logger.debug(f"Quality badge computation skipped: {_badge_err}")
 
+    # ── Time savings vs unoptimised input order (driver-facing badge) ──
+    # The most meaningful comparison for a driver is "how much time did
+    # tapping Optimise save me vs the order I had?". This is the order they
+    # would have actually driven if they hadn't optimised — not the NN
+    # greedy (above) nor a theoretical baseline. We compute open-path
+    # duration on the SAME OSRM duration_matrix the solver used, so the
+    # number is directly comparable and self-consistent.
+    time_savings = None
+    try:
+        if duration_matrix is not None and len(stops) >= 3:
+            optimized_indices = _indices_by_identity(stops, optimized_stops)
+            input_indices = list(range(len(stops)))  # input was in DB order
+            input_seconds = sum(
+                duration_matrix[input_indices[i]][input_indices[i + 1]]
+                for i in range(len(input_indices) - 1)
+            )
+            optimized_seconds = sum(
+                duration_matrix[optimized_indices[i]][optimized_indices[i + 1]]
+                for i in range(len(optimized_indices) - 1)
+            )
+            saved_seconds = max(0, int(input_seconds) - int(optimized_seconds))
+            saved_pct = (
+                (saved_seconds / input_seconds * 100.0) if input_seconds > 0 else 0.0
+            )
+            time_savings = {
+                "baseline_seconds": int(input_seconds),
+                "optimized_seconds": int(optimized_seconds),
+                "saved_seconds": int(saved_seconds),
+                "saved_minutes": round(saved_seconds / 60.0, 1),
+                "saved_pct": round(saved_pct, 1),
+                "improved": saved_seconds >= 30,  # show badge only if >=30s saved
+            }
+    except Exception as _ts_err:
+        logger.debug(f"Time savings computation skipped: {_ts_err}")
+
     all_output_stops = optimized_stops + completed_stops
     response_body = {
         "message": "Route optimized",
@@ -5554,6 +5589,7 @@ async def optimize_route(
         "stops": all_output_stops,
         "shadow": shadow,
         "quality_badge": quality_badge,
+        "time_savings": time_savings,
     }
     # Include cluster overlay data when cluster_first is used
     if algorithm_used == "cluster_first" and cluster_info:
