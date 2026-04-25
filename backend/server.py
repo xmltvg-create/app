@@ -1995,8 +1995,8 @@ def _osrm_cache_key(stops: List[dict]) -> str:
 
 def detect_cluster_spikes(
     stops: List[dict],
-    spike_ratio: float = 0.3,
-    min_detour_km: float = 0.15,
+    spike_ratio: float = 0.5,
+    min_detour_km: float = 0.10,
 ) -> List[Dict[str, Any]]:
     """Flag visual "spike" triplets in an already-optimised stop sequence.
 
@@ -2016,8 +2016,16 @@ def detect_cluster_spikes(
                `latitude`, `longitude`, `id` keys.
         spike_ratio: trigger threshold. A triplet is flagged when
             `haversine(A, C) / (haversine(A, B) + haversine(B, C)) < spike_ratio`.
-            Default 0.3 (visiting B costs >3.3× the straight A→C distance).
-        min_detour_km: floor on `A→B + B→C` to suppress micro-noise (0.15km).
+            Default 0.5 — flag when the detour is more than 2× the straight
+            A→C distance. Was 0.3 (require >3.3× detour) but real driver
+            screenshots showed obvious zig-zags slipping through; we trade
+            a few extra OSRM verifications for catching mid-cluster spikes
+            that are visually offensive even when the underlying detour
+            ratio is "only" 2-3×.
+        min_detour_km: floor on `A→B + B→C` to suppress micro-noise.
+            Default 0.10 km (was 0.15) so dense urban routes — where every
+            stop is 100-200 m apart but a single zig still reads as wrong
+            on the screen — get auto-tightened too.
     """
     warnings: List[Dict[str, Any]] = []
     n = len(stops)
@@ -3366,10 +3374,21 @@ def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List
     Fixes cross-cluster boundary inefficiencies:
     - or-opt-1 relocates single stops to better positions (e.g., moving stop 46 from
       between 45→47 to after 48, avoiding an unnecessary south→north detour)
-    - 2-opt reverses segments to uncross route lines"""
+    - 2-opt reverses segments to uncross route lines
+    - 3-opt (large routes only): non-reversing segment swap to escape 2-opt
+      local optima on routes ≥150 stops where boundary stitching tends to
+      leave a few residual cross-cluster zig-zags that 2-opt can't fix.
+    """
     n = len(optimized)
     if n <= 3:
         return optimized
+
+    # Large routes (≥150 stops) get more aggressive polishing: doubling the
+    # iteration budget (3 → 6) gives or-opt and 2-opt enough runway to chase
+    # cross-cluster relocations to convergence on long routes, where each
+    # iteration only nudges a handful of stops at a time.
+    if n >= 150:
+        max_iterations = max(max_iterations, 6)
 
     # Build haversine matrix for the stitched route
     matrix = [[0.0] * n for _ in range(n)]
@@ -3442,6 +3461,25 @@ def _global_two_opt_pass(optimized: List[dict], max_iterations: int = 3) -> List
                     improved = True
         if not improved:
             break
+
+    # Phase 3: 3-opt polish (large routes only). On routes ≥150 stops the
+    # 2-opt pass above usually plateaus with a few residual cross-cluster
+    # zig-zags that the reversal-only neighbourhood can't escape.
+    # `three_opt_improve` swaps non-adjacent segments without reversing
+    # them, which is asymmetric-safe and exact on this haversine matrix.
+    # We deliberately keep 3-opt off for smaller routes — the 2-opt window
+    # above already converges, and 3-opt's O(n³) inner loop would dominate
+    # the per-request budget without measurable quality gain.
+    if n >= 150:
+        polished = three_opt_improve(indices, matrix, max_iterations=3)
+        polished_dist = sum(matrix[polished[i]][polished[i + 1]] for i in range(n - 1))
+        current_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
+        if polished_dist < current_dist - 0.01:
+            indices = polished
+            logger.info(
+                "Global 3-opt polish improved route: %.2f km → %.2f km",
+                current_dist, polished_dist,
+            )
 
     new_dist = sum(matrix[indices[i]][indices[i + 1]] for i in range(n - 1))
     if new_dist < best_dist:
@@ -5928,7 +5966,16 @@ async def _osrm_verify_relocation(
         through, keeping the proposed sequence).
     """
     try:
-        duration_matrix = await calculate_duration_matrix(proposed_seq)
+        # Pull the matrix straight from the local OSRM Table service. This
+        # used to call `calculate_duration_matrix`, which silently falls
+        # back to a haversine estimate for N>25 (the Mapbox cap), so on
+        # 100+-stop routes the verification was a haversine check
+        # masquerading as an OSRM check — defeating the entire purpose
+        # of "did the cleaner sequence actually win on driving time?".
+        # Using `_osrm_duration_matrix` keeps every verification grounded
+        # in real road-network seconds (with the public OSRM demo as a
+        # last-resort fallback inside that helper).
+        duration_matrix = await _osrm_duration_matrix(proposed_seq)
     except Exception as exc:
         logger.debug(f"OSRM duration matrix fetch failed: {exc}")
         return proposed_seq, None, None, False

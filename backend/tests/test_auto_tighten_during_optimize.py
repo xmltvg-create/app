@@ -115,6 +115,14 @@ def _matrix_stub(matrix):
     return _fake
 
 
+# All five tests below patch the OSRM duration-matrix fetcher used by
+# `_osrm_verify_relocation`. Each test sets `srv.calculate_duration_matrix`
+# too, kept for backwards-compat in case the implementation falls back.
+def _patch_matrix(monkeypatch, matrix):
+    monkeypatch.setattr(srv, "_osrm_duration_matrix", _matrix_stub(matrix))
+    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+
+
 # Helper that builds a duration matrix indexed by `proposed_seq` order so the
 # id_to_row map inside `_osrm_verify_relocation` maps cleanly.
 def _build_matrix(stop_ids, edges):
@@ -136,7 +144,7 @@ def test_verify_keeps_proposed_when_strictly_faster(monkeypatch):
         [s["id"] for s in proposed],
         {("A", "B"): 100, ("B", "C"): 100, ("A", "C"): 20, ("C", "B"): 20},
     )
-    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    _patch_matrix(monkeypatch, matrix)
     chosen, before, after, rolled = _run(
         srv._osrm_verify_relocation([A, B, C], proposed)
     )
@@ -153,7 +161,7 @@ def test_verify_rolls_back_when_slower_with_no_slack(monkeypatch):
         [s["id"] for s in proposed],
         {("A", "B"): 50, ("B", "C"): 50, ("A", "C"): 100, ("C", "B"): 100},
     )
-    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    _patch_matrix(monkeypatch, matrix)
     chosen, before, after, rolled = _run(
         srv._osrm_verify_relocation([A, B, C], proposed)
     )
@@ -170,7 +178,7 @@ def test_verify_accepts_slower_route_within_slack_seconds(monkeypatch):
         [s["id"] for s in proposed],
         {("A", "B"): 50, ("B", "C"): 50, ("A", "C"): 100, ("C", "B"): 100},
     )
-    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    _patch_matrix(monkeypatch, matrix)
     chosen, before, after, rolled = _run(
         srv._osrm_verify_relocation(
             [A, B, C], proposed, slack_seconds=120,
@@ -191,7 +199,7 @@ def test_verify_accepts_slower_route_within_slack_ratio(monkeypatch):
             ("A", "C"): 514, ("C", "B"): 515,
         },
     )
-    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    _patch_matrix(monkeypatch, matrix)
     chosen, before, after, rolled = _run(
         srv._osrm_verify_relocation(
             [A, B, C], proposed, slack_ratio=0.03,
@@ -213,7 +221,7 @@ def test_verify_rolls_back_beyond_slack_threshold(monkeypatch):
             ("A", "C"): 550, ("C", "B"): 550,
         },
     )
-    monkeypatch.setattr(srv, "calculate_duration_matrix", _matrix_stub(matrix))
+    _patch_matrix(monkeypatch, matrix)
     chosen, before, after, rolled = _run(
         srv._osrm_verify_relocation(
             [A, B, C], proposed, slack_seconds=90, slack_ratio=0.03,
