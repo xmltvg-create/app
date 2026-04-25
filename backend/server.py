@@ -5742,8 +5742,18 @@ async def optimize_route(
         try:
             cleaned, auto_moves = _iterative_haversine_tighten(optimized_stops)
             if auto_moves:
+                # Driver-preference tolerance: accept the cleaned route even
+                # if OSRM thinks it's marginally slower. A driver would
+                # rather drive 90s longer than do an obvious cross-suburb
+                # zig-zag mid-cluster (cf. the Parklands Blvd 68→69→70
+                # spike report from 2026-04-25). The effective threshold is
+                # `max(90s, before_s * 0.03)` — so a 1-hour route can grow
+                # by up to ~108s (3%), capped on the upper end by the route
+                # length itself. Manual /tighten endpoints stay strict
+                # (slack=0) so an explicit user tap never makes them slower.
                 chosen, _b, _a, rolled_back = await _osrm_verify_relocation(
-                    optimized_stops, cleaned
+                    optimized_stops, cleaned,
+                    slack_seconds=90, slack_ratio=0.03,
                 )
                 if not rolled_back:
                     optimized_stops = chosen
@@ -5887,7 +5897,10 @@ async def _persist_pending_order(user_id: str, ordered: List[dict]) -> None:
 
 
 async def _osrm_verify_relocation(
-    original_seq: List[dict], proposed_seq: List[dict]
+    original_seq: List[dict],
+    proposed_seq: List[dict],
+    slack_seconds: int = 0,
+    slack_ratio: float = 0.0,
 ) -> Tuple[List[dict], Optional[int], Optional[int], bool]:
     """Cost two stop sequences against the OSRM duration matrix and pick
     whichever takes less time on the road.
@@ -5899,6 +5912,14 @@ async def _osrm_verify_relocation(
     keep it. If it disagrees, we roll back to the original. The matrix is
     only fetched once per call; for medium routes it's already cached by
     the wider /api/optimize matrix cache.
+
+    `slack_seconds` / `slack_ratio` tune how much driving-time the cleaned
+    sequence is allowed to add. Defaults are zero (strict OSRM-wins) for
+    manual tighten endpoints, so an explicit user tap never makes them
+    slower. The auto-tighten path inside `/api/optimize` passes a small
+    tolerance because real drivers prefer a visually clean route over a
+    1–2% faster one with a single obvious cross-suburb detour. The actual
+    threshold is `max(slack_seconds, before_s * slack_ratio)`.
 
     Returns:
         (chosen_seq, before_seconds, after_seconds, rolled_back)
@@ -5931,8 +5952,9 @@ async def _osrm_verify_relocation(
     before_s = _seq_seconds(original_seq)
     after_s = _seq_seconds(proposed_seq)
 
-    if after_s > before_s:
-        # OSRM disagrees with the visual fix. Roll back.
+    tolerance = max(slack_seconds, int(before_s * slack_ratio))
+    if after_s > before_s + tolerance:
+        # OSRM disagrees with the visual fix beyond the allowed slack. Roll back.
         return original_seq, before_s, after_s, True
     return proposed_seq, before_s, after_s, False
 
