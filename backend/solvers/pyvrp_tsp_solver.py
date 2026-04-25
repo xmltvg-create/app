@@ -46,6 +46,64 @@ logger = logging.getLogger(__name__)
 _UNCAPPED_CAPACITY: list[int] = []
 
 
+# ── Matrix sanitisation ─────────────────────────────────────────────────────
+# OSRM's `/table` service is generally clean, but in the wild we have observed:
+#   • `null` cells when a client coord cannot be snapped to the road graph
+#     (out-of-region lookups, lakes, private property, etc.) — pyvrp would
+#     read these as `0`, treating the unreachable trip as FREE and gladly
+#     routing through it.
+#   • Stray negative values from arithmetic on cached matrix subsets.
+#   • Diagonals that are non-zero by 1 ms due to floating-point coercion.
+# Clamp them HARD to a value the solver will refuse to use unless absolutely
+# forced to. 999_999s is ~11 days — well above any sane real-world tour, but
+# small enough to fit comfortably in int64.
+PENALTY_SECONDS: int = 999_999
+
+
+def sanitize_osrm_matrix(matrix) -> np.ndarray:
+    """Return a clean, PyVRP-safe copy of an OSRM duration/distance matrix.
+
+    Rules:
+        1. The diagonal is forcefully set to **0** (a node has zero cost to
+           reach itself). Non-zero diagonals confuse HGS's local-search
+           operators.
+        2. `None`/`np.nan`/negative values become `PENALTY_SECONDS`. A solver
+           presented with a free or "negative-cost" edge will exploit it as
+           a shortcut, producing visibly absurd tours; making them MORE
+           expensive than any realistic alternative forces the solver to
+           detour around them instead.
+        3. The output is a contiguous `int64` ndarray — PyVRP's hot path
+           never has to coerce dtype again.
+
+    The input is never mutated; callers can keep using the original matrix
+    (e.g. for distance reporting) without side effects.
+    """
+    arr = np.asarray(matrix, dtype=object)
+    if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
+        raise ValueError(f"matrix must be square 2D, got {arr.shape}")
+
+    # Promote to float64 so NaN-detection works uniformly across input types
+    # (lists with `None`, numpy float arrays, mixed int/float, etc.).
+    float_arr = np.empty(arr.shape, dtype=np.float64)
+    for i in range(arr.shape[0]):
+        for j in range(arr.shape[1]):
+            v = arr[i, j]
+            if v is None:
+                float_arr[i, j] = np.nan
+            else:
+                try:
+                    float_arr[i, j] = float(v)
+                except (TypeError, ValueError):
+                    float_arr[i, j] = np.nan
+
+    bad = ~np.isfinite(float_arr) | (float_arr < 0)
+    float_arr[bad] = float(PENALTY_SECONDS)
+
+    int_arr = float_arr.astype(np.int64, copy=False)
+    np.fill_diagonal(int_arr, 0)
+    return np.ascontiguousarray(int_arr)
+
+
 @dataclass(frozen=True)
 class DeliveryStop:
     """One delivery in the route.
@@ -212,9 +270,7 @@ class PyVRPTspSolver:
                 f"time_matrix dimension {matrix.shape[0]} does not match "
                 f"depot + stops count {expected_dim}"
             )
-        # Cast once up-front so PyVRP never sees numpy scalar types in the hot
-        # loop, and clamp negatives defensively.
-        return np.ascontiguousarray(np.maximum(matrix, 0), dtype=np.int64)
+        return sanitize_osrm_matrix(matrix)
 
     def _build_model(
         self,

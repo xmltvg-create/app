@@ -5300,9 +5300,10 @@ async def optimize_route(
     elif algorithm_used == "pyvrp":
         try:
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
-            # HGS converges very quickly on pure TSP; cap at 3s so the request
-            # still fits inside the frontend's 90s AbortController.
-            pyvrp_seconds = max(1.0, min(3.0, 0.5 + len(stops) * 0.04))
+            # HGS needs ≥2s on small/medium TSPs to breed enough generations
+            # to untangle crossings, but we cap at 3s to keep the request
+            # comfortably inside the frontend's 90s AbortController.
+            pyvrp_seconds = max(2.0, min(3.0, 0.5 + len(stops) * 0.04))
             # Pass coordinates so identical-address clusters (multi-unit
             # buildings, apartments, units sharing one front door) are
             # collapsed into a single PyVRP super-node — prevents random

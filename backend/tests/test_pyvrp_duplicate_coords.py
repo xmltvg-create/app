@@ -29,8 +29,54 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from server import PYVRP_AVAILABLE, pyvrp_tsp_solve  # noqa: E402
 from solvers.pyvrp_tsp_solver import (  # noqa: E402
     DeliveryStop,
+    PENALTY_SECONDS,
     PyVRPTspSolver,
+    sanitize_osrm_matrix,
 )
+
+
+class TestSanitizeOSRMMatrix:
+    """Direct unit tests for the matrix sanitiser. These don't need pyvrp,
+    so they always run regardless of whether pyvrp is installed."""
+
+    def test_diagonal_forced_to_zero(self):
+        m = [[5, 10, 20], [10, 5, 15], [20, 15, 5]]
+        out = sanitize_osrm_matrix(m)
+        assert out[0, 0] == 0
+        assert out[1, 1] == 0
+        assert out[2, 2] == 0
+
+    def test_none_replaced_with_penalty(self):
+        m = [[0, 10, None], [10, 0, 20], [None, 20, 0]]
+        out = sanitize_osrm_matrix(m)
+        assert out[0, 2] == PENALTY_SECONDS
+        assert out[2, 0] == PENALTY_SECONDS
+        # Off-diagonal valid values are preserved exactly.
+        assert out[0, 1] == 10
+        assert out[1, 2] == 20
+
+    def test_negatives_replaced_with_penalty(self):
+        m = np.asarray([[0, 10, -5], [10, 0, 20], [-1, 20, 0]], dtype=np.float64)
+        out = sanitize_osrm_matrix(m)
+        assert out[0, 2] == PENALTY_SECONDS
+        assert out[2, 0] == PENALTY_SECONDS
+
+    def test_nan_replaced_with_penalty(self):
+        m = np.asarray(
+            [[0, 10, np.nan], [10, 0, 20], [np.nan, 20, 0]], dtype=np.float64
+        )
+        out = sanitize_osrm_matrix(m)
+        assert out[0, 2] == PENALTY_SECONDS
+        assert out[2, 0] == PENALTY_SECONDS
+
+    def test_input_not_mutated(self):
+        m = [[5, 10], [-1, 5]]
+        sanitize_osrm_matrix(m)
+        # Caller's list is still intact; sanitiser returns a fresh copy.
+        assert m == [[5, 10], [-1, 5]]
+
+
+from server import PYVRP_AVAILABLE, pyvrp_tsp_solve  # noqa: E402,F811
 
 
 pytestmark = pytest.mark.skipif(
