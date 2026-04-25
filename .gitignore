@@ -86,9 +86,8 @@ queensland.osrm*
 osrm-backend/
 -e 
 # Environment and credential files
-.env
-.env.*
-*.env
+# (.env files are intentionally tracked — Emergent deployment auto-updates
+#  them with production values during deploy; they must be present in the repo)
 credentials.json
 *.pem
 *.key
