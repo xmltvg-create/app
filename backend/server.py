@@ -5724,10 +5724,37 @@ async def optimize_route(
     # one-way pair) yet be a large *geographic* spike. We sweep every
     # consecutive triplet (A, B, C) using haversine distance and flag any
     # B where `dist(A,C) < threshold * (dist(A,B) + dist(B,C))` — i.e. B
-    # is well off the natural A→C line. The frontend can then show a
-    # "tighten cluster" hint or a one-tap manual reorder, without us
-    # rewriting a route the time-matrix said was optimal.
+    # is well off the natural A→C line.
     cluster_warnings: List[Dict[str, Any]] = detect_cluster_spikes(optimized_stops)
+
+    # ── Auto-tighten cluster spikes IN-PLACE during optimisation ────────
+    # User feedback: drivers don't want to tap a banner — they expect the
+    # optimiser to never produce visible zig-zags in the first place.
+    # We iteratively relocate the worst spike (largest `extra_km`) up to
+    # 10 passes, then run OSRM verification. If OSRM agrees the cleaned
+    # route isn't slower in driving time, we silently swap it in. If OSRM
+    # rolls back (i.e. the detour is genuinely faster on the road
+    # network — e.g. a highway split or one-way pair), we keep the
+    # solver's choice and surface the remaining warning so the driver can
+    # still override manually. Net effect: cosmetic zig-zags vanish; only
+    # OSRM-justified detours ever reach the screen.
+    if cluster_warnings and len(optimized_stops) >= 3:
+        try:
+            cleaned, auto_moves = _iterative_haversine_tighten(optimized_stops)
+            if auto_moves:
+                chosen, _b, _a, rolled_back = await _osrm_verify_relocation(
+                    optimized_stops, cleaned
+                )
+                if not rolled_back:
+                    optimized_stops = chosen
+                    cluster_warnings = detect_cluster_spikes(optimized_stops)
+                    logger.info(
+                        "Auto-tightened %d spike(s) during /api/optimize "
+                        "(remaining warnings: %d)",
+                        len(auto_moves), len(cluster_warnings),
+                    )
+        except Exception as auto_err:
+            logger.debug(f"Auto-tighten skipped: {auto_err}")
 
     all_output_stops = optimized_stops + completed_stops
     # ── Absolute stop-id binding (no positional drift) ──────────────────
@@ -5803,6 +5830,46 @@ def _relocate_stop_haversine(
             best_position = pos
 
     return best_seq, best_position, before_km, best_cost
+
+
+def _iterative_haversine_tighten(
+    seq: List[dict], max_passes: int = 10
+) -> Tuple[List[dict], List[Dict[str, Any]]]:
+    """Repeatedly relocate the worst cluster spike (largest `extra_km`) on
+    `seq` until `detect_cluster_spikes` returns empty (route is visually
+    clean) or no further haversine improvement is possible.
+
+    Returns `(new_seq, moves)`. `moves` is empty when the input was
+    already clean. The original list is not mutated. Use this for the
+    pure-geometric pass; pair with `_osrm_verify_relocation` to make sure
+    the cleaned route also wins on driving time.
+    """
+    moves: List[Dict[str, Any]] = []
+    current = list(seq)
+    for _ in range(max_passes):
+        warnings = detect_cluster_spikes(current)
+        if not warnings:
+            break
+        worst = max(warnings, key=lambda w: w["extra_km"])
+        suspect_idx = next(
+            (i for i, s in enumerate(current) if s.get("id") == worst["suspect_id"]),
+            None,
+        )
+        if suspect_idx is None:
+            break
+        new_seq, new_pos, before_km, after_km = _relocate_stop_haversine(
+            current, suspect_idx
+        )
+        if after_km >= before_km - 1e-6:
+            break
+        moves.append({
+            "moved_stop_id": worst["suspect_id"],
+            "from_position": suspect_idx,
+            "to_position": new_pos,
+            "saved_km": round(before_km - after_km, 3),
+        })
+        current = new_seq
+    return current, moves
 
 
 async def _persist_pending_order(user_id: str, ordered: List[dict]) -> None:
