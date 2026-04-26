@@ -255,16 +255,27 @@ OSRM_PUBLIC_URL = os.environ.get('OSRM_PUBLIC_URL', 'https://router.project-osrm
 OSRM_URL_PROD = os.environ.get('OSRM_URL_PROD', '').strip()
 if OSRM_URL_PROD and OSRM_URL.startswith(('http://localhost', 'http://127.', 'http://[::1]')):
     import socket as _socket
+    import time as _osrm_probe_time
     from urllib.parse import urlparse as _urlparse
-    try:
-        _parsed = _urlparse(OSRM_URL)
-        _host = _parsed.hostname or 'localhost'
-        _port = _parsed.port or 80
-        with _socket.create_connection((_host, _port), timeout=1.0):
-            pass
-    except Exception:
+    _parsed = _urlparse(OSRM_URL)
+    _host = _parsed.hostname or 'localhost'
+    _port = _parsed.port or 80
+    # OSRM is supervisor-managed and may still be loading the .osrm.* mmap
+    # files when uvicorn boots (the binary takes ~3-5 s on container start).
+    # Retry the probe a few times so we don't spuriously promote to the
+    # remote URL on every container restart and silently degrade sandbox
+    # latency from <10 ms (local) to ~250 ms (Fly.io).
+    _osrm_local_alive = False
+    for _attempt in range(15):
+        try:
+            with _socket.create_connection((_host, _port), timeout=1.0):
+                _osrm_local_alive = True
+                break
+        except Exception:
+            _osrm_probe_time.sleep(1.0)
+    if not _osrm_local_alive:
         logger.info(
-            "Local OSRM at %s unreachable; promoting OSRM_URL_PROD=%s",
+            "Local OSRM at %s unreachable after 15 s; promoting OSRM_URL_PROD=%s",
             OSRM_URL, OSRM_URL_PROD,
         )
         OSRM_URL = OSRM_URL_PROD
