@@ -5213,32 +5213,30 @@ async def optimize_route(
                     optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
                 optimized_stops.extend(optimized_unassigned)
         
-        # ── Cross-section polish ──────────────────────────────────────────
-        # Each section was solved independently above, then concatenated in
-        # draw order. That produces near-optimal sequences inside every
-        # section but leaves cross-cluster zig-zags at the seams (last stop
-        # of section N → first stop of section N+1) and inside individual
-        # sections that VROOM couldn't escape with greedy LS. Two short
-        # passes match what /api/optimize does for full optimisations:
-        #
-        #   1. Iterative haversine relocate — moves any single stop whose
-        #      detour ratio < 0.5 into a more sensible neighbour slot.
-        #      Each move is OSRM-verified with a 90 s / 3 % tolerance so
-        #      cosmetic shuffles never make the route slower.
-        #   2. Global or-opt-1 + 2-opt pass on the haversine matrix —
-        #      catches reversals across section boundaries that nothing
-        #      else can fix. For ≥ 150 stops it auto-scales iterations
-        #      and adds a 3-opt polish.
-        #
-        # Skipped for tiny refines (< 4 stops) where polish has nothing to do.
+        # Track polish savings so we can surface them on the response
+        # ("Refined: saved X km") instead of buying the win silently in
+        # the logs. The polish runs in two phases — spike-relocate first,
+        # then global or-opt + 2-opt — so we measure the total km between
+        # the raw stitched route and the final optimised one.
+        polish_relocations = 0
+        polish_distance_saved_km = 0.0
         try:
             if len(optimized_stops) >= 4:
+                pre_polish_km = sum(
+                    haversine(
+                        (optimized_stops[i]["latitude"], optimized_stops[i]["longitude"]),
+                        (optimized_stops[i + 1]["latitude"], optimized_stops[i + 1]["longitude"]),
+                        unit=Unit.KILOMETERS,
+                    )
+                    for i in range(len(optimized_stops) - 1)
+                )
                 tightened, refine_moves = _iterative_haversine_tighten(optimized_stops)
                 optimized_stops = tightened
                 if refine_moves:
+                    polish_relocations = len(refine_moves)
                     logger.info(
                         "Refine polish: tightened %d spike(s) across stitched route",
-                        len(refine_moves),
+                        polish_relocations,
                     )
                 pre_polish_count = len(optimized_stops)
                 optimized_stops = _global_two_opt_pass(optimized_stops, max_iterations=3)
@@ -5248,6 +5246,17 @@ async def optimize_route(
                         "Refine polish: stop count drift %d → %d, reverting",
                         pre_polish_count, len(optimized_stops),
                     )
+                post_polish_km = sum(
+                    haversine(
+                        (optimized_stops[i]["latitude"], optimized_stops[i]["longitude"]),
+                        (optimized_stops[i + 1]["latitude"], optimized_stops[i + 1]["longitude"]),
+                        unit=Unit.KILOMETERS,
+                    )
+                    for i in range(len(optimized_stops) - 1)
+                )
+                # Floor at 0 so a tiny rounding regression never reads as
+                # "polish made it worse" on the UI.
+                polish_distance_saved_km = max(0.0, pre_polish_km - post_polish_km)
         except Exception as polish_err:
             # Polish is a quality booster, not a correctness step. If it
             # explodes we keep the unpolished section-stitched route.
@@ -5284,6 +5293,11 @@ async def optimize_route(
             "stop_count": len(optimized_stops),
             "section_count": len(request.sections),
             "started_from_current_location": current_loc_stop is not None,
+            # Polish stats — frontend uses these to render a success Alert
+            # ("Refined: saved 26.8 km · 3 spike(s) tightened"). 0/0.0 when
+            # the route was already clean enough that polish skipped.
+            "polish_relocations": polish_relocations,
+            "polish_distance_saved_km": round(polish_distance_saved_km, 2),
             "stops": optimized_stops + completed_stops
         }
     

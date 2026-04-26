@@ -1114,9 +1114,22 @@ export default function RouteScreen() {
     
     if (result && result.stops) {
       exitRefineMode();
+      // Compose the polish-savings line only when the backend actually
+      // moved stops. `polish_distance_saved_km` is post-rounded server-side
+      // so we just trust it here.
+      const polishSaved = (result as any).polish_distance_saved_km ?? 0;
+      const polishMoves = (result as any).polish_relocations ?? 0;
+      const polishLine =
+        polishSaved >= 0.05 || polishMoves > 0
+          ? `\n\n⚡ Polish saved ${polishSaved.toFixed(1)} km${
+              polishMoves > 0
+                ? ` · ${polishMoves} spike${polishMoves === 1 ? '' : 's'} tightened`
+                : ''
+            }`
+          : '';
       Alert.alert(
         '✨ Route Refined!',
-        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km${formatTimeSavingsBadge((result as any).time_savings)}${formatQualityBadge((result as any).quality_badge)}`,
+        `Optimized with ${drawnSections.length} section${drawnSections.length > 1 ? 's' : ''}.\n\nTotal distance: ${result.total_distance_km} km${formatTimeSavingsBadge((result as any).time_savings)}${formatQualityBadge((result as any).quality_badge)}${polishLine}`,
         [{ text: 'Great!', style: 'default' }]
       );
       fetchRouteDirections();
