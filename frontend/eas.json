@@ -19,7 +19,7 @@
       "distribution": "internal",
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://route-opt.preview.emergentagent.com"
+        "EXPO_PUBLIC_BACKEND_URL": "https://floating-map-ui.emergent.host"
       },
       "android": {
         "buildType": "apk"
@@ -28,7 +28,7 @@
     "production": {
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://route-opt.preview.emergentagent.com"
+        "EXPO_PUBLIC_BACKEND_URL": "https://floating-map-ui.emergent.host"
       },
       "android": {
         "buildType": "apk"
