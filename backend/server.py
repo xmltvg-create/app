@@ -2121,13 +2121,19 @@ async def _osrm_duration_matrix_for_url(
     n = len(stops)
     OSRM_BATCH = 100
 
+    # Fast-connect timeout so a never-listening `localhost:5000` (e.g.
+    # when the Emergent prod pod doesn't run a local OSRM service)
+    # bails in ~2 s instead of burning the whole 30 s read window.
+    # The 30 s read timeout still applies to in-flight requests so a
+    # genuinely slow public OSRM response isn't truncated.
+    OSRM_TIMEOUT = httpx.Timeout(connect=2.0, read=30.0, write=10.0, pool=5.0)
+
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=OSRM_TIMEOUT) as client:
             # Try single call first (local OSRM with --max-table-size=500 supports this)
             coords = ";".join(f"{s['longitude']},{s['latitude']}" for s in stops)
             resp = await client.get(
                 f"{base_url}/table/v1/driving/{coords}",
-                timeout=30,
             )
             if resp.status_code == 200:
                 data = resp.json()

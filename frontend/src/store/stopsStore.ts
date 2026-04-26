@@ -441,14 +441,15 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         body.sections = options.sections;
       }
       
-      // 90 s ceiling matches our backend's worst-case optimize time (~30 s
-      // for 500 stops on VROOM+LKH+3opt, tripled for headroom). Without
-      // this, a carrier drop anywhere in the response leaves the driver
-      // staring at an endless spinner. With it, they get a retryable error.
+      // 180 s ceiling — production runs without local OSRM, so the
+      // optimizer falls back to the public router which has tight rate
+      // limits. A 200-stop solve can take 60-120 s in that mode. A flat
+      // 90 s used to abort mid-solve on prod. The hard timer 5 s after
+      // the abort still keeps the UI responsive on truly dead networks.
       const response = await authFetch(`${BACKEND_URL}/api/optimize`, {
         method: 'POST',
         body: JSON.stringify(body),
-      }, 90_000);
+      }, 180_000);
 
       if (!response.ok) {
         // Capture the status so the caller can render a useful message
