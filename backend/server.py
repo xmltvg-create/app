@@ -246,6 +246,29 @@ OSRM_URL = os.environ.get('OSRM_URL', 'https://router.project-osrm.org')
 # clustered matrix for solver quality. Set empty to disable.
 OSRM_PUBLIC_URL = os.environ.get('OSRM_PUBLIC_URL', 'https://router.project-osrm.org')
 
+# Optional production OSRM URL: when set AND the configured OSRM_URL is a
+# loopback host that's not actually listening (i.e. we're running on the
+# production pod which doesn't ship the OSRM binary), promote this URL to
+# OSRM_URL at startup. Lets a single .env file work both in sandbox (fast
+# localhost OSRM) and on the Emergent production pod (no OSRM binary)
+# without per-environment branching at every call site.
+OSRM_URL_PROD = os.environ.get('OSRM_URL_PROD', '').strip()
+if OSRM_URL_PROD and OSRM_URL.startswith(('http://localhost', 'http://127.', 'http://[::1]')):
+    import socket as _socket
+    from urllib.parse import urlparse as _urlparse
+    try:
+        _parsed = _urlparse(OSRM_URL)
+        _host = _parsed.hostname or 'localhost'
+        _port = _parsed.port or 80
+        with _socket.create_connection((_host, _port), timeout=1.0):
+            pass
+    except Exception:
+        logger.info(
+            "Local OSRM at %s unreachable; promoting OSRM_URL_PROD=%s",
+            OSRM_URL, OSRM_URL_PROD,
+        )
+        OSRM_URL = OSRM_URL_PROD
+
 # ── OSRM circuit breaker ───────────────────────────────────────────────
 # In production (no local OSRM binary), every request fails and floods logs with
 # identical warnings. After 3 consecutive failures we suppress subsequent warnings
