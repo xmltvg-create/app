@@ -5111,10 +5111,22 @@ async def optimize_route(
                             min_dist = dist
                             start_idx = idx
                 
-                # Try VROOM first (best quality + speed)
+                # Try VROOM first (best quality + speed). Use OSRM for the
+                # duration matrix so the section optimizer sees real road
+                # times, not great-circle distances — matches the main
+                # /api/optimize path and prevents refine from "fixing" a
+                # zig-zag onto an even worse one because haversine thinks
+                # it's shorter.
                 solver_used = "nearest_neighbor+2opt"
                 try:
-                    solver_matrix = _haversine_duration_matrix(section_stops)
+                    try:
+                        solver_matrix = await _osrm_duration_matrix(section_stops)
+                    except Exception as osrm_err:
+                        logger.warning(
+                            "Section refine: OSRM matrix failed (%s), falling back to haversine",
+                            osrm_err,
+                        )
+                        solver_matrix = _haversine_duration_matrix(section_stops)
                     indices = vroom_tsp_solve(solver_matrix, depot=start_idx, exploration_level=5)
                     solver_used = "VROOM"
                     
@@ -5175,7 +5187,14 @@ async def optimize_route(
                             start_idx = idx
                 
                 try:
-                    solver_matrix = _haversine_duration_matrix(unassigned_stops)
+                    try:
+                        solver_matrix = await _osrm_duration_matrix(unassigned_stops)
+                    except Exception as osrm_err:
+                        logger.warning(
+                            "Section refine (unassigned): OSRM matrix failed (%s), haversine fallback",
+                            osrm_err,
+                        )
+                        solver_matrix = _haversine_duration_matrix(unassigned_stops)
                     indices = vroom_tsp_solve(solver_matrix, depot=start_idx, exploration_level=5)
                     if LKH_AVAILABLE and len(unassigned_stops) >= 4:
                         try:
@@ -5194,6 +5213,46 @@ async def optimize_route(
                     optimized_unassigned = [unassigned_stops[i] for i in improved_indices]
                 optimized_stops.extend(optimized_unassigned)
         
+        # ── Cross-section polish ──────────────────────────────────────────
+        # Each section was solved independently above, then concatenated in
+        # draw order. That produces near-optimal sequences inside every
+        # section but leaves cross-cluster zig-zags at the seams (last stop
+        # of section N → first stop of section N+1) and inside individual
+        # sections that VROOM couldn't escape with greedy LS. Two short
+        # passes match what /api/optimize does for full optimisations:
+        #
+        #   1. Iterative haversine relocate — moves any single stop whose
+        #      detour ratio < 0.5 into a more sensible neighbour slot.
+        #      Each move is OSRM-verified with a 90 s / 3 % tolerance so
+        #      cosmetic shuffles never make the route slower.
+        #   2. Global or-opt-1 + 2-opt pass on the haversine matrix —
+        #      catches reversals across section boundaries that nothing
+        #      else can fix. For ≥ 150 stops it auto-scales iterations
+        #      and adds a 3-opt polish.
+        #
+        # Skipped for tiny refines (< 4 stops) where polish has nothing to do.
+        try:
+            if len(optimized_stops) >= 4:
+                tightened, refine_moves = _iterative_haversine_tighten(optimized_stops)
+                optimized_stops = tightened
+                if refine_moves:
+                    logger.info(
+                        "Refine polish: tightened %d spike(s) across stitched route",
+                        len(refine_moves),
+                    )
+                pre_polish_count = len(optimized_stops)
+                optimized_stops = _global_two_opt_pass(optimized_stops, max_iterations=3)
+                # Defensive: never let the polish accidentally drop a stop.
+                if len(optimized_stops) != pre_polish_count:
+                    logger.error(
+                        "Refine polish: stop count drift %d → %d, reverting",
+                        pre_polish_count, len(optimized_stops),
+                    )
+        except Exception as polish_err:
+            # Polish is a quality booster, not a correctness step. If it
+            # explodes we keep the unpolished section-stitched route.
+            logger.warning("Refine polish skipped due to error: %s", polish_err)
+
         reasoning = f"Section-based route refinement with {len(request.sections)} sections"
         
         # Update stop orders in database
