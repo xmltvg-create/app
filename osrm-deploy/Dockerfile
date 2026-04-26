@@ -1,36 +1,45 @@
 # PathPilot OSRM service for Fly.io
 #
-# Two-stage build:
-#   • build stage downloads the OSM extract for Queensland and runs the
-#     three OSRM preprocessing steps (extract → partition → customize)
-#     using the MLD pipeline so the resulting data is fast at query time.
-#   • runtime stage copies only the preprocessed `.osrm.*` files onto a
-#     slim image and starts `osrm-routed` on port 5000.
+# Three-stage build:
+#   1. `downloader`  — a tiny alpine image with curl, used only to pull
+#      the OSM extract from Geofabrik. The OSRM base image runs Debian
+#      Stretch which is EOL (apt repos return 404), so we can't install
+#      curl into it.
+#   2. `builder`     — the OSRM image runs the three preprocessing steps
+#      (extract → partition → customize) on the .osm.pbf file we copy
+#      from the downloader stage. Produces the routable `.osrm.*` files.
+#   3. runtime       — slim copy with just the preprocessed data.
 #
-# Build is slow the first time (~10-20 min for QLD on a Fly builder) but
-# happens entirely on Fly's machines, not your laptop. After the first
-# build the resulting image is cached, so redeploys take seconds.
-#
-# To use a smaller extract (faster build, less RAM): replace the
-# OSM_REGION argument when building, e.g.
-#   flyctl deploy --build-arg OSM_REGION=australia/queensland \
-#                 --build-arg OSM_FILE=queensland-latest.osm.pbf
-# Geofabrik index: https://download.geofabrik.de/
+# To rebuild with newer Geofabrik data:
+#   flyctl deploy --remote-only --no-cache
 
-# ── Build stage ──────────────────────────────────────────────────────────
-FROM osrm/osrm-backend:v5.27.1 AS builder
+# ── Stage 1: download the OSM extract ───────────────────────────────────
+FROM alpine:3.19 AS downloader
 
 ARG OSM_REGION=australia/queensland
 ARG OSM_FILE=queensland-latest.osm.pbf
 
 WORKDIR /data
-
-# `wget` already lives in the osrm/osrm-backend image (apt-based debian).
-# Use `--tries=3` so a flaky Fly builder doesn't kill the whole build on a
-# single network blip.
-RUN wget --tries=3 --timeout=120 \
+RUN apk add --no-cache curl ca-certificates file && \
+    curl --retry 3 --retry-delay 5 --max-time 1200 -fSL \
     "https://download.geofabrik.de/${OSM_REGION}-latest.osm.pbf" \
-    -O "${OSM_FILE}"
+    -o "${OSM_FILE}" && \
+    SIZE=$(stat -c%s "${OSM_FILE}") && \
+    echo "Downloaded ${OSM_FILE}: ${SIZE} bytes" && \
+    if [ "$SIZE" -lt 10000000 ]; then \
+        echo "ERROR: PBF too small (${SIZE} bytes) — likely an HTML error page"; \
+        head -c 1000 "${OSM_FILE}"; \
+        exit 1; \
+    fi && \
+    file "${OSM_FILE}"
+
+# ── Stage 2: OSRM preprocessing ─────────────────────────────────────────
+FROM osrm/osrm-backend:v5.25.0 AS builder
+
+ARG OSM_FILE=queensland-latest.osm.pbf
+
+WORKDIR /data
+COPY --from=downloader /data/${OSM_FILE} ./
 
 # OSRM MLD pipeline. Produces queensland-latest.osrm.* files used at
 # query time. The car profile is included in the osrm-backend image.
@@ -38,8 +47,8 @@ RUN osrm-extract -p /opt/car.lua "${OSM_FILE}"
 RUN osrm-partition "${OSM_FILE%.osm.pbf}.osrm"
 RUN osrm-customize  "${OSM_FILE%.osm.pbf}.osrm"
 
-# ── Runtime stage ────────────────────────────────────────────────────────
-FROM osrm/osrm-backend:v5.27.1
+# ── Stage 3: runtime ────────────────────────────────────────────────────
+FROM osrm/osrm-backend:v5.25.0
 
 ARG OSM_FILE=queensland-latest.osm.pbf
 ENV OSRM_DATA=/data/${OSM_FILE%.osm.pbf}.osrm
