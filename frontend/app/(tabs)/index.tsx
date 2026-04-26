@@ -531,13 +531,21 @@ export default function RouteScreen() {
       // need to give the driver an actionable next step.
       const lastErr = useStopsStore.getState().lastOptimizeError;
       const isAuth = lastErr?.status === 401 || lastErr?.status === 403;
+      // Tiny diagnostic suffix — the host the request was *attempting* to
+      // hit. Lets the driver tell us instantly whether the OTA landed
+      // (prod URL) or they're still on the old bundle (preview URL).
+      let host = '';
+      try {
+        host = new URL(process.env.EXPO_PUBLIC_BACKEND_URL!).hostname;
+      } catch { /* ignore */ }
+      const hostLine = host ? `\n\nAPI: ${host}` : '';
       Alert.alert(
         isAuth ? 'Session expired' : 'Optimization failed',
         isAuth
-          ? 'Your sign-in expired. Please log out and sign back in to continue.'
+          ? `Your sign-in expired. Please log out and sign back in to continue.${hostLine}`
           : (lastErr?.message
-              ? `${lastErr.message}\n\nCheck your connection and try again.`
-              : 'Could not reach the optimizer. Check your connection and try again.'),
+              ? `${lastErr.message}\n\nCheck your connection and try again.${hostLine}`
+              : `Could not reach the optimizer. Check your connection and try again.${hostLine}`),
         [{ text: 'OK', style: 'default' }],
       );
     }
