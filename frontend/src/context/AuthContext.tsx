@@ -1,7 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+// EXPO_PUBLIC_BACKEND_URL is asserted non-empty in `app/_layout.tsx` at
+// module-load time, so a missing value crashes the app cold rather than
+// silently issuing relative-URL fetches. The non-null assertion below
+// records that invariant for TypeScript.
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL!;
 
 // DEV MODE: Read from env, defaults to false for production builds
 const DEV_MODE = (process.env.EXPO_PUBLIC_DEV_MODE || 'false').toLowerCase() === 'true';
