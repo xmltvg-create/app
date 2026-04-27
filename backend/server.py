@@ -389,6 +389,19 @@ class Stop(BaseModel):
     failure_reason: Optional[str] = None
     completed: bool = False  # Whether stop has been completed
     completed_at: Optional[datetime] = None
+    # Phase 0 instrumentation — captured passively so future analytics can
+    # learn (a) realistic per-stop service times = completed_at - arrived_at,
+    # (b) the actual driveway/door side from completion_lat/lng vs the
+    # geocoded centroid. Nullable because old rows + offline marks won't
+    # have them; downstream code must treat absence as "no data yet", not
+    # an error.
+    arrived_at: Optional[datetime] = None
+    arrival_lat: Optional[float] = None
+    arrival_lng: Optional[float] = None
+    arrival_accuracy_m: Optional[float] = None
+    completion_lat: Optional[float] = None
+    completion_lng: Optional[float] = None
+    completion_accuracy_m: Optional[float] = None
     order: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

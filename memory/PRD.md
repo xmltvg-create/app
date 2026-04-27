@@ -346,6 +346,49 @@ User feedback: "The route optimizer is producing zig-zag patterns on large route
 - **Backend pytest**: `test_cluster_warnings.py` + `test_tighten_cluster.py` + `test_matrix_zero_cost_trap.py` all green when run per-file (suite-level cross-pollution is a pre-existing fixture issue, not a regression).
 - **Visual driver-side verification**: requires the user to ship the new bundle via `eas update --branch production` (or pull on dev build); web sandbox is gated behind real Google sign-in (`EXPO_PUBLIC_DEV_MODE=false`), so headless screenshot E2E past auth isn't possible from the container.
 
+## Phase 0 — Service-Time + Building-Side Instrumentation (2026-04-27)
+
+- **Goal**: every later "learn from history" feature (per-stop service times,
+  driveway-side correction, time-window mining, live-traffic OSRM) is gated
+  on data we've never been capturing. We had `completed_at` but no
+  `arrived_at`, no GPS fix at delivery, no GPS fix at arrival — so even
+  with thousands of routes we couldn't compute service time or driveway
+  offsets. Phase 0 ships the instrumentation only; the learners come later
+  once the corpus accumulates (~30 routes / ~1 month at current pace).
+- **Backend** (`server.py:380` + `routes/stops.py`):
+  - Added 7 nullable fields to `Stop`: `arrived_at`, `arrival_lat/lng/accuracy_m`,
+    `completion_lat/lng/accuracy_m`. All optional — old rows + offline marks
+    are unaffected.
+  - New `POST /api/stops/{id}/arrived` — fires from the geofence hook on
+    50 m enter. **Idempotent**: keeps the earliest timestamp on re-fires
+    (geofence flap, offline replay) so `service_time = completed_at -
+    arrived_at` doesn't go ~0 every time the driver paces around the front
+    yard.
+  - Extended `POST /api/stops/{id}/complete` to accept an optional
+    `{lat, lng, accuracy_m}` body. Best-effort: missing body, missing GPS,
+    or partial fix → stop is still marked delivered (no behavioural
+    regression for revoked-permission users); only complete `(lat, lng)`
+    pairs are persisted to avoid skewing future driveway aggregations.
+- **Frontend**:
+  - `stopsStore.ts`: added `GpsFix` type, extended `completeStop(id, gps?)`
+    to forward GPS, added fire-and-forget `arriveAtStop(id, gps?)` that
+    swallows all errors (instrumentation must not block driver UI).
+  - `app/(tabs)/index.tsx`: wired `useGeofenceArrival.onArrival` to call
+    `arriveAtStop` with `currentLocation`; both `completeStop` callsites
+    (navigation-mode swipe at L1593 + manual stop-modal tap at L3349) now
+    forward the current GPS fix. No new permissions required — uses the
+    location stream already running for navigation.
+- **Tests** (`backend/tests/test_phase0_instrumentation.py`, 4/4 green):
+  end-to-end service-time computability, idempotent arrival, no-GPS
+  delivery still works, partial GPS is silently dropped.
+- **Sandbox status**: backend reloaded, `/api/health` 200, all 9 Phase 0 +
+  Fly.io OSRM regression tests pass. **Deploy needed** to ship to the
+  production pod (Emergent dashboard → Deploy).
+- **Data accrual**: corpus starts building from the next delivered stop.
+  Phase 1 (service-time learner) and Phase 2 (building-side correction)
+  unlock once `db.stops.countDocuments({ completion_lat: { $exists: true }})`
+  ≳ 30.
+
 ## Dedicated OSRM on Fly.io — production unblocked (2026-04-26)
 
 - **Problem**: production Emergent pod (`floating-map-ui.emergent.host`) doesn't ship a local OSRM binary, so `OSRM_URL=http://localhost:5000` fails on every request and `/api/optimize` either falls through to the rate-limited public OSRM demo (15-30 s timeouts on 100+ stops) or to Mapbox-clustered matrices (visible zig-zags). Drivers couldn't optimise routes in the wild.

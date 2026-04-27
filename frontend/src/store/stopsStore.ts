@@ -29,8 +29,25 @@ export interface Stop {
   failure_reason?: string;
   completed?: boolean;
   completed_at?: string;
+  /** Phase 0 instrumentation — set on geofence arrival / delivery tap. */
+  arrived_at?: string;
+  arrival_lat?: number;
+  arrival_lng?: number;
+  arrival_accuracy_m?: number;
+  completion_lat?: number;
+  completion_lng?: number;
+  completion_accuracy_m?: number;
   order: number;
   created_at: string;
+}
+
+/** Best-effort GPS fix passed alongside arrival / delivery events. All fields
+ *  optional because location permissions can be revoked or the fix can be
+ *  too stale to trust — the backend treats absence as "no signal". */
+export interface GpsFix {
+  lat?: number;
+  lng?: number;
+  accuracy_m?: number;
 }
 
 export interface StopCreate {
@@ -253,8 +270,11 @@ interface StopsStore {
   optimizeRoute: (options?: OptimizeOptions) => Promise<OptimizeResult | null>;
   benchmarkRoute: (currentLatitude?: number, currentLongitude?: number) => Promise<BenchmarkResponse | null>;
   fetchRecommendation: () => Promise<void>;
-  completeStop: (id: string) => Promise<void>;
+  completeStop: (id: string, gps?: GpsFix) => Promise<void>;
   uncompleteStop: (id: string) => Promise<void>;
+  /** Stamp arrival on the backend (geofence enter). Best-effort GPS — backend
+   *  is idempotent and will keep the first arrival timestamp on re-fires. */
+  arriveAtStop: (id: string, gps?: GpsFix) => Promise<void>;
   /** Relocate a single suspect spike to its haversine-best slot, OSRM-verified.
    *  Updates `stops` and refreshes `clusterWarnings` from the response. */
   tightenCluster: (suspectId: string) => Promise<TightenResult | null>;
@@ -551,7 +571,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     }
   },
 
-  completeStop: async (id: string) => {
+  completeStop: async (id: string, gps?: GpsFix) => {
     // Optimistic update — instant UI response
     const prev = get().stops;
     set((state) => ({
@@ -561,8 +581,19 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     }));
 
     try {
+      // Best-effort GPS payload — backend treats absence as "no signal" and
+      // never fails the request because of missing/partial fields.
+      const body: Record<string, number> = {};
+      if (gps?.lat !== undefined && gps.lng !== undefined) {
+        body.lat = gps.lat;
+        body.lng = gps.lng;
+      }
+      if (gps?.accuracy_m !== undefined) body.accuracy_m = gps.accuracy_m;
+
       const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
       if (response.ok) {
         const updatedStop = await response.json();
@@ -582,6 +613,29 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     } catch {
       // Network error (offline, DNS fail, timeout) — queue + keep optimistic state.
       await enqueue({ id, op: 'complete' });
+    }
+  },
+
+  /** Stamp arrival on the backend (geofence enter). Best-effort GPS — backend
+   *  is idempotent and silently keeps the first arrival timestamp on re-fires.
+   *  Fire-and-forget: never updates local state, never throws — instrumentation
+   *  must not block the driver UI. */
+  arriveAtStop: async (id: string, gps?: GpsFix) => {
+    try {
+      const body: Record<string, number> = {};
+      if (gps?.lat !== undefined && gps.lng !== undefined) {
+        body.lat = gps.lat;
+        body.lng = gps.lng;
+      }
+      if (gps?.accuracy_m !== undefined) body.accuracy_m = gps.accuracy_m;
+      await authFetch(`${BACKEND_URL}/api/stops/${id}/arrived`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      // Geofence arrival is *purely* analytics — eat all errors silently.
+      // Re-fires are idempotent server-side; nothing to retry locally.
     }
   },
 

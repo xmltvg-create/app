@@ -78,7 +78,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, arriveAtStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction } = useStopsStore();
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -1590,7 +1590,18 @@ export default function RouteScreen() {
     // to every tap of the Delivered / green-tick button.
     const stopId = currentLeg.to_stop.id;
     markPending(stopId, true);
-    completeStop(stopId).finally(() => markPending(stopId, false));
+    // Phase 0 — pass the current GPS fix so the backend can later learn the
+    // actual driveway/door side from the offset between geocoded centroid and
+    // observed delivery point. Best-effort: the store and backend both treat
+    // missing fields as "no signal", never an error.
+    const gps = currentLocation
+      ? {
+          lat: currentLocation.coords.latitude,
+          lng: currentLocation.coords.longitude,
+          accuracy_m: currentLocation.coords.accuracy ?? undefined,
+        }
+      : undefined;
+    completeStop(stopId, gps).finally(() => markPending(stopId, false));
     syncNavCompletion(stopId, true);
     speakInstruction('Delivered! Moving to next stop.');
     
@@ -2307,7 +2318,20 @@ export default function RouteScreen() {
     driverPosition: currentLocation,
     enabled: isNavigating && viewMode === 'navigating',
     radiusMeters: 50,
-    onArrival: (_stopId) => {
+    onArrival: (stopId) => {
+      // Phase 0 — fire-and-forget: stamp arrival timestamp + arrival GPS
+      // (current vehicle position) so we can later learn (a) per-stop
+      // service times = completed_at - arrived_at, (b) the actual access
+      // edge from the GPS fix taken while the driver is still on the road.
+      // Backend is idempotent so geofence flap doesn't reset the clock.
+      arriveAtStop(stopId, currentLocation
+        ? {
+            lat: currentLocation.coords.latitude,
+            lng: currentLocation.coords.longitude,
+            accuracy_m: currentLocation.coords.accuracy ?? undefined,
+          }
+        : undefined,
+      );
       // Deduplicate with the same ref used by voice/haptic so they fire exactly once
       if (proximityNotifiedRef.current !== currentLegIndexRef.current) {
         proximityNotifiedRef.current = currentLegIndexRef.current;
@@ -3322,7 +3346,17 @@ export default function RouteScreen() {
                     <TouchableOpacity
                       style={[styles.stopModalBtn, styles.stopModalBtnComplete]}
                       onPress={async () => {
-                        await completeStop(selectedStopModal.id);
+                        // Phase 0 — same GPS payload as the navigation-mode tap
+                        // so manual marks from the stop sheet contribute to the
+                        // building-side / service-time learning corpus too.
+                        const gps = currentLocation
+                          ? {
+                              lat: currentLocation.coords.latitude,
+                              lng: currentLocation.coords.longitude,
+                              accuracy_m: currentLocation.coords.accuracy ?? undefined,
+                            }
+                          : undefined;
+                        await completeStop(selectedStopModal.id, gps);
                         syncNavCompletion(selectedStopModal.id, true);
                         setSelectedStopModal(null);
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
