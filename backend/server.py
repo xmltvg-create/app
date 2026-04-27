@@ -1666,6 +1666,15 @@ async def preview_import(
     
     # Server-side auto-mapping: prioritise patterns to avoid POD > Note conflicts
     def _find_col(cols_lower_map, patterns):
+        # First pass: exact match wins (so column "Notes" beats "POD Notes"
+        # when both contain the substring `notes`; otherwise the user loses
+        # the actual driver instructions to the post-delivery POD field).
+        for pat in patterns:
+            for orig, low in cols_lower_map.items():
+                if pat == low:
+                    return orig
+        # Second pass: substring fallback — picks up columns like
+        # "Delivery Address" or "Customer Notes" that still uniquely match.
         for pat in patterns:
             for orig, low in cols_lower_map.items():
                 if pat in low:
