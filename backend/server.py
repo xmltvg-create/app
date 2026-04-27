@@ -1587,20 +1587,39 @@ async def _cache_geocode_result(normalized_address: str, original_address: str, 
         logger.error(f"Cache save error: {e}")
 
 def parse_excel_file(file_content: bytes, filename: str) -> pd.DataFrame:
-    """Parse Excel file (xls or xlsx) and return DataFrame"""
+    """Parse Excel/CSV file and return DataFrame.
+
+    Uses python-calamine for both .xls (BIFF/OLE2) and .xlsx (ZIP/OOXML)
+    files — single engine that handles both formats robustly. Detects the
+    actual file format from the magic bytes rather than the extension, so
+    mis-named uploads (e.g. an .xlsx renamed to .xls before upload, or
+    case-mismatch like .XLS) work correctly. Falls back to extension-based
+    routing only when magic bytes are inconclusive (e.g. CSV)."""
     try:
-        if filename.endswith('.xlsx'):
-            df = pd.read_excel(io.BytesIO(file_content), engine='openpyxl')
-        elif filename.endswith('.xls'):
-            df = pd.read_excel(io.BytesIO(file_content), engine='xlrd')
-        elif filename.endswith('.csv'):
+        head = file_content[:8]
+        is_xlsx = head[:4] == b"PK\x03\x04"  # ZIP container = .xlsx/.ods/.xlsb
+        is_xls = head == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # OLE2 = legacy .xls
+        lower = filename.lower()
+
+        if is_xlsx or is_xls:
+            # calamine handles both formats from the in-memory bytes; the
+            # extension is irrelevant once we know the magic bytes.
+            df = pd.read_excel(io.BytesIO(file_content), engine='calamine')
+        elif lower.endswith('.csv'):
             df = pd.read_csv(io.BytesIO(file_content))
         else:
-            raise ValueError(f"Unsupported file format: {filename}")
-        
-        # Clean column names
+            # Last resort: trust the extension when magic bytes don't match
+            # any known Excel format. Surfaces a clearer error than the
+            # generic "Unsupported file format" we used to throw.
+            raise ValueError(
+                f"File '{filename}' is not a recognised Excel or CSV file "
+                f"(got header bytes {head[:4].hex()})."
+            )
+
         df.columns = df.columns.str.strip()
         return df
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error parsing file: {e}")
         raise HTTPException(status_code=400, detail=f"Error parsing file: {str(e)}")
