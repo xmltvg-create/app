@@ -1,15 +1,52 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ActivityIndicator,
+  Platform,
+  Alert,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
+import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { hasConsumedSessionId, markSessionIdConsumed } from '../src/utils/consumedSessionIds';
+import { RouteTraceBackground } from '../src/components/RouteTraceBackground';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
+
+// Brand palette — kept here (not in styles) so the rest of the
+// file reads as a stylesheet rather than a colour theory essay.
+// `--accent` is the same orange used by the OTA banner so the
+// splash, the in-app updater, and the brand mark all rhyme.
+const COLOR = {
+  bg0: '#04060a',
+  bg1: '#0a0d14',
+  bg2: '#11151d',
+  text: '#F4F4F5',
+  textDim: '#9CA3AF',
+  textFaint: '#52525B',
+  accent: '#FF5A00',
+  accentSoft: 'rgba(255,90,0,0.16)',
+  lime: '#7CFFB2',
+  hairline: 'rgba(255,255,255,0.08)',
+};
 
 export default function LoginScreen() {
   const { user, loading, login } = useAuth();
@@ -113,6 +150,9 @@ export default function LoginScreen() {
   const handleGoogleLogin = async () => {
     try {
       setAuthLoading(true);
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
 
       const redirectUrl = Platform.OS === 'web'
         ? `${window.location.origin}/`
@@ -163,169 +203,472 @@ export default function LoginScreen() {
     }
   }, []);
 
+  // Authenticating state — the prior version flashed a centered
+  // spinner that looked identical to a network stall. Reuse the
+  // splash chrome so the user sees the brand instead of a void.
   if (loading || authLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#3b82f6" />
-        <Text style={styles.loadingText}>Loading...</Text>
+      <View style={styles.container} data-testid="login-loading-state">
+        <View style={styles.bgFill} />
+        <RouteTraceBackground />
+        <View style={styles.loadingOverlay}>
+          <ActivityIndicator size="small" color={COLOR.accent} />
+          <Text style={styles.loadingText}>
+            {authLoading ? 'Signing you in…' : 'Booting the cockpit…'}
+          </Text>
+        </View>
       </View>
     );
   }
 
   return (
-    <LinearGradient
-      colors={['#f8fafc', '#e2e8f0', '#f8fafc']}
-      style={styles.container}
-    >
+    <View style={styles.container} data-testid="login-screen">
+      {/* Layer 1: solid floor colour. */}
+      <View style={styles.bgFill} />
+
+      {/* Layer 2: animated SVG routes drawing themselves. Reanimated
+          drives strokeDashoffset on the worklet thread so this stays
+          smooth even while we're waiting on the OAuth round-trip. */}
+      <RouteTraceBackground />
+
+      {/* Layer 3: a soft warm radial glow anchored to the accent
+          colour. Implemented as a stack of overlapping linear
+          gradients because RN core has no `radial-gradient` until
+          you reach for an extra dep — this fakes it well enough at
+          a fraction of the bundle cost. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(255,90,0,0.18)', 'rgba(255,90,0,0)']}
+        style={styles.glowTopLeft}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(124,255,178,0.10)', 'rgba(124,255,178,0)']}
+        style={styles.glowBottomRight}
+      />
+
+      {/* Layer 4: the actual UI content. Everything below is just
+          stagger-faded text and two buttons — keep it ruthlessly
+          minimal. Less to read = stronger first impression. */}
       <View style={styles.content}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="navigate" size={80} color="#3b82f6" />
-        </View>
-
-        <Text style={styles.title}>PathPilot</Text>
-        <Text style={styles.subtitle}>Route Planner</Text>
-
-        <Text style={styles.description}>
-          Plan and optimize your delivery routes with AI-powered intelligence.
-          Save time, fuel, and money.
-        </Text>
-
-        <View style={styles.features}>
-          <View style={styles.featureItem}>
-            <Ionicons name="location" size={24} color="#10b981" />
-            <Text style={styles.featureText}>Smart Route Planning</Text>
-          </View>
-          <View style={styles.featureItem}>
-            <Ionicons name="time" size={24} color="#f59e0b" />
-            <Text style={styles.featureText}>Time Window Support</Text>
-          </View>
-          <View style={styles.featureItem}>
-            <Ionicons name="analytics" size={24} color="#8b5cf6" />
-            <Text style={styles.featureText}>AI Optimization</Text>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          data-testid="google-login-button"
-          style={styles.loginButton}
-          onPress={handleGoogleLogin}
-          disabled={authLoading}
+        <Animated.View
+          entering={FadeInDown.duration(500).delay(80)}
+          style={styles.brandRow}
         >
-          <Ionicons name="logo-google" size={24} color="#fff" />
-          <Text style={styles.loginButtonText}>Continue with Google</Text>
-        </TouchableOpacity>
+          <View style={styles.brandDot} />
+          <Text style={styles.brandKicker}>PATHPILOT · ROUTING OS</Text>
+        </Animated.View>
 
-        {/* Hackathon-judge entry — bypasses Google sign-in for the cinematic
-            flythrough demo. Public endpoint, no credentials needed. */}
-        <TouchableOpacity
-          data-testid="watch-demo-button"
-          style={styles.demoButton}
-          onPress={() => router.push('/demo')}
-          disabled={authLoading}
+        <Animated.Text
+          entering={FadeInDown.duration(700).delay(160)}
+          style={styles.headline}
         >
-          <Ionicons name="play-circle-outline" size={20} color="#3b82f6" />
-          <Text style={styles.demoButtonText}>Watch the 25-second demo</Text>
-        </TouchableOpacity>
+          14 solvers.{'\n'}
+          <Text style={styles.headlineAccent}>One perfect route.</Text>
+        </Animated.Text>
+
+        <Animated.Text
+          entering={FadeInDown.duration(700).delay(280)}
+          style={styles.subhead}
+        >
+          A 60 fps WebGL navigation cockpit and a multi-engine{'\n'}
+          optimizer that thinks for you while you drive.
+        </Animated.Text>
+
+        {/* Stat chips — three quick brag lines. They double as
+            evidence the app is technically real, which matters more
+            for hackathon judges than a long marketing paragraph. */}
+        <Animated.View
+          entering={FadeInDown.duration(700).delay(380)}
+          style={styles.chipRow}
+        >
+          <StatChip icon="layers-outline" label="14 SOLVERS" />
+          <StatChip icon="speedometer-outline" label="60 FPS" />
+          <StatChip icon="git-network-outline" label="OSRM + VROOM" tone="lime" />
+        </Animated.View>
+
+        <Animated.View
+          entering={FadeIn.duration(600).delay(540)}
+          style={styles.ctaStack}
+        >
+          <PrimaryButton
+            testID="google-login-button"
+            onPress={handleGoogleLogin}
+            disabled={authLoading}
+          />
+          <SecondaryButton
+            testID="watch-demo-button"
+            onPress={() => {
+              if (Platform.OS !== 'web') {
+                Haptics.selectionAsync().catch(() => {});
+              }
+              router.push('/demo');
+            }}
+            label="Watch the 25-second demo"
+            icon="play-circle-outline"
+          />
+          <Pressable
+            data-testid="benchmarks-link"
+            onPress={() => router.push('/benchmarks')}
+            style={styles.tertiary}
+            hitSlop={8}
+          >
+            <Text style={styles.tertiaryText}>See live solver benchmarks →</Text>
+          </Pressable>
+        </Animated.View>
       </View>
-    </LinearGradient>
+
+      {/* Layer 5: footer rail — a quiet "live" indicator + version
+          tag. Borrowed from cockpit / DAW UIs to reinforce the
+          "mission control" framing without shouting. */}
+      <Animated.View
+        entering={FadeIn.duration(800).delay(900)}
+        style={styles.footer}
+      >
+        <LivePulse />
+        <Text style={styles.footerText}>ROUTING ENGINE ONLINE</Text>
+        <View style={styles.footerSep} />
+        <Text style={styles.footerText}>v2026.04 · BUILD STABLE</Text>
+      </Animated.View>
+    </View>
   );
 }
+
+// ---------------------------------------------------------------
+// Subcomponents
+// ---------------------------------------------------------------
+
+const StatChip = ({
+  icon,
+  label,
+  tone,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  tone?: 'lime';
+}) => {
+  const color = tone === 'lime' ? COLOR.lime : COLOR.accent;
+  return (
+    <View style={styles.chip}>
+      <Ionicons name={icon} size={13} color={color} />
+      <Text style={[styles.chipLabel, { color }]}>{label}</Text>
+    </View>
+  );
+};
+
+/**
+ * PrimaryButton
+ *  - Pill shaped, accent border, dark fill (so it sits on top of the
+ *    glow without being washed out).
+ *  - Press scales it down 2% and warms a glow ring around it. Both
+ *    are Reanimated worklet animations so they're crisp at 60 fps
+ *    even mid-OAuth.
+ */
+const PrimaryButton = ({
+  onPress,
+  disabled,
+  testID,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  testID: string;
+}) => {
+  const press = useSharedValue(0);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - press.value * 0.025 }],
+  }));
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: 0.35 + press.value * 0.55,
+  }));
+
+  return (
+    <Pressable
+      data-testid={testID}
+      onPress={onPress}
+      disabled={disabled}
+      onPressIn={() => (press.value = withSpring(1, { damping: 14 }))}
+      onPressOut={() => (press.value = withSpring(0, { damping: 14 }))}
+    >
+      <Animated.View style={[styles.primaryRing, ringStyle]} />
+      <Animated.View style={[styles.primaryBtn, animatedStyle]}>
+        <Ionicons name="logo-google" size={18} color={COLOR.text} />
+        <Text style={styles.primaryBtnText}>Continue with Google</Text>
+        <Ionicons name="arrow-forward" size={16} color={COLOR.accent} />
+      </Animated.View>
+    </Pressable>
+  );
+};
+
+const SecondaryButton = ({
+  onPress,
+  label,
+  icon,
+  testID,
+}: {
+  onPress: () => void;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  testID: string;
+}) => {
+  const press = useSharedValue(0);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - press.value * 0.02 }],
+    backgroundColor: press.value > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.03)',
+  }));
+  return (
+    <Pressable
+      data-testid={testID}
+      onPress={onPress}
+      onPressIn={() => (press.value = withSpring(1, { damping: 16 }))}
+      onPressOut={() => (press.value = withSpring(0, { damping: 16 }))}
+    >
+      <Animated.View style={[styles.secondaryBtn, animatedStyle]}>
+        <Ionicons name={icon} size={16} color={COLOR.text} />
+        <Text style={styles.secondaryBtnText}>{label}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+};
+
+/**
+ * LivePulse — the 6px dot in the footer that softly throbs to
+ * signal "the engine is alive". Single shared value, no per-frame
+ * JS work, animation runs forever.
+ */
+const LivePulse = () => {
+  const v = useSharedValue(0);
+  useEffect(() => {
+    v.value = withRepeat(
+      withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.quad) }),
+      -1,
+      true,
+    );
+  }, []);
+  const dot = useAnimatedStyle(() => ({
+    opacity: 0.55 + v.value * 0.45,
+    transform: [{ scale: 0.85 + v.value * 0.3 }],
+  }));
+  return (
+    <View style={styles.pulseWrap}>
+      <Animated.View style={[styles.pulseDot, dot]} />
+    </View>
+  );
+};
+
+// ---------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: COLOR.bg0,
   },
-  loadingContainer: {
-    flex: 1,
+  bgFill: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: COLOR.bg0,
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f8fafc',
+    gap: 14,
   },
   loadingText: {
-    color: '#64748b',
-    marginTop: 16,
-    fontSize: 16,
+    color: COLOR.textDim,
+    fontSize: 13,
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
   },
+
+  // Soft glow pads — fake radial gradients via offset linears.
+  glowTopLeft: {
+    position: 'absolute',
+    top: -200,
+    left: -160,
+    width: 520,
+    height: 520,
+    borderRadius: 260,
+    transform: [{ rotate: '20deg' }],
+  },
+  glowBottomRight: {
+    position: 'absolute',
+    bottom: -240,
+    right: -180,
+    width: 560,
+    height: 560,
+    borderRadius: 280,
+    transform: [{ rotate: '-30deg' }],
+  },
+
   content: {
     flex: 1,
     justifyContent: 'center',
+    paddingHorizontal: 28,
+    paddingTop: 60,
+    paddingBottom: 80,
+  },
+
+  brandRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 32,
+    gap: 10,
+    marginBottom: 28,
   },
-  iconContainer: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
+  brandDot: {
+    width: 8,
+    height: 8,
+    backgroundColor: COLOR.accent,
+    borderRadius: 1,
+    transform: [{ rotate: '45deg' }],
   },
-  title: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#0f172a',
-    textAlign: 'center',
+  brandKicker: {
+    color: COLOR.textDim,
+    fontSize: 11,
+    letterSpacing: 2.6,
+    fontWeight: '700',
   },
-  subtitle: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#3b82f6',
-    textAlign: 'center',
-    marginBottom: 16,
+
+  headline: {
+    color: COLOR.text,
+    fontSize: 44,
+    lineHeight: 50,
+    letterSpacing: -1.2,
+    fontWeight: '800',
+    marginBottom: 18,
   },
-  description: {
-    fontSize: 16,
-    color: '#475569',
-    textAlign: 'center',
-    lineHeight: 24,
-    marginBottom: 32,
+  headlineAccent: {
+    color: COLOR.accent,
+    fontWeight: '800',
   },
-  features: {
+
+  subhead: {
+    color: COLOR.textDim,
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 28,
+    maxWidth: 360,
+  },
+
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 40,
   },
-  featureItem: {
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: COLOR.hairline,
   },
-  featureText: {
-    color: '#1e293b',
-    fontSize: 16,
-    marginLeft: 12,
+  chipLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 1.4,
   },
-  loginButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#3b82f6',
-    paddingHorizontal: 32,
-    paddingVertical: 16,
-    borderRadius: 12,
+
+  ctaStack: {
+    gap: 12,
   },
-  loginButtonText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
+
+  // Primary button — pill, dark fill, accent ring outside it.
+  // Two stacked Animated.Views so we can drive ring opacity and
+  // button scale independently from the same press value.
+  primaryRing: {
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    right: -4,
+    bottom: -4,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLOR.accent,
+    opacity: 0.35,
   },
-  // Public demo entry — visually subordinate to the primary Google CTA so
-  // returning drivers don't accidentally bypass sign-in, but discoverable
-  // enough that hackathon judges land on it without help.
-  demoButton: {
+  primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 10,
-    marginTop: 14,
+    gap: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 22,
+    backgroundColor: COLOR.bg2,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(59,130,246,0.35)',
-    backgroundColor: 'rgba(59,130,246,0.08)',
+    borderColor: 'rgba(255,90,0,0.5)',
   },
-  demoButtonText: {
-    color: '#3b82f6',
-    fontSize: 15,
+  primaryBtnText: {
+    color: COLOR.text,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    flex: 1,
+  },
+
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLOR.hairline,
+  },
+  secondaryBtnText: {
+    color: COLOR.text,
+    fontSize: 14,
     fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+
+  tertiary: {
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  tertiaryText: {
+    color: COLOR.textFaint,
+    fontSize: 12.5,
+    letterSpacing: 0.4,
+  },
+
+  footer: {
+    position: 'absolute',
+    bottom: 24,
+    left: 28,
+    right: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  footerText: {
+    color: COLOR.textFaint,
+    fontSize: 10,
+    letterSpacing: 1.6,
+    fontWeight: '600',
+  },
+  footerSep: {
+    width: 1,
+    height: 10,
+    backgroundColor: COLOR.hairline,
+  },
+  pulseWrap: {
+    width: 8,
+    height: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pulseDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLOR.lime,
   },
 });

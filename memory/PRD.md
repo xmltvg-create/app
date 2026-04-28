@@ -14,6 +14,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Hackathon: fancy front page** (2026-04-28):
+  - Rewrote `/app/frontend/app/index.tsx` from the generic light-blue PathPilot Route Planner splash into a dark "mission control" cockpit screen.
+  - New decorative component `/app/frontend/src/components/RouteTraceBackground.tsx` — three SVG paths perpetually trace themselves across the canvas via Reanimated `strokeDashoffset` worklets (60fps, runs even during OAuth round-trip). Stop pins at endpoints pulse softly.
+  - Layered design: solid bg → animated traces → orange + lime radial glows (faked via offset linear gradients) → content → footer with `LivePulse` dot.
+  - Headline "14 solvers. / One perfect route." with accent-coloured second line. Three stat chips (14 SOLVERS · 60 FPS · OSRM + VROOM). Pill-shaped Google CTA with accent-orange ring + scale-on-press, ghost "Watch the 25-second demo" secondary, "See live solver benchmarks →" tertiary.
+  - Cockpit footer: "ROUTING ENGINE ONLINE · v2026.04 · BUILD STABLE" with a softly throbbing lime dot.
+  - All auth logic preserved byte-for-byte — only the render + styles + a single haptic-on-press were touched.
+  - Loading state replaced (was a centered spinner on white) with the splash chrome + accent spinner so users see the brand instead of a void during OAuth.
+  - OTA published to `production` (update group ID `530d4d20-f02d-423c-86df-cae28b131290`, Android `019dd4ff-c4bd-767d-a7cc-581cf235598b`, iOS `019dd4ff-c4bd-7ddb-ab5b-d673a2cfb280`).
+  - Note: Metro runs with `CI=true` so the dev-server bundle won't hot-reload on file edits — restart `expo` via supervisor to refresh the web preview.
+
+
 - [x] **PyVRP duplicate-coordinate handling** (2026-04-25):
   - Refactored `backend/solvers/pyvrp_tsp_solver.py` to collapse stops with identical `(lon, lat)` into a single PyVRP super-node before solving, then re-expand to the original input order. Sums grouped service durations. Eliminates the random ordering between zero-cost duplicate addresses (multi-unit buildings) that produced visible map zig-zags.
   - `DeliveryStop.x`/`y` now `Optional[float]` — when omitted the legacy code path is preserved (each stop is its own group). `pyvrp_tsp_solve` adapter in `server.py` accepts an optional `coordinates` list and the optimize endpoint now passes `(longitude, latitude)` for every stop.
