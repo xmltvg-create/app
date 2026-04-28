@@ -60,6 +60,11 @@ export const SwipeToDeliver = ({
   // Track haptic-once at threshold so the feedback fires the moment the
   // driver crosses 75 %, not on every frame after.
   const crossedThresholdRef = useRef(false);
+  // Where the knob was when the user grabbed it; subsequent moves are
+  // computed as `grabOffset + g.dx` rather than `g.dx` so a finger that
+  // landed mid-track doesn't snap the knob back to 0 the moment it
+  // moves. Filled on grant, read in move/release.
+  const grabOffsetRef = useRef(0);
 
   const maxX = Math.max(0, trackWidth - KNOB_SIZE);
   const commitX = maxX * COMMIT_RATIO;
@@ -67,33 +72,49 @@ export const SwipeToDeliver = ({
   const responder = useRef<ReturnType<typeof PanResponder.create> | null>(null);
   if (!responder.current) {
     responder.current = PanResponder.create({
-      // Claim every touch the moment a finger lands on the track. Combined
-      // with `onResponderTerminationRequest` returning false (set on the
-      // wrapper View below), this guarantees the parent swipe-between-
-      // stops PanResponder cannot steal the gesture mid-drag.
+      // Capture-phase wins over the parent PanResponder unconditionally —
+      // the parent (swipe-between-stops) only registers in bubble phase, so
+      // by claiming during capture we get every touch that lands inside
+      // the track regardless of which inner element it hit. This is the
+      // architectural fix for the original "Delivered button doesn't fire"
+      // bug class.
+      onStartShouldSetPanResponderCapture: () => !committed && !disabled,
+      onMoveShouldSetPanResponderCapture: () => !committed && !disabled,
       onStartShouldSetPanResponder: () => !committed && !disabled,
       onMoveShouldSetPanResponder: () => !committed && !disabled,
-      onPanResponderGrant: () => {
+      onPanResponderGrant: (e) => {
         crossedThresholdRef.current = false;
+        // Snap the knob under the finger if the user grabbed mid-track —
+        // typical "slide-to-unlock" feel. Avoids a confusing dead zone
+        // where the knob lags behind the finger by 100+ px.
+        const touchX = e.nativeEvent.locationX ?? 0;
+        const start = Math.max(0, Math.min(maxX, touchX - KNOB_SIZE / 2));
+        x.setValue(start);
+        // Save the offset so subsequent moves are relative to the grab
+        // point rather than the knob's start position.
+        grabOffsetRef.current = start;
       },
       onPanResponderMove: (_e, g) => {
         if (committed || disabled) return;
-        const next = Math.max(0, Math.min(maxX, g.dx));
+        const next = Math.max(
+          0,
+          Math.min(maxX, grabOffsetRef.current + g.dx),
+        );
         x.setValue(next);
         if (!crossedThresholdRef.current && next >= commitX) {
           crossedThresholdRef.current = true;
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
         } else if (crossedThresholdRef.current && next < commitX) {
-          // Slid back below the line — re-arm so the next forward cross
-          // re-fires the haptic; matches iOS slide-to-unlock feel.
           crossedThresholdRef.current = false;
         }
       },
       onPanResponderRelease: (_e, g) => {
         if (committed || disabled) return;
-        const settled = Math.max(0, Math.min(maxX, g.dx));
+        const settled = Math.max(
+          0,
+          Math.min(maxX, grabOffsetRef.current + g.dx),
+        );
         if (settled >= commitX) {
-          // Commit — snap to 100 %, fire the confirmation haptic, hand off.
           Animated.spring(x, {
             toValue: maxX,
             useNativeDriver: false,
@@ -105,7 +126,6 @@ export const SwipeToDeliver = ({
           onConfirm();
           return;
         }
-        // Aborted — spring back to 0.
         Animated.spring(x, {
           toValue: 0,
           useNativeDriver: false,
@@ -114,8 +134,6 @@ export const SwipeToDeliver = ({
       },
       onPanResponderTerminationRequest: () => false,
       onPanResponderTerminate: () => {
-        // Outer system DID forcibly take the gesture (rare on Android,
-        // happens on some hardware back-button paths). Treat as abort.
         Animated.spring(x, {
           toValue: 0,
           useNativeDriver: false,
