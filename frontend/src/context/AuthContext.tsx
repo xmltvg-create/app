@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { Platform } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // EXPO_PUBLIC_BACKEND_URL is asserted non-empty in `app/_layout.tsx` at
@@ -28,6 +31,18 @@ interface AuthContextType {
   loading: boolean;
   login: (sessionId: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Re-runs the Emergent Google OAuth flow in-place (single browser tap)
+   *  to re-issue an expired session_token. Returns true if the user came
+   *  back signed in, false if they cancelled or the exchange failed.
+   *  Rationale: Emergent-managed auth has no /refresh endpoint
+   *  (session_token is fixed 7-day per the playbook), so the closest we
+   *  can get to "silent" is one-tap reconnect from wherever the 401 was
+   *  hit, instead of forcing the driver through Profile → Sign out → Sign in. */
+  reconnect: () => Promise<boolean>;
+  /** True while `reconnect()` is mid-flight — UIs use this to render a
+   *  spinner inside their "Session expired" banner without managing a
+   *  parallel local state. */
+  reconnecting: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -35,6 +50,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
 
   useEffect(() => {
     // DEV MODE: Auto-login with dev user
@@ -101,6 +117,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /**
+   * Re-runs the Emergent Google OAuth flow and exchanges the resulting
+   * session_id for a fresh session_token, all without leaving whatever
+   * screen the caller was on. Replaces the prior "Profile → Sign out →
+   * Sign in" five-step recovery with a single tap.
+   *
+   * Why this isn't a true silent refresh: per the Emergent Auth playbook
+   * the platform issues a 7-day session_token but exposes no /refresh
+   * endpoint — once it expires the only re-issue path is bouncing the
+   * user through `auth.emergentagent.com`. WebBrowser.openAuthSessionAsync
+   * uses the device's existing Google session in most cases, so the
+   * "browser tab" is typically a flash, not a full re-login.
+   */
+  const reconnect = async (): Promise<boolean> => {
+    if (DEV_MODE) return true;          // dev users are always "signed in"
+    if (reconnecting) return false;     // disallow concurrent attempts
+    setReconnecting(true);
+    try {
+      // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+      const redirectUrl =
+        Platform.OS === 'web'
+          ? `${window.location.origin}/`
+          : Linking.createURL('/');
+      const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+
+      if (Platform.OS === 'web') {
+        // Web can't pop a modal browser cleanly — full redirect, the page
+        // boot will pick up #session_id and call login() through the
+        // existing handlers in app/index.tsx.
+        window.location.href = authUrl;
+        return false;
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+      if (result.type === 'success' && result.url) {
+        const m = result.url.match(/[#?]session_id=([^&]+)/);
+        if (m) {
+          const sid = decodeURIComponent(m[1]);
+          await login(sid);
+          return true;
+        }
+      }
+      return false;
+    } catch (e) {
+      console.error('[reconnect] failed:', e);
+      return false;
+    } finally {
+      setReconnecting(false);
+    }
+  };
+
   const logout = async () => {
     try {
       const token = await AsyncStorage.getItem('session_token');
@@ -121,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, reconnect, reconnecting }}>
       {children}
     </AuthContext.Provider>
   );

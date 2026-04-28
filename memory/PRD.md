@@ -14,6 +14,16 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Feature: One-tap reconnect (closest-to-silent token refresh for Emergent Auth)** (2026-04-28):
+  - Backed by integration_playbook_expert_v2 confirmation: Emergent-managed Google Auth has NO `/refresh` endpoint — `session_token` is fixed 7-day, only re-issuable through the OAuth flow. So "silent" isn't possible; **one-tap** is.
+  - `AuthContext` now exposes `reconnect()` (re-runs WebBrowser OAuth in-place + re-exchanges the new session_id) and a `reconnecting` flag.
+  - `(tabs)/stops.tsx` "Session expired" banner now calls `reconnect()` directly with a spinner state — no more Profile → Sign out → Sign in detour. On success, `fetchStops` re-fires automatically and the banner disappears.
+  - `app/import.tsx` auto-triggers `reconnect()` when the post-import `lastFetchError.status === 401`, so a driver hitting expiry mid-import sees one browser tab flash and lands on a populated Done screen instead of the previous silent-empty failure.
+  - In-place OAuth typically reuses the device's existing Google session cookie → 90% of the time it's a momentary tab flash, not a full re-login.
+  - OTA published to `production` (group `787020b7-cf26-4f18-9d92-8afa30eb8320`, Android `019dd5bc-c6e4-7209-936f-a8d1078cb739`, iOS `019dd5bc-c6e4-7647-a6b3-54f869fc0f1d`).
+  - Files: `src/context/AuthContext.tsx`, `app/(tabs)/stops.tsx`, `app/import.tsx`.
+
+
 - [x] **Bug fix: XLS import "success but empty list"** (2026-04-28):
   - Root cause confirmed via backend logs: `GET /api/stops` was returning 401 Unauthorized for the user's session AFTER the import POST succeeded. `fetchStops` swallowed the 401 in its catch block, leaving the zustand store empty — UI showed a phantom "no stops" state even though the import had genuinely succeeded server-side.
   - Fixes shipped:

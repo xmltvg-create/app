@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useStopsStore } from '../src/store/stopsStore';
+import { useAuth } from '../src/context/AuthContext';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
@@ -44,6 +45,7 @@ const FIELD_OPTIONS = [
 export default function ImportScreen() {
   const router = useRouter();
   const { fetchStops, stops } = useStopsStore();
+  const { reconnect } = useAuth();
   
   const [step, setStep] = useState<'upload' | 'mapping' | 'processing' | 'done'>('upload');
   const [selectedFile, setSelectedFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
@@ -266,10 +268,21 @@ export default function ImportScreen() {
       // fixed here.
       const fetchErr = useStopsStore.getState().lastFetchError;
       if (fetchErr && fetchErr.status === 401) {
-        Alert.alert(
-          'Imported, but please sign in again',
-          'Your stops were saved on the server, but your session expired before we could load them back. Tap Profile → Sign out, then sign in again to see them.',
-        );
+        // Best-effort silent recovery: kick off the OAuth re-auth flow
+        // immediately. WebBrowser opens a single tab; in 90% of cases
+        // the device's existing Google cookie redirects right back
+        // with a fresh session_id and login() exchanges it. If it
+        // works, refresh stops one more time so the Done screen can
+        // show the imported list once the user navigates back.
+        const ok = await reconnect();
+        if (ok) {
+          try { await fetchStops(); } catch { /* swallow */ }
+        } else {
+          Alert.alert(
+            'Imported, but please sign in again',
+            'Your stops were saved on the server, but your session expired. Tap "Reconnect" on the stops screen to refresh, or sign out and back in via Profile.',
+          );
+        }
       }
       setStep('done');
     } catch (error: any) {

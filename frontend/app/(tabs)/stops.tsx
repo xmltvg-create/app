@@ -17,7 +17,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 
 export default function StopsScreen() {
-  const { user } = useAuth();
+  const { user, reconnect, reconnecting } = useAuth();
   const router = useRouter();
   const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop, lastFetchError } = useStopsStore();
   const [refreshing, setRefreshing] = React.useState(false);
@@ -233,25 +233,40 @@ export default function StopsScreen() {
     <View style={styles.container}>
       {/* Auth-error banner — when GET /api/stops just came back 401 we
           render a clearly-actionable banner above whatever empty state
-          the user lands on. Without this, the phantom "No Stops Added"
-          screen looks identical to a fresh install and the driver has
-          no idea their session expired. The Profile-→-sign-in flow
-          re-issues a token. */}
+          the user lands on. Tapping it re-runs the OAuth flow IN-PLACE
+          via AuthContext.reconnect(): the WebBrowser auth tab opens,
+          the device's existing Google session usually flashes a
+          re-redirect, login() exchanges the new session_id, and on
+          success fetchStops() refires — the driver never has to leave
+          this screen. While in flight we render a spinner inside the
+          banner so the tap feels responsive. */}
       {lastFetchError?.status === 401 && (
         <TouchableOpacity
           data-testid="stops-auth-error-banner"
           style={styles.authBanner}
-          onPress={() => router.push('/(tabs)/profile')}
+          onPress={async () => {
+            const ok = await reconnect();
+            if (ok) await fetchStops();
+          }}
+          disabled={reconnecting}
           activeOpacity={0.8}
         >
-          <Ionicons name="warning-outline" size={18} color="#fff" />
+          {reconnecting ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <Ionicons name="warning-outline" size={18} color="#fff" />
+          )}
           <View style={{ flex: 1 }}>
-            <Text style={styles.authBannerTitle}>Session expired</Text>
+            <Text style={styles.authBannerTitle}>
+              {reconnecting ? 'Reconnecting…' : 'Session expired'}
+            </Text>
             <Text style={styles.authBannerText}>
-              Your stops are saved on the server. Tap to sign in again.
+              {reconnecting
+                ? 'Re-issuing your session token, this only takes a moment.'
+                : 'Your stops are saved. Tap to reconnect (no full sign-out).'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color="#fff" />
+          {!reconnecting && <Ionicons name="chevron-forward" size={18} color="#fff" />}
         </TouchableOpacity>
       )}
 
