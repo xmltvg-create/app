@@ -412,6 +412,15 @@ export default function DemoScreen() {
             {Math.round(scenario.headline.saved_km * 250).toLocaleString()} km off
             the odometer — for one driver.
           </Text>
+          <TouchableOpacity
+            data-testid="demo-view-benchmarks-btn"
+            style={styles.benchmarksLink}
+            onPress={() => router.push('/benchmarks')}
+          >
+            <Text style={styles.benchmarksLinkText}>
+              See the 14-solver benchmark →
+            </Text>
+          </TouchableOpacity>
           <View style={styles.finishedActions}>
             <TouchableOpacity
               data-testid="demo-replay-btn"
@@ -510,6 +519,12 @@ const styles = StyleSheet.create({
   finishedDeltaPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: 'rgba(16,185,129,0.18)' },
   finishedDeltaText: { color: '#10b981', fontSize: 14, fontWeight: '700' },
   finishedFootnote: { color: '#94a3b8', fontSize: 13, lineHeight: 19, marginTop: 14 },
+  benchmarksLink: {
+    marginTop: 14, alignSelf: 'flex-start',
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999,
+    backgroundColor: 'rgba(59,130,246,0.12)', borderWidth: 1, borderColor: 'rgba(59,130,246,0.35)',
+  },
+  benchmarksLinkText: { color: '#60a5fa', fontSize: 13, fontWeight: '600' },
   finishedActions: { flexDirection: 'row', gap: 10, marginTop: 22 },
   actionBtn: {
     flex: 1, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center',

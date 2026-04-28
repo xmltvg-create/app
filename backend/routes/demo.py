@@ -23,7 +23,9 @@ logger = logging.getLogger("server")
 router = APIRouter()
 
 _SCENARIO_PATH = Path(__file__).resolve().parents[1] / "data" / "demo_scenario.json"
+_BENCHMARKS_PATH = Path(__file__).resolve().parents[1] / "data" / "demo_benchmarks.json"
 _cache: dict | None = None
+_bench_cache: dict | None = None
 
 
 def _load_scenario() -> dict:
@@ -44,6 +46,22 @@ def _load_scenario() -> dict:
     return _cache
 
 
+def _load_benchmarks() -> dict:
+    """Same memo pattern for the 14-solver benchmark table."""
+    global _bench_cache
+    if _bench_cache is None:
+        if not _BENCHMARKS_PATH.exists():
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Benchmarks not yet baked. Run "
+                    "`python3 scripts/bake_demo_benchmarks.py` and try again."
+                ),
+            )
+        _bench_cache = json.loads(_BENCHMARKS_PATH.read_text())
+    return _bench_cache
+
+
 @router.get("/demo/scenario")
 async def demo_scenario() -> dict:
     """Return the baked 50-stop Sunshine Coast scenario plus its full
@@ -51,3 +69,12 @@ async def demo_scenario() -> dict:
     along the polyline at 4× speed and uses the headline stats for the
     "47 minutes saved" overlay at the end of the flythrough."""
     return _load_scenario()
+
+
+@router.get("/demo/benchmarks")
+async def demo_benchmarks() -> dict:
+    """Return the 14-solver head-to-head benchmark on a real ~50-stop
+    delivery route. Powers the /benchmarks screen — the "technical-
+    credibility" exhibit for jury Q&A. Pre-baked because each solver
+    takes 10-40 s; running them on demand would burn the demo window."""
+    return _load_benchmarks()

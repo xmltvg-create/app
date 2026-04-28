@@ -346,6 +346,27 @@ User feedback: "The route optimizer is producing zig-zag patterns on large route
 - **Backend pytest**: `test_cluster_warnings.py` + `test_tighten_cluster.py` + `test_matrix_zero_cost_trap.py` all green when run per-file (suite-level cross-pollution is a pre-existing fixture issue, not a regression).
 - **Visual driver-side verification**: requires the user to ship the new bundle via `eas update --branch production` (or pull on dev build); web sandbox is gated behind real Google sign-in (`EXPO_PUBLIC_DEV_MODE=false`), so headless screenshot E2E past auth isn't possible from the container.
 
+## Hackathon kit — pitch script + 14-solver benchmark exhibit (2026-04-28)
+
+- **Pitch script** (`/app/PITCH_SCRIPT.md`): full 60-second second-by-second
+  presentation guide — exact spoken lines, screen cues, Q&A bait answers
+  for the typical hard questions (NCO comparison, OR-Tools, business
+  model, moat). Pre-stage checklist + stage tactics included.
+- **Solver benchmark bake** (`/app/backend/scripts/bake_demo_benchmarks.py`):
+  runs the user's actual ~50-stop delivery route through 14 algorithms
+  via the live `/api/optimize` endpoint with a real session token. Saves
+  to `/app/backend/data/demo_benchmarks.json`. **Result**: PyVRP HGS
+  wins at 332.8 km, 13% gap to 2nd place (ILS 375.9 km), 12/14 succeed.
+- **Public endpoint**: `GET /api/demo/benchmarks` (no auth, in-memory
+  cached) returns the table.
+- **Frontend** `/app/frontend/app/benchmarks.tsx`: dark-themed sortable
+  table, summary cards (stops / solvers ran / best km), methodology
+  blurb, gap-color-coded rows (winner green, +<5% blue, +<15% amber,
+  >15% red), failure rows distinguished. Linked from the demo's
+  finished overlay via a small "See the 14-solver benchmark →" pill.
+- **OTA pushed**: `89747c1f-7770-4686-9303-3e3f175b3f91`. Backend deploy
+  needed for `/api/demo/benchmarks` to land on production.
+
 ## Hackathon Demo Flythrough (2026-04-28)
 
 - **Goal**: build-fest judges decide in 30 seconds. They won't sign in
