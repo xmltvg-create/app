@@ -14,6 +14,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Rescue: reverted swipe-to-deliver back to plain green tap-button** (2026-04-29):
+  - User reported repeatedly during active route work that delivery wasn't advancing — tried both old button and new SwipeToDeliver. Backend logs confirmed zero `/api/stops/{id}/complete` calls reaching the server across multiple OTAs, even while the user was actively in nav mode and the destination leg index was advancing (so they may have been using Skip or geofence auto-advance to move on).
+  - Decision: prioritize reliability for hackathon over the swipe UX. Reverted `NavigationPanel.tsx` to a plain `TouchableOpacity` with the "Delivered" label + green styling, kept the earlier 8→20 px PanResponder threshold fix (gesture-hijack mitigation in the same file). `SwipeToDeliver` component left in repo for a future re-attempt.
+  - Suspected reason the swipe never landed on the device: EAS Update download is async (downloads in background, applies on next launch) — repeated OTAs in a short window can race, and a single relaunch sometimes loads the previously-cached bundle instead of the freshest one. Asked user to kill+reopen the app twice if the green button still isn't working.
+  - OTA pushed to `production` (group `29b6255c-d4f9-4171-bd9a-7d23552efdc5`, Android `019dd67c-ae12-76c7-8b60-23a44f620cc1`, iOS `019dd67c-ae12-7afd-883a-aec780883155`).
+  - Files: `src/components/route/NavigationPanel.tsx`.
+
+
 - [x] **Feature: Swipe-to-Deliver gesture** (P1, 2026-04-29):
   - New `src/components/route/SwipeToDeliver.tsx` — slide-to-confirm track (white knob, green fill, "Slide to deliver →" label, "Delivered ✓" lock-in overlay). Drag knob to ≥75% to commit; spring-back below threshold; medium-impact haptic at the threshold cross + success haptic on commit. Sized to slot directly into the existing [Failed | Delivered | Skip] row in `NavigationPanel`'s expanded view.
   - Critically, owns its own touches end-to-end: `onResponderTerminationRequest={false}` on the wrapper + `onStartShouldSetPanResponder=true` on the knob's PanResponder. This is the architectural answer to today's earlier "outer pan steals inner tap" Delivered-button bug — a parent PanResponder physically cannot reclaim the gesture mid-drag, regardless of finger jitter or vehicle vibration.

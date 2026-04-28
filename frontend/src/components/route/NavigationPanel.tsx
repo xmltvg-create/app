@@ -393,23 +393,28 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Main Actions — Failed | Slide-to-Deliver (primary) | Skip
-              The previous tap-button was killed by an outer PanResponder
-              hijacking touches; swiping side-steps the conflict entirely
-              (deliberate ≥75% drag is required, never accidental). The
-              `key` forces a fresh component on every stop change so the
-              committed state from the prior delivery doesn't bleed in. */}
+          {/* Main Actions — Failed | Delivered (primary) | Skip
+              RESCUE MODE: reverted from SwipeToDeliver back to a plain
+              tap-button. The PanResponder threshold fix earlier today
+              (8 → 20 px in this same file) means parent gesture-stealing
+              is no longer a problem at the typical jitter range, so a
+              plain tap is reliable. Swipe variant kept in
+              `SwipeToDeliver.tsx` for a future rebuild. */}
           <View style={styles.immersiveMainActions}>
             <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed} testID="nav-main-failed">
               <Ionicons name="close" size={22} color="#ef4444" />
               <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
 
-            <SwipeToDeliver
-              key={`swipe-${currentLeg?.to_stop?.id ?? currentLegIndex}`}
-              onConfirm={onMarkDelivered}
-              testID="nav-main-delivered-swipe"
-            />
+            <TouchableOpacity
+              style={styles.immersiveDeliveredBtn}
+              onPress={onMarkDelivered}
+              testID="nav-main-delivered"
+              activeOpacity={0.6}
+            >
+              <Ionicons name="checkmark" size={26} color="#fff" />
+              <Text style={styles.immersiveDeliveredText}>Delivered</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
               <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />
