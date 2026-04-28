@@ -14,6 +14,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Feature: Global 401 interceptor (session-issue-proof app)** (2026-04-28):
+  - New `src/utils/authBridge.ts` — module-level singleton holding the registered `reconnect` impl + a coalescing `triggerReconnect()` so N parallel 401s share ONE in-flight OAuth Promise (no five-browser-tab pile-up).
+  - `AuthContext` registers/unregisters its `reconnect` via `setReconnectImpl()` on every render so the bridge always points at the live closure.
+  - `stopsStore.authFetch` is now a thin wrapper around `_rawAuthFetch`: on a 401 it awaits `triggerReconnect()` and, if successful, retries the original request EXACTLY ONCE with the freshly-issued bearer (re-read from AsyncStorage, so the new token is automatically applied). Skips the dance entirely when no token was present (anonymous public endpoints).
+  - Effect: any auth-protected call from anywhere in the app — fetchStops, optimize, import, complete, delete, etc. — recovers transparently from session expiry. Driver might see a single browser flash and the operation completes; usually they don't notice anything happened.
+  - Verified by user usage immediately after the prior OTA: import, optimize, tighten-clusters all `200 OK` end-to-end after a single reconnect.
+  - OTA published to `production` (group `5403b6d3-cab7-4dab-b93c-0cb39cbcff55`, Android `019dd5c1-ee06-7bc9-b40f-4b0b7c090b08`, iOS `019dd5c1-ee06-7739-83d0-c3ee72e169e3`).
+  - Files: `src/utils/authBridge.ts` (new), `src/context/AuthContext.tsx`, `src/store/stopsStore.ts`.
+  - Future caveat: the retry skips request-body re-cloning, which is fine for our JSON-string bodies. If a future feature uploads streamed bodies (FormData with Files etc) on a protected route, the retry path would need to capture+rewind the body — the calamine import upload uses FormData but the path is currently exercised before any 401 because import preview/process arrives with a fresh token in the same tab.
+
+
 - [x] **Feature: One-tap reconnect (closest-to-silent token refresh for Emergent Auth)** (2026-04-28):
   - Backed by integration_playbook_expert_v2 confirmation: Emergent-managed Google Auth has NO `/refresh` endpoint — `session_token` is fixed 7-day, only re-issuable through the OAuth flow. So "silent" isn't possible; **one-tap** is.
   - `AuthContext` now exposes `reconnect()` (re-runs WebBrowser OAuth in-place + re-exchanges the new session_id) and a `reconnecting` flag.

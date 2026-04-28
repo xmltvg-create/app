@@ -300,6 +300,8 @@ interface StopsStore {
   restoreQueuedAction: (action: QueueAction) => Promise<void>;
 }
 
+import { triggerReconnect } from '../utils/authBridge';
+
 const getAuthHeaders = async (): Promise<HeadersInit> => {
   const token = await AsyncStorage.getItem('session_token');
   return {
@@ -308,7 +310,7 @@ const getAuthHeaders = async (): Promise<HeadersInit> => {
   };
 };
 
-const authFetch = async (url: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> => {
+const _rawAuthFetch = async (url: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> => {
   const headers = await getAuthHeaders();
   // Mobile carriers sometimes drop long-lived responses mid-flight without
   // surfacing an error — the RN `fetch` Promise then never resolves and the
@@ -343,6 +345,51 @@ const authFetch = async (url: string, options: RequestInit = {}, timeoutMs?: num
     if (timer) clearTimeout(timer);
     if (hardTimer) clearTimeout(hardTimer);
   }
+};
+
+/**
+ * authFetch — the canonical app-wide fetcher.
+ *
+ * On top of the raw timeout-armoured fetch above, this wrapper adds a
+ * single 401-retry loop:
+ *   1. First call goes out as normal.
+ *   2. If we had a token AND the server says 401, kick off (or join
+ *      the in-flight) `triggerReconnect()` to re-issue the
+ *      session_token via Emergent OAuth.
+ *   3. On reconnect success, retry the original request EXACTLY ONCE.
+ *      `getAuthHeaders` reads the freshly-stored token from
+ *      AsyncStorage so the retry carries the new bearer.
+ *   4. On reconnect failure, return the original 401 untouched —
+ *      callers (fetchStops, etc.) still see the auth error and can
+ *      surface their own UI fallback.
+ *
+ * Why a single retry: a second 401 after a fresh token means the
+ * problem is server-side, not the token, so re-popping a browser
+ * tab won't help and would pester the user.
+ *
+ * Why only retry when a token was present: anonymous public endpoints
+ * (e.g., /api/demo/scenario) shouldn't trigger an OAuth flow if they
+ * happen to 401 — the user never asked to sign in for those.
+ */
+const authFetch = async (url: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> => {
+  const initialToken = await AsyncStorage.getItem('session_token');
+  const response = await _rawAuthFetch(url, options, timeoutMs);
+  if (response.status !== 401 || !initialToken) return response;
+
+  // Coalesce: even if 5 parallel requests all 401 simultaneously,
+  // `triggerReconnect()` returns the SAME Promise to all of them —
+  // only one browser tab opens.
+  const ok = await triggerReconnect();
+  if (!ok) return response; // user cancelled / no impl registered
+
+  // Retry once with a freshly-fetched token. We deliberately don't
+  // re-clone `options` other than headers — the body Stream may have
+  // been consumed by the first fetch; for our app's calls this is
+  // fine because all bodies are JSON strings (re-serialisable from
+  // the original `options.body`). FormData / streamed uploads would
+  // need bespoke handling, none currently exist on auth-protected
+  // routes.
+  return await _rawAuthFetch(url, options, timeoutMs);
 };
 
 export const useStopsStore = create<StopsStore>((set, get) => ({

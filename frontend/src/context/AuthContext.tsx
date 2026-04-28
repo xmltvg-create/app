@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { setReconnectImpl } from '../utils/authBridge';
 
 // EXPO_PUBLIC_BACKEND_URL is asserted non-empty in `app/_layout.tsx` at
 // module-load time, so a missing value crashes the app cold rather than
@@ -61,6 +62,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     checkAuth();
   }, []);
+
+  // Register the reconnect handler with the module-level authBridge so
+  // `authFetch` (defined at module scope in stopsStore.ts, no React)
+  // can reach it. We register on every render so the bridge always
+  // points at the freshest closure (capturing current `reconnecting`
+  // state guard etc). Cleanup unregisters on unmount.
+  useEffect(() => {
+    setReconnectImpl(reconnect);
+    return () => setReconnectImpl(null);
+  });
 
   const checkAuth = async () => {
     try {
