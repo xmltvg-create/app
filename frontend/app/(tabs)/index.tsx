@@ -1575,20 +1575,41 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
+    // RESOLVE TARGET STOP — robust to navigationData being null/empty/out-of-bounds.
+    // Previous code did `if (!currentLeg?.to_stop) return;` which SILENTLY swallowed the
+    // tap when the user advanced past the last leg, when the leg shape didn't include a
+    // to_stop, or when navigationData hadn't refreshed yet. Failed/Skip have no such
+    // guard — that's why those advanced the route while Delivered just ate the press.
+    //
+    // Fallback chain (most-specific to most-permissive):
+    //   1. Current leg's `to_stop` (the original happy path).
+    //   2. First uncompleted stop in the stops array (driver intent: "mark THIS stop").
+    //   3. Bail loudly with a console warning so future regressions are debuggable
+    //      instead of looking like a dead button.
     const currentLeg = navigationData?.legs[currentLegIndex];
-    if (!currentLeg?.to_stop) return;
-    
+    const fallbackStop = stops.find((s) => !s.completed);
+    const targetStop = currentLeg?.to_stop ?? fallbackStop;
+    if (!targetStop) {
+      console.warn('[handleMarkDelivered] no target stop available', {
+        currentLegIndex,
+        legsLen: navigationData?.legs?.length,
+        uncompletedCount: stops.filter((s) => !s.completed).length,
+      });
+      Alert.alert('Nothing to deliver', 'Could not figure out which stop to mark — please tap the stop on the map and use "Mark Complete" instead.');
+      return;
+    }
+    const stopId = targetStop.id;
+
     // Save to undo history
-    setUndoHistory(prev => [...prev, { 
-      type: 'delivered', 
-      legIndex: currentLegIndex, 
-      stopId: currentLeg.to_stop!.id 
+    setUndoHistory(prev => [...prev, {
+      type: 'delivered',
+      legIndex: currentLegIndex,
+      stopId,
     }]);
-    
+
     // Fire-and-forget — the store does an optimistic update then PATCHes the server in
     // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
     // to every tap of the Delivered / green-tick button.
-    const stopId = currentLeg.to_stop.id;
     markPending(stopId, true);
     // Phase 0 — pass the current GPS fix so the backend can later learn the
     // actual driveway/door side from the offset between geocoded centroid and
@@ -1604,7 +1625,7 @@ export default function RouteScreen() {
     completeStop(stopId, gps).finally(() => markPending(stopId, false));
     syncNavCompletion(stopId, true);
     speakInstruction('Delivered! Moving to next stop.');
-    
+
     moveToNextStop();
   };
 

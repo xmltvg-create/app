@@ -14,6 +14,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Root-cause fix: `handleMarkDelivered` silent early-return** (2026-04-29):
+  - 9 OTAs into the day, the user kept reporting "still not working" no matter which Delivered UI shipped (button, swipe, button-rescue). Backend logs showed driver actively navigating — leg index advancing, GPS streaming — but `/api/stops/{id}/complete` was NEVER called.
+  - Re-read `handleMarkDelivered` line-by-line. Line 1579 was `if (!currentLeg?.to_stop) return;` — a SILENT guard that swallowed the tap whenever `navigationData?.legs[currentLegIndex]?.to_stop` was null. Failed/Skip didn't have this guard, which is why those advanced the route while Delivered just ate the press. The user's symptom matches exactly.
+  - When does `to_stop` go null? After the last leg, if navigationData hasn't refreshed yet, or if the leg shape returned by `/api/navigation` differs subtly from what the frontend expected. The user *had* been advancing through legs, very likely past where navigationData had cached.
+  - Fix: replaced the early-return with a fallback chain — `currentLeg?.to_stop ?? stops.find(s => !s.completed)`. If both are null we now show a clear "Nothing to deliver — tap the stop on the map" alert instead of failing silently. Console.warn logs the diagnostic context for future regressions.
+  - OTA pushed to `production` (group `84e8abde-6383-4d6e-b225-0667cec576b8`, Android `019dd681-cfcc-7f79-bd52-07d19e0a2123`, iOS `019dd681-cfcc-70cb-a834-b1b9925dc9dc`).
+  - File: `frontend/app/(tabs)/index.tsx`.
+
+
 - [x] **Rescue: reverted swipe-to-deliver back to plain green tap-button** (2026-04-29):
   - User reported repeatedly during active route work that delivery wasn't advancing — tried both old button and new SwipeToDeliver. Backend logs confirmed zero `/api/stops/{id}/complete` calls reaching the server across multiple OTAs, even while the user was actively in nav mode and the destination leg index was advancing (so they may have been using Skip or geofence auto-advance to move on).
   - Decision: prioritize reliability for hackathon over the swipe UX. Reverted `NavigationPanel.tsx` to a plain `TouchableOpacity` with the "Delivered" label + green styling, kept the earlier 8→20 px PanResponder threshold fix (gesture-hijack mitigation in the same file). `SwipeToDeliver` component left in repo for a future re-attempt.
