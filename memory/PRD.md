@@ -14,6 +14,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Bug fix: route polyline not rendering in planning mode** (2026-04-29):
+  - User report + screenshot: after tapping Optimize the map showed pins but no connecting route line. Reproduced from `app/(tabs)/index.tsx:2383` where `mapRouteCoordinates` was hard-coded to return `null` whenever `viewMode !== 'navigating'`. Comment claimed this was intentional ("we show *just the pins* — no full optimised polyline") — but the optimised polyline IS the entire point of route planning, and `routeGeometry` is already populated by `fetchDirections()`.
+  - Fix: in planning mode, `mapRouteCoordinates` now reads `routeGeometry.coordinates` (with shape validation: must be `Array of [lng,lat] pairs` length ≥ 2 — guards against legacy non-LineString shapes that some offline-cache hits and old `route_history` records can stuff into the field).
+  - Navigation mode unchanged — still uses `liveRoute.geometry.coordinates` so the driver sees only the live driver→next-stop segment, not a visual loop through future stops.
+  - Bonus catch in same session: a transient 502 on XLS upload was caused by a brief preview pod restart while bundling new OTAs. The pod auto-recovered within seconds; the 502 was confirmed transient with internal+external probes returning 200/401 normally.
+  - OTA published to `production` (group `b09583f4-51ed-4b1d-a97b-7e69e58cca17`, Android `019dd643-e058-7043-a17e-6b3aa470c939`, iOS `019dd643-e058-7f63-909c-b1ff9d0aff18`).
+  - File: `frontend/app/(tabs)/index.tsx`.
+
+
 - [x] **Feature: Global 401 interceptor (session-issue-proof app)** (2026-04-28):
   - New `src/utils/authBridge.ts` — module-level singleton holding the registered `reconnect` impl + a coalescing `triggerReconnect()` so N parallel 401s share ONE in-flight OAuth Promise (no five-browser-tab pile-up).
   - `AuthContext` registers/unregisters its `reconnect` via `setReconnectImpl()` on every render so the bridge always points at the live closure.

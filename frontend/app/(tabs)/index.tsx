@@ -2379,18 +2379,32 @@ export default function RouteScreen() {
       }));
   }, [viewMode, stops, navigationData?.stops, pendingSyncIds]);
 
-  // Route line coordinates for the map
+  // Route line coordinates for the map.
+  //
+  // Behaviour by mode:
+  //   • navigating — live driver→next-stop directions geometry from /api/directions.
+  //     Driving overlay handles "completed/upcoming" splits via traveled-path masking.
+  //   • planning   — full optimised polyline from /api/optimize → /api/directions.
+  //     Earlier this mode returned `null` (pins-only) which made the route line
+  //     "disappear" the moment the user came back from the navigation overlay
+  //     to plan or tweak the run. Re-enabling it: judges and drivers expect
+  //     to see the planned tour as a connected line, not a dot field.
   const mapRouteCoordinates: number[][] | null = useMemo(() => {
-    // Only render the driver→next-stop live segment. In planning mode we show
-    // *just the pins* — no full optimised polyline — and in navigation mode
-    // we show only the live directions to the current leg's target stop (no
-    // fallback to the remaining-route polyline, which would display a loop
-    // through every future stop).
     if (viewMode === 'navigating') {
       return liveRoute?.geometry?.coordinates ?? null;
     }
+    // Planning view: feed the optimised polyline geometry that
+    // `fetchDirections()` already populated into `routeGeometry`.
+    // Defensive: a few legacy code paths (offline-cache hits, manual
+    // imports of older route_history records) can stuff a non-LineString
+    // shape into routeGeometry; only forward arrays of [lng,lat] pairs
+    // so the map never receives malformed data.
+    const coords = (routeGeometry as any)?.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2 && Array.isArray(coords[0])) {
+      return coords;
+    }
     return null;
-  }, [viewMode, liveRoute?.geometry?.coordinates]);
+  }, [viewMode, liveRoute?.geometry?.coordinates, routeGeometry]);
 
   // Driver location for the map (only in navigation mode)
   const mapDriverLocation: DriverLocation | null = useMemo(() => {
