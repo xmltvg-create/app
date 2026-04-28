@@ -36,6 +36,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, Stack } from 'expo-router';
+import * as Speech from 'expo-speech';
 import { DeliveryMap, DeliveryMapRef } from '../src/components/DeliveryMap.native';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
@@ -216,9 +217,37 @@ export default function DemoScreen() {
     setPhase('flying');
     // Snap the camera in at depot before the loop starts
     mapRef.current?.jumpTo([polyline[0][0], polyline[0][1]], { bearing: 0, pitch: 60 });
+
+    // Voice narration — auditory hook for judges who scroll past silent
+    // demos. expo-speech queues utterances on the system TTS engine, so
+    // we line up four short lines spaced to land with the camera moving
+    // (start → mid-flythrough → near-end → finish reveal). A polite
+    // 0.95 rate keeps it intelligible at conference room ambient noise.
+    Speech.stop();
+    const lines = [
+      `${scenario.headline.stop_count} stops across the Sunshine Coast.`,
+      `As dispatched: ${Math.round(scenario.headline.naive_km)} kilometres,`,
+      `${Math.round(scenario.headline.naive_minutes)} minutes of driving.`,
+      `PathPilot delivers the same route in ${Math.round(scenario.headline.total_km)} kilometres.`,
+      `That's ${Math.round(scenario.headline.saved_minutes)} minutes back to the driver — every day.`,
+    ];
+    lines.forEach((line) => {
+      Speech.speak(line, { rate: 0.95, pitch: 1.0, language: 'en-AU' });
+    });
   };
 
+  // Whenever the user navigates away from /demo (close button, back gesture,
+  // OS swipe-up) we MUST cancel any in-flight narration — otherwise the
+  // voice keeps reading after the screen unmounts and bleeds into whatever
+  // the user does next, which is jarring during a live demo.
+  useEffect(() => {
+    return () => {
+      Speech.stop();
+    };
+  }, []);
+
   const replay = () => {
+    Speech.stop(); // any leftover narration from the previous run
     setPhase('overview');
     setProgress(0);
     setStopIdx(0);
