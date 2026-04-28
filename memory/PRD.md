@@ -14,6 +14,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Feature: Swipe-to-Deliver gesture** (P1, 2026-04-29):
+  - New `src/components/route/SwipeToDeliver.tsx` — slide-to-confirm track (white knob, green fill, "Slide to deliver →" label, "Delivered ✓" lock-in overlay). Drag knob to ≥75% to commit; spring-back below threshold; medium-impact haptic at the threshold cross + success haptic on commit. Sized to slot directly into the existing [Failed | Delivered | Skip] row in `NavigationPanel`'s expanded view.
+  - Critically, owns its own touches end-to-end: `onResponderTerminationRequest={false}` on the wrapper + `onStartShouldSetPanResponder=true` on the knob's PanResponder. This is the architectural answer to today's earlier "outer pan steals inner tap" Delivered-button bug — a parent PanResponder physically cannot reclaim the gesture mid-drag, regardless of finger jitter or vehicle vibration.
+  - `key={swipe-${currentLeg?.to_stop?.id}}` forces a fresh component on every stop change so the committed-state lock from the prior delivery doesn't bleed into the next stop.
+  - Failed and Skip remain tap-buttons (lower-frequency actions, jitter risk acceptable, especially now that the underlying PanResponder threshold was bumped 8→20px earlier today).
+  - OTA pushed to `production` (group `88fbc8a4-3cbc-4f82-bcf9-7db773f71c14`, Android `019dd675-5b99-7ed0-8621-6ee1e24f1f3f`, iOS `019dd675-5b99-705a-9850-92bef694c851`).
+  - Files: `src/components/route/SwipeToDeliver.tsx` (new), `src/components/route/NavigationPanel.tsx`.
+
+
 - [x] **Critical bug fix: ALL Delivered / Failed / Skip buttons silently dead** (2026-04-29):
   - User report: tapping Delivered (immersive overlay), green-tick (compact bottom panel), and "Mark as Delivered" in the stop-detail modal all do nothing — no animation, no toast, no voice prompt. Backend logs confirmed: actively in navigation mode with /api/directions calls firing every 30s, but **zero** /api/stops/{id}/complete requests across the whole session — the API call wasn't even being attempted.
   - Root cause: `NavigationPanel.tsx:160` had a horizontal-swipe PanResponder threshold of just **8px** wrapping the entire bottom-card Animated.View — including the Delivered button. Any finger jitter ≥ 8 px during a tap-release (extremely common on a moving vehicle, or even normal Android touch noise) made the PanResponder claim the gesture and the inner TouchableOpacity children's `onPress` never fired.

@@ -6,6 +6,7 @@ import { Stop } from '../../store/stopsStore';
 import { ViewMode } from '../../types/route';
 import { formatDistance, getManeuverIcon, getGeocodeMetadataEntries } from '../../utils/route';
 import { stopPinNumber } from '../../utils/stopPinNumber';
+import { SwipeToDeliver } from './SwipeToDeliver';
 
 interface NavigationPanelProps {
   viewMode: ViewMode;
@@ -392,17 +393,23 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Main Actions — Failed | Delivered (primary) | Skip */}
+          {/* Main Actions — Failed | Slide-to-Deliver (primary) | Skip
+              The previous tap-button was killed by an outer PanResponder
+              hijacking touches; swiping side-steps the conflict entirely
+              (deliberate ≥75% drag is required, never accidental). The
+              `key` forces a fresh component on every stop change so the
+              committed state from the prior delivery doesn't bleed in. */}
           <View style={styles.immersiveMainActions}>
             <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed} testID="nav-main-failed">
               <Ionicons name="close" size={22} color="#ef4444" />
               <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.immersiveDeliveredBtn} onPress={onMarkDelivered} testID="nav-main-delivered">
-              <Ionicons name="checkmark" size={26} color="#fff" />
-              <Text style={styles.immersiveDeliveredText}>Delivered</Text>
-            </TouchableOpacity>
+            <SwipeToDeliver
+              key={`swipe-${currentLeg?.to_stop?.id ?? currentLegIndex}`}
+              onConfirm={onMarkDelivered}
+              testID="nav-main-delivered-swipe"
+            />
 
             <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
               <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />
