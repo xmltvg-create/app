@@ -7921,6 +7921,14 @@ api_router.include_router(stops_router)
 from routes.map_assets import router as map_assets_router
 api_router.include_router(map_assets_router)
 
+# ── Demo scenario for hackathon judges ───────────────────────────────────
+# Public, no-auth GET /api/demo/scenario returning a baked 50-stop
+# Sunshine Coast route with full OSRM polyline + headline stats. Lets the
+# login screen launch a cinematic flythrough without forcing the judge
+# through Google sign-in.
+from routes.demo import router as demo_router
+api_router.include_router(demo_router)
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 

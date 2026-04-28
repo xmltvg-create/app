@@ -346,6 +346,51 @@ User feedback: "The route optimizer is producing zig-zag patterns on large route
 - **Backend pytest**: `test_cluster_warnings.py` + `test_tighten_cluster.py` + `test_matrix_zero_cost_trap.py` all green when run per-file (suite-level cross-pollution is a pre-existing fixture issue, not a regression).
 - **Visual driver-side verification**: requires the user to ship the new bundle via `eas update --branch production` (or pull on dev build); web sandbox is gated behind real Google sign-in (`EXPO_PUBLIC_DEV_MODE=false`), so headless screenshot E2E past auth isn't possible from the container.
 
+## Hackathon Demo Flythrough (2026-04-28)
+
+- **Goal**: build-fest judges decide in 30 seconds. They won't sign in
+  with Google or import a CSV. Need a one-tap "wow" path from the login
+  screen to a cinematic flythrough that lands the headline stat in <30s.
+- **Backend**:
+  - `/app/backend/scripts/bake_demo_scenario.py` — one-shot script that
+    samples 50 plausible Sunshine Coast coords from the existing stops
+    collection (PII-stripped: anonymised "Customer NN" labels, no phones),
+    computes both an **as-dispatched baseline** (driver gets the manifest
+    in CSV order) and the optimised order, fetches both road-network
+    polylines from local OSRM, bakes the headline (74 km vs 175 km =
+    **102 km / 159 min / 59% saved per day**) into
+    `/app/backend/data/demo_scenario.json` (~165 KB).
+  - `/app/backend/routes/demo.py` — `GET /api/demo/scenario`. Public,
+    no-auth, in-memory cached. Returns the baked JSON in ~5 ms.
+- **Frontend**:
+  - `/app/frontend/app/demo.tsx` — three-phase screen built on the
+    existing `DeliveryMap` component:
+    1. **Overview** — full route framed, headline pill, big "Start
+       cinematic flythrough" CTA. Footnote credits the solver pipeline.
+    2. **Flying** — synthetic driver dot interpolates along the OSRM
+       polyline at ~6× real-time (full route in 25 s). Camera follows
+       at 60° pitch with bearing locked to direction-of-travel. Top
+       ticker shows "Stop X / 50 — heading to Customer NN" with a
+       progress bar. Trail behind the dot fades from start to camera.
+    3. **Finished** — savings overlay: "102 km — saved", before/after
+       blocks (red strikethrough vs green), 59% delta pill, footnote
+       extrapolating to ~25,500 km/year for one driver. Replay + Try-
+       it-yourself CTAs.
+  - `/app/frontend/app/index.tsx` (login) — added subordinate
+    "Watch the 25-second demo" button below Google sign-in (testid
+    `watch-demo-button`). Routes to `/demo` without auth.
+- **Storytelling tactics** baked into copy:
+  - Headline frames savings as **time given back to a real driver**, not
+    abstract km.
+  - Baseline is the **CSV-row order a dispatcher actually hands out** —
+    not nearest-neighbour. NN heuristic would understate the gap because
+    no driver hand-routes NN; honest baseline is "what a human does".
+  - Footnote credits "PyVRP HGS + 2-opt polish · routed on our own
+    Fly.io OSRM" — quiet flex of the systems-engineering depth.
+- **Status**: shipped to production via OTA `98f5bec5-9a8b-4e4c-96e9-d4e13e9b658f`.
+  **Backend deploy needed** for `/api/demo/scenario` to come live
+  on `floating-map-ui.emergent.host`.
+
 ## Phase 0 — Service-Time + Building-Side Instrumentation (2026-04-27)
 
 - **Goal**: every later "learn from history" feature (per-stop service times,

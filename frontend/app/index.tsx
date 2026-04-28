@@ -214,6 +214,18 @@ export default function LoginScreen() {
           <Ionicons name="logo-google" size={24} color="#fff" />
           <Text style={styles.loginButtonText}>Continue with Google</Text>
         </TouchableOpacity>
+
+        {/* Hackathon-judge entry — bypasses Google sign-in for the cinematic
+            flythrough demo. Public endpoint, no credentials needed. */}
+        <TouchableOpacity
+          data-testid="watch-demo-button"
+          style={styles.demoButton}
+          onPress={() => router.push('/demo')}
+          disabled={authLoading}
+        >
+          <Ionicons name="play-circle-outline" size={20} color="#3b82f6" />
+          <Text style={styles.demoButtonText}>Watch the 25-second demo</Text>
+        </TouchableOpacity>
       </View>
     </LinearGradient>
   );
@@ -293,6 +305,27 @@ const styles = StyleSheet.create({
   loginButtonText: {
     color: '#fff',
     fontSize: 18,
+    fontWeight: '600',
+  },
+  // Public demo entry — visually subordinate to the primary Google CTA so
+  // returning drivers don't accidentally bypass sign-in, but discoverable
+  // enough that hackathon judges land on it without help.
+  demoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 10,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(59,130,246,0.35)',
+    backgroundColor: 'rgba(59,130,246,0.08)',
+  },
+  demoButtonText: {
+    color: '#3b82f6',
+    fontSize: 15,
     fontWeight: '600',
   },
 });
