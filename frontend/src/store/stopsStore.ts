@@ -262,6 +262,11 @@ interface StopsStore {
    *  an Alert with an actionable message instead of the spinner just
    *  silently disappearing. */
   lastOptimizeError: { status: number | null; message: string } | null;
+  /** Surfaced when GET /api/stops fails (401 expired session, 5xx, network).
+   *  UI reads this so a silent failure doesn't masquerade as "you have no
+   *  stops" — the most-common cause of "import worked but list is empty"
+   *  reports has been a 401 here that the catch block swallowed. */
+  lastFetchError: { status: number | null; message: string } | null;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -351,6 +356,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   routeCharacteristics: null,
   clusterWarnings: [],
   lastOptimizeError: null,
+  lastFetchError: null,
 
   fetchStops: async () => {
     set({ loading: true });
@@ -358,12 +364,25 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       const response = await authFetch(`${BACKEND_URL}/api/stops`);
       if (response.ok) {
         const data = await response.json();
-        set({ stops: data });
+        set({ stops: data, lastFetchError: null });
         // Drain any queued offline actions now that we've proven connectivity + auth.
         // If the flush marks server-side changes, the next fetchStops will pick them up.
         flush(authFetch, BACKEND_URL).catch(() => {});
+      } else {
+        // 401 here is the canonical "import succeeded but list is empty"
+        // failure mode — the silent catch in the previous version dropped
+        // it on the floor and the UI just showed an empty list. Now we
+        // record it so screens can render a "Re-sign in" banner instead.
+        const message =
+          response.status === 401
+            ? 'Your session has expired. Please sign in again.'
+            : `Could not load stops (HTTP ${response.status}).`;
+        set({ lastFetchError: { status: response.status, message } });
+        console.warn('[fetchStops] non-OK response:', response.status, message);
       }
-    } catch (error) {
+    } catch (error: any) {
+      const message = error?.message || 'Network error while loading stops.';
+      set({ lastFetchError: { status: null, message } });
       console.error('Fetch stops error:', error);
     } finally {
       set({ loading: false });

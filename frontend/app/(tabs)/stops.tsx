@@ -10,7 +10,7 @@ import {
   FlatList,
   TextInput,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 // Swipeable disabled due to potential React 19 compatibility issues
 import { useAuth } from '../../src/context/AuthContext';
@@ -19,7 +19,7 @@ import { useStopsStore, Stop } from '../../src/store/stopsStore';
 export default function StopsScreen() {
   const { user } = useAuth();
   const router = useRouter();
-  const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop } = useStopsStore();
+  const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop, lastFetchError } = useStopsStore();
   const [refreshing, setRefreshing] = React.useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -45,6 +45,21 @@ export default function StopsScreen() {
       fetchStops();
     }
   }, [user]);
+
+  // Refetch every time this tab gains focus. The original behaviour only
+  // fetched on `[user]` change, which meant a successful import → modal
+  // dismiss → land on this tab would NOT refetch; the user relied on the
+  // import modal's own background `await fetchStops()` to update the
+  // zustand store. When that call hit a 401 / network blip the screen sat
+  // empty even though the import had succeeded server-side. Refetching
+  // on focus is cheap (200ms /api/stops) and closes that gap.
+  useFocusEffect(
+    useCallback(() => {
+      if (user) {
+        fetchStops();
+      }
+    }, [user, fetchStops]),
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -216,6 +231,30 @@ export default function StopsScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Auth-error banner — when GET /api/stops just came back 401 we
+          render a clearly-actionable banner above whatever empty state
+          the user lands on. Without this, the phantom "No Stops Added"
+          screen looks identical to a fresh install and the driver has
+          no idea their session expired. The Profile-→-sign-in flow
+          re-issues a token. */}
+      {lastFetchError?.status === 401 && (
+        <TouchableOpacity
+          data-testid="stops-auth-error-banner"
+          style={styles.authBanner}
+          onPress={() => router.push('/(tabs)/profile')}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="warning-outline" size={18} color="#fff" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.authBannerTitle}>Session expired</Text>
+            <Text style={styles.authBannerText}>
+              Your stops are saved on the server. Tap to sign in again.
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#fff" />
+        </TouchableOpacity>
+      )}
+
       {stops.length === 0 ? (
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIcon}>
@@ -343,6 +382,29 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0f172a',
+  },
+  // Auth-error banner — bright amber-red so it reads as "act on this".
+  // Sits flush above the empty-state OR the list, never blocking the
+  // user from continuing to use whatever cached stops they may have.
+  authBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#b91c1c',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#7f1d1d',
+  },
+  authBannerTitle: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 13,
+    marginBottom: 2,
+  },
+  authBannerText: {
+    color: '#fee2e2',
+    fontSize: 12,
   },
   loadingContainer: {
     flex: 1,

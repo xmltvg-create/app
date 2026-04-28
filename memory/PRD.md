@@ -14,6 +14,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Bug fix: XLS import "success but empty list"** (2026-04-28):
+  - Root cause confirmed via backend logs: `GET /api/stops` was returning 401 Unauthorized for the user's session AFTER the import POST succeeded. `fetchStops` swallowed the 401 in its catch block, leaving the zustand store empty — UI showed a phantom "no stops" state even though the import had genuinely succeeded server-side.
+  - Fixes shipped:
+    1. `stopsStore.fetchStops`: now records non-OK responses into a new `lastFetchError: { status, message }` field instead of silently dropping them. Clears it on success.
+    2. `app/import.tsx`: re-ordered the flow to `await fetchStops()` BEFORE `setStep('done')` (closes the race where users tapped "View Stops" while the refresh was still in-flight), retries once on transient failure, and pops a clear "Imported, but please sign in again" alert when the post-import fetch returns 401.
+    3. `app/(tabs)/stops.tsx`: added `useFocusEffect`-driven refetch (every focus, not just on user change) so navigating back from the import modal always pulls fresh stops, plus a tappable red "Session expired — tap to sign in again" banner above the empty state when `lastFetchError.status === 401`.
+  - User-facing recovery path: open app (OTA will pull), tap red banner → Profile → Sign out → sign in again → re-import. Going forward the bug is silent-no-more.
+  - OTA published to `production` (update group `99e14605-fa76-4d00-8b7e-4947c5927006`, Android `019dd51d-42ff-790f-a2e7-39f2a85f0e81`, iOS `019dd51d-42ff-7fad-98e0-b01e9af29533`).
+  - Files: `frontend/src/store/stopsStore.ts`, `frontend/app/import.tsx`, `frontend/app/(tabs)/stops.tsx`.
+
+
 - [x] **Hackathon: fancy front page** (2026-04-28):
   - Rewrote `/app/frontend/app/index.tsx` from the generic light-blue PathPilot Route Planner splash into a dark "mission control" cockpit screen.
   - New decorative component `/app/frontend/src/components/RouteTraceBackground.tsx` — three SVG paths perpetually trace themselves across the canvas via Reanimated `strokeDashoffset` worklets (60fps, runs even during OAuth round-trip). Stop pins at endpoints pulse softly.

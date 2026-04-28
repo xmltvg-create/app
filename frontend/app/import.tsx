@@ -239,10 +239,39 @@ export default function ImportScreen() {
         throw new Error('Server returned an invalid response. Please try again.');
       }
       setImportResult(result);
+
+      // Refresh the global stops store BEFORE flipping to the Done screen.
+      // Earlier order was: setStep('done') → await fetchStops(). On flaky
+      // carriers users routinely tapped "View Stops" inside the ~1–3 s
+      // window before the fetch resolved, dismissed the modal, landed on
+      // the underlying tab while the store was still empty (or worse, the
+      // fetch failed silently after navigation and never refreshed). Doing
+      // the fetch first guarantees the store reflects the new stops before
+      // the user can navigate away. We re-try once on transient failures
+      // (most "empty list" reports correlated with one-off 5xx/timeout).
+      try {
+        await fetchStops();
+      } catch (e) {
+        console.warn('[import] first fetchStops failed, retrying once:', e);
+        try { await fetchStops(); } catch (e2) {
+          console.warn('[import] second fetchStops also failed:', e2);
+        }
+      }
+      // Auth-specific path: import POST itself succeeded (so the token is
+      // alive on the path that goes through ingress), but GET /api/stops
+      // came back 401 — the token is expired for read scope, or the
+      // user_id Mongo wrote vs the user_id auth resolves no longer match.
+      // Surface this loudly: the alternative is a "successful" Done screen
+      // followed by a phantom-empty list, which is exactly the bug being
+      // fixed here.
+      const fetchErr = useStopsStore.getState().lastFetchError;
+      if (fetchErr && fetchErr.status === 401) {
+        Alert.alert(
+          'Imported, but please sign in again',
+          'Your stops were saved on the server, but your session expired before we could load them back. Tap Profile → Sign out, then sign in again to see them.',
+        );
+      }
       setStep('done');
-      
-      // Refresh stops
-      await fetchStops();
     } catch (error: any) {
       console.error('Import error:', error);
       Alert.alert('Error', error.message || 'Failed to import stops');
