@@ -14,6 +14,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Critical bug fix: ALL Delivered / Failed / Skip buttons silently dead** (2026-04-29):
+  - User report: tapping Delivered (immersive overlay), green-tick (compact bottom panel), and "Mark as Delivered" in the stop-detail modal all do nothing — no animation, no toast, no voice prompt. Backend logs confirmed: actively in navigation mode with /api/directions calls firing every 30s, but **zero** /api/stops/{id}/complete requests across the whole session — the API call wasn't even being attempted.
+  - Root cause: `NavigationPanel.tsx:160` had a horizontal-swipe PanResponder threshold of just **8px** wrapping the entire bottom-card Animated.View — including the Delivered button. Any finger jitter ≥ 8 px during a tap-release (extremely common on a moving vehicle, or even normal Android touch noise) made the PanResponder claim the gesture and the inner TouchableOpacity children's `onPress` never fired.
+  - Fix: raised threshold to **20 px**. Sits comfortably above typical jitter / road-vibration drift but below Android's tap-slop of ~24 px, so deliberate horizontal swipes between stops still work and tap-with-jitter no longer gets stolen.
+  - File: `src/components/route/NavigationPanel.tsx`.
+  - OTA pushed to `production` (group `42785e4e-1890-40d9-a23d-79e74a3132f3`, Android `019dd66b-4934-7324-bf7d-904e067e8ffe`, iOS `019dd66b-4934-7e61-b22a-96c4ec3f1920`).
+  - Self-tested: bundle compiles + new threshold value present. Full e2e validation requires the user to reopen the app on the phone — please confirm whether the Delivered button now stamps stops complete.
+
+
 - [x] **Bug fix: route polyline not rendering in planning mode** (2026-04-29):
   - User report + screenshot: after tapping Optimize the map showed pins but no connecting route line. Reproduced from `app/(tabs)/index.tsx:2383` where `mapRouteCoordinates` was hard-coded to return `null` whenever `viewMode !== 'navigating'`. Comment claimed this was intentional ("we show *just the pins* — no full optimised polyline") — but the optimised polyline IS the entire point of route planning, and `routeGeometry` is already populated by `fetchDirections()`.
   - Fix: in planning mode, `mapRouteCoordinates` now reads `routeGeometry.coordinates` (with shape validation: must be `Array of [lng,lat] pairs` length ≥ 2 — guards against legacy non-LineString shapes that some offline-cache hits and old `route_history` records can stuff into the field).

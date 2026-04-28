@@ -156,8 +156,17 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   const swipeX = useRef(new Animated.Value(0)).current;
   const swipeResponder = useMemo(
     () => PanResponder.create({
+      // Threshold = 20 px (was 8). 8 px hijacked taps in a moving vehicle —
+      // any finger jitter ≥ 8 px during a tap-release made the PanResponder
+      // claim the gesture, so the Delivered / Failed / Skip TouchableOpacity
+      // children below never fired their onPress. 20 px sits above typical
+      // finger jitter / road-vibration drift but well below Android's tap
+      // slop (~24 px), so a deliberate horizontal drag still works while a
+      // jittery tap reaches the inner buttons. We also require a minimum
+      // ratio of horizontal-vs-vertical motion (1.4x) so vertical scroll
+      // gestures never get confused for a stop-swipe.
       onMoveShouldSetPanResponder: (_e, g) =>
-        Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
       onPanResponderMove: (_e, g) => {
         // Rubber-band at the edges: damp the drag to 40% when no sibling stop.
         const atEdge =
