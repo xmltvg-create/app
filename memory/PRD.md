@@ -14,6 +14,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Bug fix: Delivered button silent-revert on 4xx + cross-deploy PUT fallback** (2026-04-29):
+  - 11 OTAs into the day, user reported Skip + Undo work but Delivered doesn't. Same UI surface = ruled out gesture-hijack. Same network = ruled out connectivity. Examined `completeStop` and found at line 676 a totally silent `set({ stops: prev })` revert when `/api/stops/{id}/complete` returned 4xx (e.g., 401 expired session, 404 stale stop ID, or 405/422 on a deployed pod that doesn't yet have the new endpoint).
+  - From the user's view: tap Delivered → optimistic tick flashes → state reverts → no toast, no log, no alert → button looked dead.
+  - Fix: 4xx now sets `lastFetchError` (visible via the existing red banner UI) and console.warns the diagnostic detail. THEN attempts a fallback `PUT /api/stops/{id}` with `completed: true` — that endpoint has shipped to every backend revision in project history, so even an older deployed prod pod that 404s on `/complete` still marks the stop. Best-effort, swallows further errors.
+  - File: `frontend/src/store/stopsStore.ts`.
+  - OTA pushed to `production` (group `9fea1a8c-d61f-45b3-a6d1-cb907025f51f`, Android `019dd69c-127e-7514-bce1-1cdcc66307df`, iOS `019dd69c-127e-7565-92f2-7e08dce0af06`).
+  - Plan B if OTAs aren't applying: rebuild APK via `eas build --platform android --profile preview` to bake all 11 today's frontend fixes directly into a fresh standalone build, removing OTA caching from the equation. Documented to user.
+
+
 - [x] **Root-cause fix: `handleMarkDelivered` silent early-return** (2026-04-29):
   - 9 OTAs into the day, the user kept reporting "still not working" no matter which Delivered UI shipped (button, swipe, button-rescue). Backend logs showed driver actively navigating — leg index advancing, GPS streaming — but `/api/stops/{id}/complete` was NEVER called.
   - Re-read `handleMarkDelivered` line-by-line. Line 1579 was `if (!currentLeg?.to_stop) return;` — a SILENT guard that swallowed the tap whenever `navigationData?.legs[currentLegIndex]?.to_stop` was null. Failed/Skip didn't have this guard, which is why those advanced the route while Delivered just ate the press. The user's symptom matches exactly.

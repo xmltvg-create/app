@@ -673,8 +673,42 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         // Server-side transient error — queue for retry instead of reverting.
         await enqueue({ id, op: 'complete' });
       } else {
-        // Client error (4xx except transients) — actually reject: server disagrees.
-        set({ stops: prev });
+        // Client error (4xx except transients) — server disagrees.
+        // Previously this revert was completely silent: tap Delivered → optimistic
+        // tick flashed for ~200 ms → state reverted to pending → UI looked
+        // identical to "the button never fired". Drivers reasonably concluded the
+        // button was broken. Now we record a structured error so the UI layer can
+        // surface it and the handler can retry against /api/stops/{id} (PUT) as
+        // a last-ditch fallback when the dedicated endpoint refuses (e.g. an
+        // older deployed pod that doesn't yet have /complete).
+        let detail = '';
+        try { detail = (await response.text()).slice(0, 200); } catch { /* ignore */ }
+        set({
+          stops: prev,
+          lastFetchError: {
+            status: response.status,
+            message: `Mark-delivered rejected: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`,
+          },
+        });
+        console.warn('[completeStop] server rejected', response.status, detail);
+        // Cross-deploy fallback: try the generic PUT /stops/{id} with completed:true.
+        // This endpoint has shipped to every backend revision since the start of
+        // the project, so even if a stale production pod 404s on /complete the
+        // driver still gets the stop marked. Best-effort, swallows further errors.
+        try {
+          const fb = await authFetch(`${BACKEND_URL}/api/stops/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ completed: true }),
+          });
+          if (fb.ok) {
+            const fbStop = await fb.json();
+            set((state) => ({
+              stops: state.stops.map((s) => (s.id === id ? fbStop : s)),
+              lastFetchError: null,
+            }));
+          }
+        } catch { /* swallow — surfaced via lastFetchError above */ }
       }
     } catch {
       // Network error (offline, DNS fail, timeout) — queue + keep optimistic state.
