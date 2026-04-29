@@ -14,6 +14,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Deploy fix #2: real EOVERRIDE root cause from actual build logs** (2026-04-29):
+  - Got actual `eas-apk-build` logs from user. The pipeline failure trace:
+    1. **Step 3b** of Emergent's deploy pipeline auto-rewrites `package.json`: `Fixed dependencies: @react-native-async-storage/async-storage@^1.24.0`. Emergent forces async-storage to pre-KMP v1.x to avoid needing an extra Maven repo on Android (Step 6c: "AsyncStorage v1.24.0 (pre-KMP) - no extra Maven repo needed").
+    2. **Step 4** `npm install` succeeds with `^1.24.0` ("added 856 packages").
+    3. **Step 7** `expo-doctor` flags the SDK 54 mismatch (expected 2.2.0, found 1.24.0) and triggers `expo install --fix`, which calls `npm install @react-native-async-storage/async-storage@2.2.0`. npm v9+ treats this as an `overrides` entry conflicting with the `^1.24.0` direct dep → **EOVERRIDE crash**, build dies, EAS upload + deploy times out at the 14-minute mark.
+  - My previous "pin to exact 2.2.0" fix didn't help because Emergent's pipeline rewrites the file BEFORE `npm install` ever runs.
+  - **Real fix:**
+    1. Aligned `package.json` with what Emergent's pipeline writes: `@react-native-async-storage/async-storage: 1.24.0` (matches Step 3b output).
+    2. Added `"expo": { "install": { "exclude": ["@react-native-async-storage/async-storage"] } }` block. This is the official Expo docs solution — `expo-doctor` and `expo install --fix` both honor this exclude list and skip the package, so Step 7 no longer attempts the conflicting upgrade. Emergent's pipeline keeps v1, KMP repo isn't needed, and EAS Build proceeds cleanly.
+  - Verified locally: `expo install --check` now logs `Skipped checking dependencies: @react-native-async-storage/async-storage` and exits 0. Full preflight (`yarn deploy:preflight`) passes in ~7s.
+  - Files: `frontend/package.json`.
+
+
+
 - [x] **Deploy fix: EAS / Emergent Native Deploy `npm install` EOVERRIDE crash** (2026-04-29):
   - User's deploy was failing at `Step #5 - eas-apk-build` with `npm error Override for @react-native-async-storage/async-storage@2.2.0 conflicts with direct dependency` followed by `Cannot determine the project's Expo SDK version because the module expo is not installed.`
   - Root cause: EAS Build's pre-install hook auto-injects an `overrides` entry pinning Expo SDK-locked packages to exact versions. With `^2.2.0` as the direct dep, npm v9+ sees the override (`2.2.0`) as conflicting with the caret range in strict mode and aborts. Once npm install fails, `expo` isn't installed → second error cascades.
