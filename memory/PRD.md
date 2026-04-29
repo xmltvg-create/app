@@ -14,6 +14,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Deploy fix: EAS / Emergent Native Deploy `npm install` EOVERRIDE crash** (2026-04-29):
+  - User's deploy was failing at `Step #5 - eas-apk-build` with `npm error Override for @react-native-async-storage/async-storage@2.2.0 conflicts with direct dependency` followed by `Cannot determine the project's Expo SDK version because the module expo is not installed.`
+  - Root cause: EAS Build's pre-install hook auto-injects an `overrides` entry pinning Expo SDK-locked packages to exact versions. With `^2.2.0` as the direct dep, npm v9+ sees the override (`2.2.0`) as conflicting with the caret range in strict mode and aborts. Once npm install fails, `expo` isn't installed → second error cascades.
+  - Fix:
+    1. Pinned `@react-native-async-storage/async-storage` to exact `2.2.0` (dropped the caret) in `frontend/package.json`. Override and direct dep now match exactly.
+    2. Deleted stale `frontend/package-lock.json` (mixed lockfile state — project uses yarn per `packageManager: yarn@1.22.22`). Yarn lockfile remains.
+    3. Removed duplicate `.env`/`.env.*`/`*.env` ignore block from `/app/.gitignore` (lines 95–103) that contradicted the comment above stating `.env` files are intentionally tracked. Emergent Native Deploy needs `.env` files in the repo to inject prod values.
+  - Files: `frontend/package.json`, `frontend/package-lock.json` (deleted), `.gitignore`.
+  - User must redeploy via Emergent's Deploy button to verify.
+
+
+
 - [x] **Bug fix: Delivered button silent-revert on 4xx + cross-deploy PUT fallback** (2026-04-29):
   - 11 OTAs into the day, user reported Skip + Undo work but Delivered doesn't. Same UI surface = ruled out gesture-hijack. Same network = ruled out connectivity. Examined `completeStop` and found at line 676 a totally silent `set({ stops: prev })` revert when `/api/stops/{id}/complete` returned 4xx (e.g., 401 expired session, 404 stale stop ID, or 405/422 on a deployed pod that doesn't yet have the new endpoint).
   - From the user's view: tap Delivered → optimistic tick flashes → state reverts → no toast, no log, no alert → button looked dead.
