@@ -26,7 +26,17 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const FRONTEND = path.resolve(__dirname, '..');
+const PKG_PATH = path.join(FRONTEND, 'package.json');
+const PKG = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
 let failed = false;
+
+// Packages Emergent Native Deploy auto-rewrites in Step 3b of `eas-apk-build`.
+// They MUST be listed in `expo.install.exclude` in package.json or the
+// pipeline's later `expo install --fix` will try to upgrade them and crash
+// with EOVERRIDE (see 2026-04-29 incident — root cause documented in PRD.md).
+const EMERGENT_REWRITTEN_PACKAGES = [
+  '@react-native-async-storage/async-storage',
+];
 
 // 1. Mixed lockfile guard.
 const hasNpmLock  = fs.existsSync(path.join(FRONTEND, 'package-lock.json'));
@@ -42,7 +52,26 @@ if (hasNpmLock && hasYarnLock) {
   console.log('[check-expo-deps] ✓ lockfile state clean');
 }
 
-// 2. Expo SDK version-match check.
+// 2. Emergent-rewritten packages must be in expo.install.exclude.
+const excluded = (PKG.expo && PKG.expo.install && PKG.expo.install.exclude) || [];
+const missing = EMERGENT_REWRITTEN_PACKAGES.filter((p) => !excluded.includes(p));
+if (missing.length > 0) {
+  console.error(
+    `[check-expo-deps] ✗ missing from "expo.install.exclude" in package.json:\n` +
+    missing.map((p) => `     - ${p}`).join('\n') + '\n' +
+    `   Emergent's deploy pipeline (Step 3b of eas-apk-build) auto-rewrites\n` +
+    `   these to a version different from the SDK 54 expected one. Without\n` +
+    `   the exclude entry, Step 7's \`expo install --fix\` will try to upgrade\n` +
+    `   and crash with npm EOVERRIDE.\n` +
+    `   Add them to package.json:\n` +
+    `     "expo": { "install": { "exclude": ${JSON.stringify(EMERGENT_REWRITTEN_PACKAGES)} } }\n`
+  );
+  failed = true;
+} else {
+  console.log('[check-expo-deps] ✓ Emergent-rewritten packages are in expo.install.exclude');
+}
+
+// 3. Expo SDK version-match check.
 console.log('[check-expo-deps] running `expo install --check`…');
 const result = spawnSync(
   'npx',
