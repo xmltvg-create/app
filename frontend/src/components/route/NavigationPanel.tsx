@@ -126,15 +126,26 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
     [currentLeg?.to_stop?.geocode_metadata]
   );
 
-  // Count how many stops share the same coordinates as the current stop
-  const colocatedCount = useMemo(() => {
+  // Identify all stops sharing the same coordinates as the current stop so
+  // we can show drivers when they're about to deliver one of several parcels
+  // at the same address. Previously we showed just a small `x2` badge which
+  // drivers kept missing — they'd deliver one parcel and drive off leaving
+  // the others behind. This memo returns the whole group in route order and
+  // the current parcel's position + progress so the UI can render a loud
+  // "MULTIPLE PARCELS AT THIS ADDRESS · Parcel 2 of 3" banner.
+  const colocatedInfo = useMemo(() => {
     const cur = currentLeg?.to_stop;
-    if (!cur) return 1;
+    if (!cur) return { count: 1, index: 1, doneCount: 0, group: [] as any[] };
     const key = `${Number(cur.latitude).toFixed(5)},${Number(cur.longitude).toFixed(5)}`;
-    return realStops.filter((s: any) => {
-      return `${Number(s.latitude).toFixed(5)},${Number(s.longitude).toFixed(5)}` === key;
-    }).length || 1;
+    const group = realStops.filter(
+      (s: any) =>
+        `${Number(s.latitude).toFixed(5)},${Number(s.longitude).toFixed(5)}` === key
+    );
+    const index = Math.max(1, group.findIndex((s: any) => s.id === cur.id) + 1);
+    const doneCount = group.filter((s: any) => s.completed).length;
+    return { count: group.length || 1, index, doneCount, group };
   }, [currentLeg?.to_stop, realStops]);
+  const colocatedCount = colocatedInfo.count;
 
   // ── Horizontal swipe between stops (preview-only, no completion side-effects)
   //
@@ -297,6 +308,48 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             >
               <Ionicons name="chevron-forward" size={22} color="#60a5fa" />
             </Animated.View>
+          )}
+          {/* Multi-parcel warning — impossible to miss.
+              Shown whenever the current stop shares its coordinates with one
+              or more other stops on the route. Drivers were previously relying
+              on the tiny `x2` badge and missing the fact that more than one
+              delivery was parked at the same doorstep. This loud amber banner
+              surfaces the parcel index, weight, a shortened stop ID for
+              disambiguation, and a progress-dot row showing which parcels at
+              this address are already delivered. */}
+          {colocatedCount > 1 && currentLeg?.to_stop && (
+            <View style={styles.colocatedWarn} data-testid="nav-colocated-warn">
+              <View style={styles.colocatedWarnHeader}>
+                <Ionicons name="warning" size={16} color="#7c2d12" />
+                <Text style={styles.colocatedWarnTitle}>
+                  MULTIPLE PARCELS AT THIS ADDRESS
+                </Text>
+              </View>
+              <View style={styles.colocatedWarnBody}>
+                <Text style={styles.colocatedWarnLine}>
+                  Parcel <Text style={styles.colocatedWarnBold}>{colocatedInfo.index}</Text> of{' '}
+                  <Text style={styles.colocatedWarnBold}>{colocatedCount}</Text>
+                  {currentLeg.to_stop.weight ? `  ·  ${currentLeg.to_stop.weight} kg` : ''}
+                  {currentLeg.to_stop.id ? `  ·  #${String(currentLeg.to_stop.id).slice(0, 6)}` : ''}
+                </Text>
+                <View style={styles.colocatedDotsRow}>
+                  {colocatedInfo.group.map((s: any, i: number) => {
+                    const isCurrent = s.id === currentLeg.to_stop.id;
+                    const done = !!s.completed;
+                    return (
+                      <View
+                        key={s.id || i}
+                        style={[
+                          styles.colocatedDot,
+                          done && styles.colocatedDotDone,
+                          isCurrent && styles.colocatedDotCurrent,
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
           )}
           {/* Stop Info */}
           <View style={styles.immersiveStopRow}>
@@ -472,7 +525,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </View>
             {colocatedCount > 1 && (
               <View style={styles.navMultiplierBadgeSmall} data-testid="nav-multiplier-badge-minimal">
-                <Text style={styles.navMultiplierTextSmall}>x{colocatedCount}</Text>
+                <Text style={styles.navMultiplierTextSmall}>{colocatedInfo.index}/{colocatedCount}</Text>
               </View>
             )}
             <View style={styles.immersiveMinimalDetails}>
@@ -652,6 +705,27 @@ const styles = StyleSheet.create({
   navMultiplierText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   navMultiplierBadgeSmall: { backgroundColor: '#3b82f6', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, marginRight: 4 },
   navMultiplierTextSmall: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  // Colocated-stops warning — sits directly above the stop row inside the
+  // expanded nav card. Uses amber (#f59e0b → #fbbf24) so it's distinct from
+  // the blue info/multiplier chips and the green Delivered CTA.
+  colocatedWarn: {
+    backgroundColor: 'rgba(251, 191, 36, 0.14)',
+    borderLeftWidth: 4,
+    borderLeftColor: '#f59e0b',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+  },
+  colocatedWarnHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  colocatedWarnTitle: { color: '#fbbf24', fontSize: 12, fontWeight: '900', letterSpacing: 0.4 },
+  colocatedWarnBody: { marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  colocatedWarnLine: { color: '#fde68a', fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  colocatedWarnBold: { color: '#fff', fontWeight: '900' },
+  colocatedDotsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8 },
+  colocatedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.25)' },
+  colocatedDotDone: { backgroundColor: '#10b981' },
+  colocatedDotCurrent: { backgroundColor: '#fbbf24', width: 10, height: 10, borderRadius: 5 },
   // Swipe-hint chevrons — absolute-positioned inside the panel, centred vertically.
   swipeHintLeft:  { position: 'absolute', left: 6,  top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
   swipeHintRight: { position: 'absolute', right: 6, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
