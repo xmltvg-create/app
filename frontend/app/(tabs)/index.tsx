@@ -2356,9 +2356,8 @@ export default function RouteScreen() {
       // Backend is idempotent so geofence flap doesn't reset the clock.
       arriveAtStop(stopId, currentLocation
         ? {
-            lat: currentLocation.coords.latitude,
-            lng: currentLocation.coords.longitude,
-            accuracy_m: currentLocation.coords.accuracy ?? undefined,
+            lat: currentLocation.latitude,
+            lng: currentLocation.longitude,
           }
         : undefined,
       );
