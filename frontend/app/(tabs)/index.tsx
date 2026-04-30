@@ -1592,33 +1592,36 @@ export default function RouteScreen() {
     const currentLeg = navigationData?.legs[currentLegIndex];
     const fallbackStop = stops.find((s) => !s.completed);
     const targetStop = currentLeg?.to_stop ?? fallbackStop;
+    dbg('RES', `tgt=${targetStop ? targetStop.id.slice(0,8) : 'NONE'} hasLeg=${!!currentLeg?.to_stop} hasFb=${!!fallbackStop} stopsLen=${stops.length}`);
     if (!targetStop) {
-      console.warn('[handleMarkDelivered] no target stop available', {
-        currentLegIndex,
-        legsLen: navigationData?.legs?.length,
-        uncompletedCount: stops.filter((s) => !s.completed).length,
-      });
-      Alert.alert('Nothing to deliver', 'Could not figure out which stop to mark — please tap the stop on the map and use "Mark Complete" instead.');
+      dbg('BAIL', `no target — uncomp=${stops.filter((s) => !s.completed).length} stops=${stops.length}`);
       return;
     }
     const stopId = targetStop.id;
 
-    // Save to undo history
-    setUndoHistory(prev => [...prev, {
-      type: 'delivered',
-      legIndex: currentLegIndex,
-      stopId,
-    }]);
+    try {
+      // Save to undo history
+      setUndoHistory(prev => [...prev, {
+        type: 'delivered',
+        legIndex: currentLegIndex,
+        stopId,
+      }]);
+      dbg('UNDO', 'history saved');
 
-    // Fire-and-forget — the store does an optimistic update then PATCHes the server in
-    // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
-    // to every tap of the Delivered / green-tick button.
-    markPending(stopId, true);
+      // Fire-and-forget — the store does an optimistic update then PATCHes the server in
+      // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
+      // to every tap of the Delivered / green-tick button.
+      markPending(stopId, true);
+      dbg('MP', 'markPending(true) ok');
+    } catch (preErr: any) {
+      dbg('PRE_THROW', String(preErr?.message || preErr).slice(0, 80));
+      return;
+    }
+
     const gps = currentLocation
       ? {
-          lat: currentLocation.coords.latitude,
-          lng: currentLocation.coords.longitude,
-          accuracy_m: currentLocation.coords.accuracy ?? undefined,
+          lat: currentLocation.latitude,
+          lng: currentLocation.longitude,
         }
       : undefined;
     dbg('CALL', `completeStop typeof=${typeof completeStop} stopId=${stopId.slice(0, 8)}…`);
@@ -3394,9 +3397,8 @@ export default function RouteScreen() {
                         // building-side / service-time learning corpus too.
                         const gps = currentLocation
                           ? {
-                              lat: currentLocation.coords.latitude,
-                              lng: currentLocation.coords.longitude,
-                              accuracy_m: currentLocation.coords.accuracy ?? undefined,
+                              lat: currentLocation.latitude,
+                              lng: currentLocation.longitude,
                             }
                           : undefined;
                         await completeStop(selectedStopModal.id, gps);
