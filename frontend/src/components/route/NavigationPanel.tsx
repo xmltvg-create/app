@@ -410,7 +410,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               style={({ pressed }) => [
                 styles.immersiveDeliveredBtn,
                 styles.deliveredHardenedHitbox,
-                pressed && { opacity: 0.6 },
+                pressed && styles.deliveredPressed,
               ]}
               // Canary: fires the instant the touch hits this component, BEFORE
               // the parent gesture system gets a chance to claim it. If this
@@ -491,7 +491,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               style={({ pressed }) => [
                 styles.immersiveMinimalDelivered,
                 styles.deliveredHardenedHitbox,
-                pressed && { opacity: 0.6 },
+                pressed && styles.deliveredPressed,
               ]}
               onPressIn={() => console.log('[deliver-btn:onPressIn] minimal')}
               onPress={() => {
@@ -630,7 +630,12 @@ const styles = StyleSheet.create({
   // overlay sibling (e.g. the gesture-tracking Animated.View, debug/perf overlays,
   // splash residue) that might intercept touches. zIndex works on iOS, elevation
   // is the Android equivalent and also raises the touch target Z-order.
-  deliveredHardenedHitbox: { zIndex: 50, elevation: 12, position: 'relative' },
+  // Bumped 50→9999 / 12→24 to overshoot any ad-hoc layer in the WebView/map stack.
+  deliveredHardenedHitbox: { zIndex: 9999, elevation: 24, position: 'relative' },
+  // Press-state visual feedback — proves to the driver that the DOM element
+  // received the touch even when no API call follows. Dramatic green-darken
+  // + 4 % scale-down so it's unmissable on a moving phone in sunlight.
+  deliveredPressed: { backgroundColor: '#047857', transform: [{ scale: 0.96 }] },
   immersiveDeliveredText: { fontSize: 16, fontWeight: '700', color: '#fff' },
   immersiveFailedBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(239, 68, 68, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
   immersiveSideBtnLabel: { fontSize: 10, fontWeight: '700', color: '#cbd5e1', letterSpacing: 0.3 },

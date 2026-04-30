@@ -1575,19 +1575,22 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
-    // ── PROOF-OF-EXECUTION CANARY ─────────────────────────────────────────
-    // Absolute first statement, before any guards or early returns. If this
-    // never appears in `adb logcat` / Expo logs when the driver taps the
-    // button, the tap isn't even reaching this handler — meaning the issue
-    // is in the touch layer (parent gesture stealing, overlay covering the
-    // hit-rect, or React not re-binding the prop). If it DOES appear but
-    // the API call doesn't follow, the issue is below this line in the
-    // store/network layer.
+    // ── ON-SCREEN PROOF-OF-EXECUTION (mobile, no DevTools) ───────────────
+    // Native blocking dialog as the absolute first statement, before any
+    // guards / awaits / early returns. If this dialog does NOT appear when
+    // the driver taps the button, the tap is being eaten before reaching
+    // this handler (parent gesture stealing or an overlay covering the
+    // hit-rect). If it DOES appear but the stop doesn't complete, the bug
+    // is below this line in the store/network layer.
+    const _activeStopId = navigationData?.legs?.[currentLegIndex]?.to_stop?.id ?? '(no active stop)';
+    Alert.alert('TAP REGISTERED', `Active Stop ID: ${_activeStopId}`);
+
+    // Keep the structured log too for adb logcat triage when alerts are too noisy.
     console.log('[DELIVER_TAP_FIRED]', {
       ts: Date.now(),
       currentLegIndex,
       legsLen: navigationData?.legs?.length,
-      activeStopId: navigationData?.legs?.[currentLegIndex]?.to_stop?.id,
+      activeStopId: _activeStopId,
       uncompletedCount: stops.filter((s) => !s.completed).length,
     });
 
