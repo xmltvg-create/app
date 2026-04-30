@@ -1267,7 +1267,9 @@ export default function RouteScreen() {
       const confirmIds = stops.map((s) => s.id);
       if (confirmIds.length > 0) {
         const ok = await confirmRoute(confirmIds);
-        if (!ok) {
+        if (ok) {
+          setResumeToast(`🔒 Route locked · ${confirmIds.length} stop${confirmIds.length === 1 ? '' : 's'}`);
+        } else {
           const err = useStopsStore.getState().lastFetchError;
           console.warn('[startNavigation] confirmRoute failed, starting anyway:', err?.message);
         }
