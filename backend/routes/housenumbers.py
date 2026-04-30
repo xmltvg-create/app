@@ -59,14 +59,26 @@ _RESP_HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "public, m
 
 
 def _snap_bbox(lon_min: float, lat_min: float, lon_max: float, lat_max: float,
-               precision: int = 4) -> str:
-    """Round bbox to N decimal places for a cache-friendly key (~11 m at 4dp)."""
+               grid: float = 0.002) -> tuple[float, float, float, float]:
+    """Snap bbox corners to a fixed grid for cache-friendly keys.
+
+    Returns an EXPANDED bbox (floor on mins, ceil on maxes) so any small bbox
+    inside the grid cell maps to the same snapped result. At `grid=0.002`
+    (~222 m) a driver panning inside one cell shares one cache entry and one
+    upstream request, instead of issuing a new ArcGIS call every ~11 m of
+    movement. The expanded bbox is also fed to the upstream query so the
+    ArcGIS response covers the whole cell — not just the visible viewport.
+    """
     return (
-        f"{round(lon_min, precision):.{precision}f},"
-        f"{round(lat_min, precision):.{precision}f},"
-        f"{round(lon_max, precision):.{precision}f},"
-        f"{round(lat_max, precision):.{precision}f}"
+        math.floor(lon_min / grid) * grid,
+        math.floor(lat_min / grid) * grid,
+        math.ceil(lon_max / grid) * grid,
+        math.ceil(lat_max / grid) * grid,
     )
+
+
+def _bbox_key(lon_min: float, lat_min: float, lon_max: float, lat_max: float) -> str:
+    return f"{lon_min:.4f},{lat_min:.4f},{lon_max:.4f},{lat_max:.4f}"
 
 
 async def _fetch_housenumbers_overpass(
@@ -153,7 +165,13 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
     if span_lon <= 0 or span_lat <= 0 or span_lon > 0.05 or span_lat > 0.05:
         return Response(content=_EMPTY, media_type="application/json", headers=_RESP_HEADERS)
 
-    cache_key = _snap_bbox(lon_min, lat_min, lon_max, lat_max) + f":{limit}"
+    # Snap to a ~222 m grid so panning inside one cell reuses one cache entry
+    # + one upstream call. Without this the cache missed on every ~11 m of
+    # driver movement (2026-04-29 incident — 1 ArcGIS call/sec in prod).
+    snap_lon_min, snap_lat_min, snap_lon_max, snap_lat_max = _snap_bbox(
+        lon_min, lat_min, lon_max, lat_max,
+    )
+    cache_key = _bbox_key(snap_lon_min, snap_lat_min, snap_lon_max, snap_lat_max) + f":{limit}"
     cached = _HOUSENUMBER_CACHE.get(cache_key)
     if cached is not None:
         return Response(content=cached, media_type="application/json", headers=_RESP_HEADERS)
@@ -174,7 +192,7 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
 
     params = {
         "where": "1=1",
-        "geometry": f"{lon_min},{lat_min},{lon_max},{lat_max}",
+        "geometry": f"{snap_lon_min},{snap_lat_min},{snap_lon_max},{snap_lat_max}",
         "geometryType": "esriGeometryEnvelope",
         "inSR": "4326",
         "outSR": "4326",
@@ -203,7 +221,7 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
 
     if not payload or not payload.get("features"):
         payload = await _fetch_housenumbers_overpass(
-            lon_min, lat_min, lon_max, lat_max, int(limit)
+            snap_lon_min, snap_lat_min, snap_lon_max, snap_lat_max, int(limit)
         )
         if payload is None:
             _HOUSENUMBER_EMPTY_TTL[cache_key] = time.monotonic() + _EMPTY_NEG_TTL
@@ -300,7 +318,7 @@ async def prewarm_housenumbers(req: HouseNumberPrewarmReq):
     seen: set = set()
     unique_points: List[List[float]] = []
     for p in all_points:
-        key = _snap_bbox(p[0] - radius, p[1] - radius, p[0] + radius, p[1] + radius)
+        key = _bbox_key(*_snap_bbox(p[0] - radius, p[1] - radius, p[0] + radius, p[1] + radius))
         if key in seen:
             continue
         seen.add(key)
