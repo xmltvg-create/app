@@ -639,6 +639,13 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   },
 
   completeStop: async (id: string, gps?: GpsFix) => {
+    // First-line proof-of-entry alert. If this fires, the store action IS being
+    // invoked from the handler. If it does NOT fire even though the handler's
+    // [DELIVER_TAP_FIRED] log + Alert did fire, then `completeStop` is being
+    // shadowed by a stale closure or destructure-time undefined — which means
+    // we need to fix the binding in the component.
+    Alert.alert('completeStop ENTERED', `id=${id.slice(0, 8)}…\nBACKEND_URL=${BACKEND_URL || '(empty!)'}`);
+
     // Optimistic update — instant UI response
     const prev = get().stops;
     set((state) => ({
