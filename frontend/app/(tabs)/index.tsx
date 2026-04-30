@@ -1636,7 +1636,28 @@ export default function RouteScreen() {
       markPending(stopId, false);
     }
     syncNavCompletion(stopId, true);
-    speakInstruction('Delivered! Moving to next stop.');
+
+    // Was this stop one of several at the same doorstep? If so, count how
+    // many other parcels are still pending at this exact lat/lng and warn
+    // the driver loudly BEFORE the camera starts swinging toward the next
+    // address. Without this it's very easy for a driver to deliver one of
+    // two parcels, hear "Moving to next stop", and walk back to the van
+    // leaving the second parcel behind.
+    const justDeliveredKey = `${Number(targetStop.latitude).toFixed(5)},${Number(targetStop.longitude).toFixed(5)}`;
+    const remainingHere = stops.filter((s: any) => {
+      if (s.id === stopId) return false;
+      if (s.completed) return false;
+      if (s.is_current_location) return false;
+      return `${Number(s.latitude).toFixed(5)},${Number(s.longitude).toFixed(5)}` === justDeliveredKey;
+    }).length;
+
+    if (remainingHere > 0) {
+      const word = remainingHere === 1 ? 'parcel' : 'parcels';
+      speakInstruction(`Stay here. ${remainingHere} more ${word} at this address.`);
+      setResumeToast(`⚠ STAY HERE — ${remainingHere} more ${word} at this address`);
+    } else {
+      speakInstruction('Delivered! Moving to next stop.');
+    }
 
     moveToNextStop();
   };
@@ -2187,7 +2208,10 @@ export default function RouteScreen() {
     }).start();
     if (resumeToast) {
       if (resumeToastTimerRef.current) clearTimeout(resumeToastTimerRef.current);
-      resumeToastTimerRef.current = setTimeout(() => setResumeToast(null), 1500);
+      // Stay-here / multi-parcel warnings need ~3x longer than the green
+      // "Resumed" pill so the driver actually reads it before walking off.
+      const isWarning = resumeToast.startsWith('⚠');
+      resumeToastTimerRef.current = setTimeout(() => setResumeToast(null), isWarning ? 4500 : 1500);
     }
   }, [resumeToast, resumeToastOpacity]);
 
@@ -2687,9 +2711,27 @@ export default function RouteScreen() {
           pointerEvents="none"
           style={[styles.resumeToastWrap, { top: insets.top + 12, opacity: resumeToastOpacity }]}
         >
-          <View style={styles.resumeToast} data-testid="resume-toast">
-            <Ionicons name="checkmark-circle" size={16} color="#dcfce7" />
-            <Text style={styles.resumeToastText} numberOfLines={1}>{resumeToast}</Text>
+          <View
+            style={[
+              styles.resumeToast,
+              resumeToast.startsWith('⚠') && styles.resumeToastWarning,
+            ]}
+            data-testid="resume-toast"
+          >
+            <Ionicons
+              name={resumeToast.startsWith('⚠') ? 'warning' : 'checkmark-circle'}
+              size={16}
+              color={resumeToast.startsWith('⚠') ? '#7c2d12' : '#dcfce7'}
+            />
+            <Text
+              style={[
+                styles.resumeToastText,
+                resumeToast.startsWith('⚠') && styles.resumeToastTextWarning,
+              ]}
+              numberOfLines={2}
+            >
+              {resumeToast}
+            </Text>
           </View>
         </Animated.View>
       )}
@@ -3710,6 +3752,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.2,
+  },
+  // Amber variant for "stay here" / multi-parcel warnings. Same pill geometry,
+  // angrier colour palette so it's visually distinct from the green resume pill.
+  resumeToastWarning: {
+    backgroundColor: 'rgba(251, 191, 36, 0.96)',  // amber-400
+    borderColor: 'rgba(120, 53, 15, 0.6)',         // amber-900
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    maxWidth: '92%',
+  },
+  resumeToastTextWarning: {
+    color: '#451a03',  // amber-950 — high contrast on amber-400
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
   // Centred "RESUMING AT #N" card — high-contrast, scale-in, 400 ms dwell.
   resumingOverlayWrap: {
