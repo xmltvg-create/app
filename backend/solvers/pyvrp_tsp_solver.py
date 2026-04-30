@@ -272,14 +272,25 @@ class PyVRPTspSolver:
     def _coord_key(stop: DeliveryStop, fallback_idx: int) -> object:
         """Group-key for duplicate detection.
 
-        When BOTH `x` and `y` are explicitly supplied we group by their exact
-        floating-point value. When either is `None` we fall back to the input
-        index, which guarantees the stop never collides with another → no
-        accidental grouping in callers that don't provide coordinates.
+        When BOTH `x` and `y` are explicitly supplied we group by their
+        SNAPPED `(lon, lat)` rounded to 5 decimal places (~1.1m). Real-world
+        geocoders virtually never return bit-identical floats for "same
+        address" — a 1 cm jitter (e.g. `-26.78604` vs `-26.786041`) is
+        enough to break exact-float equality, which left PyVRP treating
+        same-doorstep parcels as distinct super-nodes. The HGS solver then
+        cheerfully interleaved them with neighbouring stops because the
+        inter-parcel travel time was tiny but non-zero — the
+        "Zero-Cost Interleaving" bug that produced ping-pong visit orders
+        like `[A1, B, A2]` for two parcels at address A.
+        Snapping to 5 dp tolerates that jitter while still being orders of
+        magnitude smaller than any legitimate distinct address (≈11m apart).
+        When either x or y is None we fall back to the input index, which
+        guarantees the stop never collides with another → no accidental
+        grouping in callers that don't provide coordinates.
         """
         if stop.x is None or stop.y is None:
             return ("uniq", fallback_idx)
-        return ("coord", float(stop.x), float(stop.y))
+        return ("coord", round(float(stop.x), 5), round(float(stop.y), 5))
 
     @staticmethod
     def _validate_matrix(matrix: np.ndarray, expected_dim: int) -> np.ndarray:

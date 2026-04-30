@@ -1795,11 +1795,35 @@ export default function RouteScreen() {
   const moveToNextStop = async () => {
     if (currentLegIndex < (navigationData?.legs.length || 0) - 1) {
       const nextIndex = currentLegIndex + 1;
+      const nav = navigationData;
+
+      // ── Same-doorstep short-circuit ────────────────────────────────────
+      // When the optimizer (PyVRP coord-clustering) places multiple parcels
+      // for the SAME address consecutively, the geographic move from the
+      // completed stop to the next leg is zero. Re-fetching the OSRM route,
+      // recentring the camera, and re-announcing "Next: <same address>"
+      // would feel jittery — the map would briefly tilt + re-fit + re-zoom
+      // for a 0-metre move. Detect that case and only advance the leg index
+      // (the on-screen banner / progress dots / Delivered button all
+      // re-render off `currentLegIndex` regardless).
+      const completedStop = nav?.legs[currentLegIndex]?.to_stop;
+      const nextStop = nav?.legs[nextIndex]?.to_stop;
+      const sameDoorstep =
+        !!completedStop &&
+        !!nextStop &&
+        Number(completedStop.latitude).toFixed(5) === Number(nextStop.latitude).toFixed(5) &&
+        Number(completedStop.longitude).toFixed(5) === Number(nextStop.longitude).toFixed(5);
+
       setCurrentLegIndex(nextIndex);
       progressObserverRef.current.setLegIndex(nextIndex);
-      
+
+      if (sameDoorstep) {
+        // No GPS move, no camera animation, no duplicate voice prompt. The
+        // stay-here amber toast / banner already informed the driver. Done.
+        return;
+      }
+
       // ── setRoutes() equivalent: rebuild route from current GPS → remaining stops ──
-      const nav = navigationData;
       if (nav && currentLocation) {
         const remainingWaypoints = nav.legs
           .slice(nextIndex, nextIndex + 1)

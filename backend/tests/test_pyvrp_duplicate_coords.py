@@ -283,3 +283,54 @@ class TestPyVRPNoDuplicateRegression:
             f"got cost {cost}s for tour {order}"
         )
         assert sorted(order) == list(range(10))
+
+
+
+# ── Real-world geocoder jitter (Zero-Cost Interleaving regression, 2026-04-30)
+#
+# Geocoders virtually never return bit-identical floats for "same address" —
+# you typically see ~1cm of noise (0.0000001° drift) between successive lookups.
+# Before the snap fix in `_coord_key`, exact float equality treated jittered
+# coords as DISTINCT super-nodes and HGS happily interleaved them with
+# neighbouring stops because their inter-distance was tiny but non-zero. The
+# driver experienced this as `[A, B1, C, B2]` — having to drive past a stop
+# twice because the solver split two parcels at the same address.
+class TestGeocoderJitterClustering:
+    def test_jittered_duplicates_still_cluster(self):
+        """Stops with sub-meter coord drift must collapse to one super-node."""
+        from solvers.pyvrp_tsp_solver import PyVRPTspSolver, DeliveryStop
+
+        depot = DeliveryStop(stop_id="depot", service_duration=0, x=0.0, y=0.0)
+        stops = [
+            DeliveryStop(stop_id="A",  service_duration=0, x=1.0,        y=0.0),
+            DeliveryStop(stop_id="B1", service_duration=0, x=2.0,        y=0.0),
+            DeliveryStop(stop_id="B2", service_duration=0, x=2.00000007, y=0.00000003),
+            DeliveryStop(stop_id="C",  service_duration=0, x=3.0,        y=0.0),
+        ]
+        m = np.array([
+            [0,   60,  120, 120, 180],
+            [60,  0,   60,  60,  120],
+            [120, 60,  0,   1,   60],
+            [120, 60,  1,   0,   60],
+            [180, 120, 60,  60,  0  ],
+        ])
+        solver = PyVRPTspSolver(max_runtime_seconds=1.0, seed=0)
+        seq = solver.solve(depot=depot, stops=stops, time_matrix=m)
+
+        i_b1 = seq.index("B1")
+        i_b2 = seq.index("B2")
+        assert abs(i_b1 - i_b2) == 1, (
+            f"Jittered duplicates were NOT clustered: seq={seq}. "
+            f"B1 at {i_b1}, B2 at {i_b2} — solver interleaved a stop between them."
+        )
+
+    def test_distinct_addresses_above_tolerance_stay_distinct(self):
+        """Two stops ~11 m apart (1 unit at 5 dp) must NOT cluster."""
+        from solvers.pyvrp_tsp_solver import PyVRPTspSolver
+
+        s_close   = type("S", (), {"x": 1.00000, "y": 0.0})()
+        s_distant = type("S", (), {"x": 1.00010, "y": 0.0})()
+        k1 = PyVRPTspSolver._coord_key(s_close,   0)
+        k2 = PyVRPTspSolver._coord_key(s_distant, 1)
+        assert k1 != k2, "Stops 11 m apart collapsed into one super-node — tolerance is too coarse."
+
