@@ -406,15 +406,37 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
               <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.immersiveDeliveredBtn}
-              onPress={onMarkDelivered}
+            <Pressable
+              style={({ pressed }) => [
+                styles.immersiveDeliveredBtn,
+                styles.deliveredHardenedHitbox,
+                pressed && { opacity: 0.6 },
+              ]}
+              // Canary: fires the instant the touch hits this component, BEFORE
+              // the parent gesture system gets a chance to claim it. If this
+              // logs but the parent's [DELIVER_TAP_FIRED] does not, the parent
+              // gesture is stealing the gesture between press-in and press.
+              onPressIn={() => console.log('[deliver-btn:onPressIn] expanded')}
+              onPress={() => {
+                console.log('[deliver-btn:onPress] expanded → invoking onMarkDelivered');
+                onMarkDelivered();
+              }}
+              // Claim the gesture in capture phase so the parent Animated.View's
+              // PanResponder can never decide "this is a swipe" mid-tap. This is
+              // the RN equivalent of stopPropagation for touch events.
+              onStartShouldSetResponderCapture={() => true}
+              // Generous hit-rect — drivers tap with gloves / on a moving phone.
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              // Defensive: even if a parent View sets pointerEvents="none" we
+              // override it back to "auto" right on this leaf.
+              pointerEvents="auto"
               testID="nav-main-delivered"
-              activeOpacity={0.6}
+              accessibilityRole="button"
+              accessibilityLabel="Mark stop as delivered"
             >
               <Ionicons name="checkmark" size={26} color="#fff" />
               <Text style={styles.immersiveDeliveredText}>Delivered</Text>
-            </TouchableOpacity>
+            </Pressable>
 
             <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
               <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />
@@ -465,9 +487,30 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           </TouchableOpacity>
 
           <View style={styles.immersiveMinimalActions}>
-            <TouchableOpacity style={styles.immersiveMinimalDelivered} onPress={onMarkDelivered} testID="immersive-delivered-button">
+            <Pressable
+              style={({ pressed }) => [
+                styles.immersiveMinimalDelivered,
+                styles.deliveredHardenedHitbox,
+                pressed && { opacity: 0.6 },
+              ]}
+              onPressIn={() => console.log('[deliver-btn:onPressIn] minimal')}
+              onPress={() => {
+                console.log('[deliver-btn:onPress] minimal → invoking onMarkDelivered');
+                onMarkDelivered();
+              }}
+              // CRITICAL: this button sits inside the parent Animated.View whose
+              // PanResponder owns left/right stop-swipe gestures. Capturing the
+              // responder on touch-start is the only reliable way to keep that
+              // PanResponder from claiming a tap mid-press.
+              onStartShouldSetResponderCapture={() => true}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              pointerEvents="auto"
+              testID="immersive-delivered-button"
+              accessibilityRole="button"
+              accessibilityLabel="Mark stop as delivered"
+            >
               <Ionicons name="checkmark" size={26} color="#fff" />
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </Animated.View>
       )}
@@ -583,6 +626,11 @@ const styles = StyleSheet.create({
   immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   immersiveSkipBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(245, 158, 11, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
   immersiveDeliveredBtn: { flex: 1, height: 56, borderRadius: 14, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  // Defensive layering for the Delivered buttons. Lifts them above any invisible
+  // overlay sibling (e.g. the gesture-tracking Animated.View, debug/perf overlays,
+  // splash residue) that might intercept touches. zIndex works on iOS, elevation
+  // is the Android equivalent and also raises the touch target Z-order.
+  deliveredHardenedHitbox: { zIndex: 50, elevation: 12, position: 'relative' },
   immersiveDeliveredText: { fontSize: 16, fontWeight: '700', color: '#fff' },
   immersiveFailedBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(239, 68, 68, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
   immersiveSideBtnLabel: { fontSize: 10, fontWeight: '700', color: '#cbd5e1', letterSpacing: 0.3 },

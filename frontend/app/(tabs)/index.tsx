@@ -1575,6 +1575,22 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
+    // ── PROOF-OF-EXECUTION CANARY ─────────────────────────────────────────
+    // Absolute first statement, before any guards or early returns. If this
+    // never appears in `adb logcat` / Expo logs when the driver taps the
+    // button, the tap isn't even reaching this handler — meaning the issue
+    // is in the touch layer (parent gesture stealing, overlay covering the
+    // hit-rect, or React not re-binding the prop). If it DOES appear but
+    // the API call doesn't follow, the issue is below this line in the
+    // store/network layer.
+    console.log('[DELIVER_TAP_FIRED]', {
+      ts: Date.now(),
+      currentLegIndex,
+      legsLen: navigationData?.legs?.length,
+      activeStopId: navigationData?.legs?.[currentLegIndex]?.to_stop?.id,
+      uncompletedCount: stops.filter((s) => !s.completed).length,
+    });
+
     // RESOLVE TARGET STOP — robust to navigationData being null/empty/out-of-bounds.
     // Previous code did `if (!currentLeg?.to_stop) return;` which SILENTLY swallowed the
     // tap when the user advanced past the last leg, when the leg shape didn't include a
