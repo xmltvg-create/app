@@ -1641,7 +1641,28 @@ export default function RouteScreen() {
           accuracy_m: currentLocation.coords.accuracy ?? undefined,
         }
       : undefined;
-    completeStop(stopId, gps).finally(() => markPending(stopId, false));
+    // Hard diagnostic — if `completeStop` is undefined or throws synchronously
+    // we want to SEE it, not silently swallow it. The previous code used
+    // `completeStop(...).finally(...)` which means a TypeError on `.finally`
+    // (when completeStop returns undefined) would fire as a rejected promise
+    // with no visible surface in production builds.
+    Alert.alert(
+      'BEFORE completeStop',
+      `typeof=${typeof completeStop}\nstopId=${stopId.slice(0, 8)}…`,
+    );
+    try {
+      const _result = completeStop(stopId, gps);
+      Alert.alert(
+        'completeStop CALL RETURNED',
+        `kind=${_result && typeof (_result as any).then === 'function' ? 'Promise' : String(_result)}`,
+      );
+      Promise.resolve(_result)
+        .catch((e: any) => Alert.alert('completeStop REJECTED', String(e?.message || e)))
+        .finally(() => markPending(stopId, false));
+    } catch (syncErr: any) {
+      Alert.alert('completeStop THREW SYNC', String(syncErr?.message || syncErr));
+      markPending(stopId, false);
+    }
     syncNavCompletion(stopId, true);
     speakInstruction('Delivered! Moving to next stop.');
 
