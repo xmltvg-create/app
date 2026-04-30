@@ -37,6 +37,11 @@ export interface Stop {
   completion_lat?: number;
   completion_lng?: number;
   completion_accuracy_m?: number;
+  /** Set when the driver taps "Start" (confirmRoute). 1-based rank in the
+   *  driver's committed tour. `null`/undefined means the stop is not part
+   *  of the currently-locked route (unoptimised, added post-confirmation,
+   *  or explicitly excluded). GET /api/stops sorts non-null first. */
+  sequence_number?: number | null;
   order: number;
   created_at: string;
 }
@@ -289,6 +294,12 @@ interface StopsStore {
   clearStops: () => void;
   deleteAllStops: () => Promise<boolean>;
   archiveRoute: () => Promise<boolean>;
+  /** Lock an ordered list of stop IDs into the DB's `sequence_number` so
+   *  GET /api/stops returns them in that order permanently (until the next
+   *  confirm call). Returns true on 2xx. Never throws — a flaky network
+   *  must not block the driver from starting navigation, so failures are
+   *  surfaced via `lastFetchError` and the caller is expected to proceed. */
+  confirmRoute: (stopIds: string[]) => Promise<boolean>;
   /** Drain any queued offline actions right now. Safe to call anytime. */
   flushSyncQueue: () => Promise<number>;
   /** Dismiss a pending queued action (remove from AsyncStorage) and revert the
@@ -871,6 +882,67 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       return false;
     } catch (error) {
       console.error('Archive route error:', error);
+      return false;
+    }
+  },
+
+  confirmRoute: async (stopIds: string[]) => {
+    // Guard: the backend requires min 1 ID; surface an error early so the
+    // caller can skip the fetch entirely on an empty route.
+    if (!stopIds.length) {
+      set({
+        lastFetchError: {
+          status: null,
+          message: 'Cannot confirm an empty route',
+        },
+      });
+      return false;
+    }
+    try {
+      const response = await authFetch(
+        `${BACKEND_URL}/api/routes/confirm`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmed_sequence: stopIds }),
+        },
+        15_000,
+      );
+      if (response.ok) {
+        // Optimistically stamp sequence numbers locally so a re-render in the
+        // same tick sees the confirmed order without waiting for a refetch.
+        set((state) => {
+          const rank = new Map(stopIds.map((id, idx) => [id, idx + 1]));
+          return {
+            stops: state.stops.map((s) =>
+              rank.has(s.id)
+                ? ({ ...s, sequence_number: rank.get(s.id) } as Stop)
+                : ({ ...s, sequence_number: undefined } as Stop)
+            ),
+            lastFetchError: null,
+          };
+        });
+        return true;
+      }
+      let detail = '';
+      try { detail = (await response.text()).slice(0, 200); } catch { /* ignore */ }
+      set({
+        lastFetchError: {
+          status: response.status,
+          message: `Confirm route rejected: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`,
+        },
+      });
+      console.warn('[confirmRoute] server rejected', response.status, detail);
+      return false;
+    } catch (error: any) {
+      // Network/timeout — don't block navigation start; the caller proceeds.
+      set({
+        lastFetchError: {
+          status: null,
+          message: error?.message || 'Confirm route failed (offline?)',
+        },
+      });
+      console.warn('[confirmRoute] network error', error);
       return false;
     }
   },

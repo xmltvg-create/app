@@ -13,8 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
-
 - [x] **Zero-Cost Interleaving — defence in depth across all solvers** (2026-04-30):
+
+- [x] **Route Confirmation Pipeline — frontend wiring + commit on Start** (2026-04-30):
+  - Backend (shipped in previous fork): `POST /api/routes/confirm` bulk-writes `sequence_number=i+1` for every id in `confirmed_sequence`, clears the number back to `null` for any of the user's stops NOT in the payload, rejects duplicate ids (400) and non-owned ids (400). `GET /api/stops` uses an `$ifNull` aggregation to sort confirmed stops first (sequence ASC, nulls sink with sentinel `10**9`), tie-broken by the legacy `order` field so drag-and-drop keeps working for unconfirmed stops.
+  - Frontend (shipped this fork): new `confirmRoute(stopIds)` action in `stopsStore.ts` (15 s timeout, optimistic local stamp, never throws — records `lastFetchError` and returns false so caller proceeds). Wired into `(tabs)/index.tsx:startNavigation` right before `setViewMode('navigating')` — the existing green **Start** button now doubles as the commit gesture. A network/auth failure logs `console.warn` and continues, so a flaky connection can never wedge the driver on the planning screen.
+  - Added `sequence_number?: number | null` to the `Stop` TS interface.
+  - Tests: `/app/backend/tests/test_routes_stops.py` +6 cases (lock, re-confirm-clears, duplicate rejection, unknown-id rejection, empty payload 422, confirmed-before-unconfirmed GET order). **15/15 pass.**
+  - OTA `2bc037bd-1939-42ee-9b55-c36616cd03e4` to `production` (Android `019ddfb0-e442-7689-8ff6-ab352088cc7f`).
+
   - PyVRP's snap fix in `_coord_key` (5 dp ≈ 1.1m) prevented HGS from interleaving same-doorstep parcels, but OR-Tools, LKH and VROOM (used as fallbacks when PyVRP fails) had NO clustering at all — the bug was still reachable through any fallback path.
   - Lifted the snap-cluster-expand pipeline into a shared module `backend/solvers/coord_clustering.py` exposing `cluster_aware_solve(solver_fn, matrix, depot, stops, **kwargs)`. Wraps any `(matrix, depot, **kw) -> List[int]` solver with: (1) snap stops to 5dp, (2) collapse same-bucket stops into super-nodes, (3) call solver on reduced matrix, (4) expand members consecutively in input order. Depot is never merged. Warm-start `initial_indices` is silently dropped when clustering kicks in (instead of corrupting the seed).
   - Wrapped 4 fallback call sites in `server.py`: PyVRP-failure → OR-Tools, the dedicated VROOM-only path (+LKH refinement), the VROOM+OR-Tools 2-stage pipeline, and the LKH algorithm path (+ its OR-Tools fallback).

@@ -204,3 +204,83 @@ def test_debug_stops_coords(client):
     rows = resp.json()
     assert len(rows) == 1
     assert rows[0]["lat"] == -27.5 and rows[0]["lng"] == 153.5
+
+
+
+# ── Route confirmation / sequence_number locking ─────────────────────────
+
+
+def _make_stops(client, n):
+    """Helper: create n stops with distinct coords, return their IDs in creation order."""
+    return [
+        client.post("/api/stops", json={
+            "address": f"{i} Confirm St",
+            "name": f"c{i}",
+            "latitude": -27.9 - i * 0.01,
+            "longitude": 153.9 + i * 0.01,
+        }).json()["id"]
+        for i in range(n)
+    ]
+
+
+def test_confirm_route_locks_sequence(client):
+    ids = _make_stops(client, 4)
+    # Confirm in REVERSE order — GET should now return them reversed too,
+    # regardless of the mutable `order` field.
+    reversed_ids = list(reversed(ids))
+    resp = client.post("/api/routes/confirm", json={"confirmed_sequence": reversed_ids})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "confirmed"
+    assert body["locked_count"] == 4
+
+    listing = client.get("/api/stops").json()
+    assert [s["id"] for s in listing] == reversed_ids
+    assert [s["sequence_number"] for s in listing] == [1, 2, 3, 4]
+
+
+def test_confirm_route_clears_previous_ranks_for_omitted_stops(client):
+    ids = _make_stops(client, 3)
+    # First confirm all 3 → ranks 1,2,3.
+    client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
+    # Now re-confirm with only the first 2 → stop #3 must drop back to null.
+    client.post("/api/routes/confirm", json={"confirmed_sequence": ids[:2]})
+
+    by_id = {s["id"]: s for s in client.get("/api/stops").json()}
+    assert by_id[ids[0]]["sequence_number"] == 1
+    assert by_id[ids[1]]["sequence_number"] == 2
+    assert by_id[ids[2]]["sequence_number"] in (None, 0) or by_id[ids[2]].get("sequence_number") is None
+
+
+def test_confirm_route_rejects_duplicate_ids(client):
+    ids = _make_stops(client, 2)
+    resp = client.post("/api/routes/confirm",
+                       json={"confirmed_sequence": [ids[0], ids[1], ids[0]]})
+    assert resp.status_code == 400
+    assert "duplicate" in resp.text.lower()
+
+
+def test_confirm_route_rejects_unknown_ids(client):
+    ids = _make_stops(client, 1)
+    resp = client.post("/api/routes/confirm",
+                       json={"confirmed_sequence": [ids[0], "deadbeef-not-a-real-id"]})
+    assert resp.status_code == 400
+    assert "non-owned" in resp.text.lower() or "unknown" in resp.text.lower()
+
+
+def test_confirm_route_rejects_empty_payload(client):
+    resp = client.post("/api/routes/confirm", json={"confirmed_sequence": []})
+    # Pydantic's min_length=1 turns this into a 422.
+    assert resp.status_code in (400, 422)
+
+
+def test_get_stops_sorts_confirmed_before_unconfirmed(client):
+    # Create 3 stops, confirm only the LAST one → it should come FIRST in
+    # GET despite having the highest `order`.
+    ids = _make_stops(client, 3)
+    client.post("/api/routes/confirm", json={"confirmed_sequence": [ids[2]]})
+    listing = client.get("/api/stops").json()
+    assert listing[0]["id"] == ids[2]
+    assert listing[0]["sequence_number"] == 1
+    # Remaining two keep their mutable `order` tiebreak.
+    assert {s["id"] for s in listing[1:]} == {ids[0], ids[1]}

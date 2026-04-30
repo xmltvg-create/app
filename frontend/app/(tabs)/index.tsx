@@ -78,7 +78,7 @@ export default function RouteScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, arriveAtStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction } = useStopsStore();
+  const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, arriveAtStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction, confirmRoute } = useStopsStore();
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -1256,6 +1256,26 @@ export default function RouteScreen() {
       }
     }
     setShowAlgorithmPicker(false);
+
+    // Lock the current optimised sequence into the DB so GET /api/stops
+    // keeps returning it in this exact order for the rest of the route —
+    // even if a re-optimise in the background reshuffles the mutable
+    // `order` field. Fire-and-forget: a flaky network must never block
+    // the driver from starting navigation, so we kick this off, wait
+    // briefly, then continue regardless of the outcome.
+    try {
+      const confirmIds = stops.map((s) => s.id);
+      if (confirmIds.length > 0) {
+        const ok = await confirmRoute(confirmIds);
+        if (!ok) {
+          const err = useStopsStore.getState().lastFetchError;
+          console.warn('[startNavigation] confirmRoute failed, starting anyway:', err?.message);
+        }
+      }
+    } catch (e) {
+      console.warn('[startNavigation] confirmRoute threw, starting anyway:', e);
+    }
+
     setViewMode('navigating');
     setSidebarExpanded(false);
 
