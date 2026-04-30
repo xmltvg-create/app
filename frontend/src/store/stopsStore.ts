@@ -657,12 +657,28 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }
       if (gps?.accuracy_m !== undefined) body.accuracy_m = gps.accuracy_m;
 
-      const response = await authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const t0 = Date.now();
+      // Race the fetch against a 10s timeout — a hung fetch (DNS/TLS/proxy
+      // black-hole) would otherwise produce exactly the symptoms the driver
+      // reports: optimistic tick → silent revert (because something else
+      // refetches /api/stops in the meantime) → no error alert.
+      const TIMEOUT_MS = 10_000;
+      const response = await Promise.race([
+        authFetch(`${BACKEND_URL}/api/stops/${id}/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        new Promise<Response>((_, rej) =>
+          setTimeout(() => rej(new Error(`HUNG_FETCH after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)
+        ),
+      ]);
+      const dtMs = Date.now() - t0;
       if (response.ok) {
+        Alert.alert(
+          'Delivered SUCCESS ✓',
+          `HTTP 200 in ${dtMs}ms\nURL: ${BACKEND_URL}/api/stops/${id.slice(0, 8)}…/complete`,
+        );
         const updatedStop = await response.json();
         set((state) => ({
           stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
