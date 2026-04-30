@@ -60,6 +60,12 @@ except Exception as _pyvrp_exc:
     PYVRP_AVAILABLE = False
     PYVRP_IMPORT_ERROR = str(_pyvrp_exc)
 
+# Shared coord-clustering wrapper — gives every TSP solver in the pipeline
+# (OR-Tools, LKH, VROOM, ILS, GA…) the same same-doorstep super-node
+# protection that PyVRP gets internally. Without this, the "Zero-Cost
+# Interleaving" bug was reachable through any fallback path.
+from solvers.coord_clustering import cluster_aware_solve  # noqa: E402
+
 # Self-heal: if the LKH binary is missing (the case in the production Docker
 # image), trigger a background compile. When it finishes, flip LKH_AVAILABLE
 # back to True so subsequent /api/benchmark requests include LKH again.
@@ -5482,13 +5488,19 @@ async def optimize_route(
                 traffic_info = f", traffic={tmult:.2f}x@{dep_hour}:00"
                 logger.info("Traffic-aware: applied %.2fx multiplier for hour %d", tmult, dep_hour)
 
-            indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+            indices = cluster_aware_solve(
+                vroom_tsp_solve, solver_matrix, start_index, stops,
+                exploration_level=5,
+            )
 
             # LKH post-processing: refine VROOM's solution with gold-standard TSP heuristic
             pre_cost = calculate_route_distance(indices, solver_matrix)
             if LKH_AVAILABLE:
                 try:
-                    lkh_indices = lkh_tsp_solve(solver_matrix, depot=start_index, runs=5, time_limit_seconds=10)
+                    lkh_indices = cluster_aware_solve(
+                        lkh_tsp_solve, solver_matrix, start_index, stops,
+                        runs=5, time_limit_seconds=10,
+                    )
                     lkh_cost = calculate_route_distance(lkh_indices, solver_matrix)
                     # Use LKH result only if it's actually better
                     if lkh_cost < pre_cost:
@@ -5596,7 +5608,10 @@ async def optimize_route(
             try:
                 ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
                 solver_matrix = duration_matrix if duration_matrix else distance_matrix
-                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=ortools_time_ms)
+                indices = cluster_aware_solve(
+                    ortools_tsp_solve, solver_matrix, start_index, stops,
+                    time_limit_ms=ortools_time_ms,
+                )
                 optimized_stops = [stops[i] for i in indices]
                 reasoning = f"PyVRP failed ({str(e)[:60]}), OR-Tools fallback"
             except Exception:
@@ -5611,12 +5626,14 @@ async def optimize_route(
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
             ortools_time_ms = max(2000, min(30000, 2000 + len(stops) * 80))
             # Stage 1: VROOM — fast construction heuristic (~100ms)
-            vroom_indices = vroom_tsp_solve(solver_matrix, depot=start_index, exploration_level=5)
+            vroom_indices = cluster_aware_solve(
+                vroom_tsp_solve, solver_matrix, start_index, stops,
+                exploration_level=5,
+            )
             vroom_cost = calculate_route_distance(vroom_indices, solver_matrix)
             # Stage 2: OR-Tools GLS warm-started from VROOM solution
-            ortools_indices = ortools_tsp_solve(
-                solver_matrix,
-                depot=start_index,
+            ortools_indices = cluster_aware_solve(
+                ortools_tsp_solve, solver_matrix, start_index, stops,
                 time_limit_ms=ortools_time_ms,
                 initial_indices=vroom_indices,
             )
@@ -5692,14 +5709,20 @@ async def optimize_route(
             if not LKH_AVAILABLE:
                 raise RuntimeError("LKH not available")
             solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
-            indices = lkh_tsp_solve(solver_matrix, depot=start_index, runs=5, time_limit_seconds=15)
+            indices = cluster_aware_solve(
+                lkh_tsp_solve, solver_matrix, start_index, stops,
+                runs=5, time_limit_seconds=15,
+            )
             optimized_stops = [stops[i] for i in indices]
             reasoning = f"LKH-3 (Lin-Kernighan-Helsgott, {len(stops)} stops)"
         except Exception as e:
             logger.warning("LKH failed, falling back to OR-Tools: %s", e)
             try:
                 solver_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
-                indices = ortools_tsp_solve(solver_matrix, depot=start_index, time_limit_ms=max(2000, len(stops) * 80))
+                indices = cluster_aware_solve(
+                    ortools_tsp_solve, solver_matrix, start_index, stops,
+                    time_limit_ms=max(2000, len(stops) * 80),
+                )
                 optimized_stops = [stops[i] for i in indices]
                 reasoning = f"LKH failed ({str(e)[:50]}), OR-Tools fallback"
             except Exception:

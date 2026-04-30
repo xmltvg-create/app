@@ -14,6 +14,25 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Zero-Cost Interleaving — defence in depth across all solvers** (2026-04-30):
+  - PyVRP's snap fix in `_coord_key` (5 dp ≈ 1.1m) prevented HGS from interleaving same-doorstep parcels, but OR-Tools, LKH and VROOM (used as fallbacks when PyVRP fails) had NO clustering at all — the bug was still reachable through any fallback path.
+  - Lifted the snap-cluster-expand pipeline into a shared module `backend/solvers/coord_clustering.py` exposing `cluster_aware_solve(solver_fn, matrix, depot, stops, **kwargs)`. Wraps any `(matrix, depot, **kw) -> List[int]` solver with: (1) snap stops to 5dp, (2) collapse same-bucket stops into super-nodes, (3) call solver on reduced matrix, (4) expand members consecutively in input order. Depot is never merged. Warm-start `initial_indices` is silently dropped when clustering kicks in (instead of corrupting the seed).
+  - Wrapped 4 fallback call sites in `server.py`: PyVRP-failure → OR-Tools, the dedicated VROOM-only path (+LKH refinement), the VROOM+OR-Tools 2-stage pipeline, and the LKH algorithm path (+ its OR-Tools fallback).
+  - Tests: 12 new `test_coord_clustering.py` + 2 new `test_pyvrp_duplicate_coords.py` jitter tests + 12 pre-existing PyVRP duplicate-coord tests. **38/38 pure-solver tests green.**
+  - Files: `backend/solvers/coord_clustering.py` (new), `backend/server.py`, `backend/tests/test_coord_clustering.py` (new).
+
+- [x] **Same-doorstep camera & route-fetch short-circuit** (2026-04-30):
+  - When `moveToNextStop` advances to a leg whose `(lat, lng)` snaps to the same 5dp bucket as the just-completed stop, skip the OSRM `fetchResetRoute` call, the `setLiveRoute` update, and the duplicate "Next: …" voice prompt. Just bump `currentLegIndex`. Eliminates the brief camera tilt / re-fit / re-zoom for a 0-metre move and avoids a wasted OSRM round-trip per parcel-in-cluster.
+  - Pushed in OTA `cc8a7802-8dbb-4fab-b8d0-482860263b5f` alongside the PyVRP coord snap.
+  - Files: `frontend/app/(tabs)/index.tsx`.
+
+- [x] **Loud multi-parcel UX in nav panel** (2026-04-30):
+  - Amber warning banner above the stop row when `colocatedCount > 1`: "MULTIPLE PARCELS AT THIS ADDRESS · Parcel N/M · {weight} kg · #{stop-id-prefix}" + progress dots (green=delivered, amber=current, grey=pending). Minimal-mode badge changed from `x2` to `1/2`.
+  - "Stay-here" voice + amber toast when next pending stop shares coords with the just-delivered one — toast lingers 4.5s instead of 1.5s and uses an amber pill variant of `resumeToast`.
+  - Files: `frontend/src/components/route/NavigationPanel.tsx`, `frontend/app/(tabs)/index.tsx`.
+
+
+
 - [x] **Dead-tap diagnostic: full `dbg()` instrumentation of `completeStop` pipeline** (2026-04-30):
   - Android RN drops `Alert.alert()` calls fired in the same JS tick (only the first displays). Previous diagnostic alerts in `stopsStore.completeStop` were silently swallowed, leaving the team blind to where the silent failure occurred.
   - Replaced all 7 remaining `Alert.alert(...)` calls inside `completeStop` (entry probe, HTTP 200, 5xx/queue, 4xx fail, PUT fallback success/fail/throw, network error) with `dbg(...)` calls that route to the on-screen `DebugOverlay`.
