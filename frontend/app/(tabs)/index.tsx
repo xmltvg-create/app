@@ -34,6 +34,7 @@ import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler'
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
+import { dbg } from '../../src/components/DebugOverlay';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -1575,16 +1576,7 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
-    // Console-only canary (Alert.alert here was suppressing every subsequent
-    // Alert in the chain — Android RN drops Alerts fired in the same JS tick).
-    const _activeStopId = navigationData?.legs?.[currentLegIndex]?.to_stop?.id ?? '(no active stop)';
-    console.log('[DELIVER_TAP_FIRED]', {
-      ts: Date.now(),
-      currentLegIndex,
-      legsLen: navigationData?.legs?.length,
-      activeStopId: _activeStopId,
-      uncompletedCount: stops.filter((s) => !s.completed).length,
-    });
+    dbg('TAP', `delivered btn currentLeg=${currentLegIndex} legs=${navigationData?.legs?.length ?? 0}`);
 
     // RESOLVE TARGET STOP — robust to navigationData being null/empty/out-of-bounds.
     // Previous code did `if (!currentLeg?.to_stop) return;` which SILENTLY swallowed the
@@ -1622,10 +1614,6 @@ export default function RouteScreen() {
     // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
     // to every tap of the Delivered / green-tick button.
     markPending(stopId, true);
-    // Phase 0 — pass the current GPS fix so the backend can later learn the
-    // actual driveway/door side from the offset between geocoded centroid and
-    // observed delivery point. Best-effort: the store and backend both treat
-    // missing fields as "no signal", never an error.
     const gps = currentLocation
       ? {
           lat: currentLocation.coords.latitude,
@@ -1633,26 +1621,15 @@ export default function RouteScreen() {
           accuracy_m: currentLocation.coords.accuracy ?? undefined,
         }
       : undefined;
-    // Hard diagnostic — if `completeStop` is undefined or throws synchronously
-    // we want to SEE it, not silently swallow it. The previous code used
-    // `completeStop(...).finally(...)` which means a TypeError on `.finally`
-    // (when completeStop returns undefined) would fire as a rejected promise
-    // with no visible surface in production builds.
-    Alert.alert(
-      'BEFORE completeStop',
-      `typeof=${typeof completeStop}\nstopId=${stopId.slice(0, 8)}…`,
-    );
+    dbg('CALL', `completeStop typeof=${typeof completeStop} stopId=${stopId.slice(0, 8)}…`);
     try {
       const _result = completeStop(stopId, gps);
-      Alert.alert(
-        'completeStop CALL RETURNED',
-        `kind=${_result && typeof (_result as any).then === 'function' ? 'Promise' : String(_result)}`,
-      );
+      dbg('RET', `kind=${_result && typeof (_result as any).then === 'function' ? 'Promise' : String(_result)}`);
       Promise.resolve(_result)
-        .catch((e: any) => Alert.alert('completeStop REJECTED', String(e?.message || e)))
+        .catch((e: any) => dbg('REJ', String(e?.message || e)))
         .finally(() => markPending(stopId, false));
     } catch (syncErr: any) {
-      Alert.alert('completeStop THREW SYNC', String(syncErr?.message || syncErr));
+      dbg('THROW', String(syncErr?.message || syncErr));
       markPending(stopId, false);
     }
     syncNavCompletion(stopId, true);
