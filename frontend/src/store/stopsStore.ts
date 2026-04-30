@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { dbg } from '../components/DebugOverlay';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { enqueue, flush, getQueuedIds, removeById as removeQueuedById, getQueuedActions, type QueueAction } from '../utils/syncQueue';
 
@@ -644,7 +643,6 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     // [DELIVER_TAP_FIRED] log + Alert did fire, then `completeStop` is being
     // shadowed by a stale closure or destructure-time undefined — which means
     // we need to fix the binding in the component.
-    dbg('STORE', `completeStop ENTER id=${id.slice(0, 8)} url=${BACKEND_URL ? 'OK' : 'EMPTY!'}`);
 
     // Optimistic update — instant UI response
     const prev = get().stops;
@@ -664,8 +662,6 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }
       if (gps?.accuracy_m !== undefined) body.accuracy_m = gps.accuracy_m;
 
-      const t0 = Date.now();
-      dbg('FETCH', `POST /api/stops/${id.slice(0, 8)}/complete gps=${gps ? 'Y' : 'N'}`);
       // Race the fetch against a 10s timeout — a hung fetch (DNS/TLS/proxy
       // black-hole) would otherwise produce exactly the symptoms the driver
       // reports: optimistic tick → silent revert (because something else
@@ -681,9 +677,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
           setTimeout(() => rej(new Error(`HUNG_FETCH after ${TIMEOUT_MS}ms`)), TIMEOUT_MS)
         ),
       ]);
-      const dtMs = Date.now() - t0;
       if (response.ok) {
-        dbg('OK', `HTTP200 ${dtMs}ms /complete`);
         const updatedStop = await response.json();
         set((state) => ({
           stops: state.stops.map((s) => (s.id === id ? updatedStop : s)),
@@ -693,7 +687,6 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         flush(authFetch, BACKEND_URL).catch(() => {});
       } else if (response.status >= 500 || response.status === 408 || response.status === 429) {
         // Server-side transient error — queue for retry instead of reverting.
-        dbg('QUEUE', `5xx/408/429 status=${response.status} → enqueued`);
         await enqueue({ id, op: 'complete' });
       } else {
         // Client error (4xx except transients) — server disagrees.
@@ -714,7 +707,6 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
           },
         });
         console.warn('[completeStop] server rejected', response.status, detail);
-        dbg('FAIL', `4xx status=${response.status} ${detail.slice(0, 60)} → trying PUT fallback`);
         // Cross-deploy fallback: try the generic PUT /stops/{id} with completed:true.
         // This endpoint has shipped to every backend revision since the start of
         // the project, so even if a stale production pod 404s on /complete the
@@ -731,19 +723,13 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
               stops: state.stops.map((s) => (s.id === id ? fbStop : s)),
               lastFetchError: null,
             }));
-            dbg('PUT_OK', 'PUT fallback succeeded');
-          } else {
-            let fbDetail = '';
-            try { fbDetail = (await fb.text()).slice(0, 200); } catch { /* ignore */ }
-            dbg('PUT_FAIL', `PUT status=${fb.status} ${fbDetail.slice(0, 60)}`);
           }
-        } catch (fbErr: any) {
-          dbg('PUT_THROW', String(fbErr?.message || fbErr).slice(0, 80));
+        } catch {
+          /* swallow fallback errors — primary error is already in lastFetchError */
         }
       }
-    } catch (netErr: any) {
+    } catch {
       // Network error (offline, DNS fail, timeout) — queue + keep optimistic state.
-      dbg('NETERR', String(netErr?.message || netErr).slice(0, 100));
       await enqueue({ id, op: 'complete' });
     }
   },

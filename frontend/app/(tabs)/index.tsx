@@ -34,7 +34,6 @@ import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler'
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
-import { dbg } from '../../src/components/DebugOverlay';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -1576,8 +1575,6 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
-    dbg('TAP', `delivered btn currentLeg=${currentLegIndex} legs=${navigationData?.legs?.length ?? 0}`);
-
     // RESOLVE TARGET STOP — robust to navigationData being null/empty/out-of-bounds.
     // Previous code did `if (!currentLeg?.to_stop) return;` which SILENTLY swallowed the
     // tap when the user advanced past the last leg, when the leg shape didn't include a
@@ -1592,49 +1589,36 @@ export default function RouteScreen() {
     const currentLeg = navigationData?.legs[currentLegIndex];
     const fallbackStop = stops.find((s) => !s.completed);
     const targetStop = currentLeg?.to_stop ?? fallbackStop;
-    dbg('RES', `tgt=${targetStop ? targetStop.id.slice(0,8) : 'NONE'} hasLeg=${!!currentLeg?.to_stop} hasFb=${!!fallbackStop} stopsLen=${stops.length}`);
     if (!targetStop) {
-      dbg('BAIL', `no target — uncomp=${stops.filter((s) => !s.completed).length} stops=${stops.length}`);
+      console.warn('[handleMarkDelivered] no target stop available', {
+        currentLegIndex,
+        legsLen: navigationData?.legs?.length,
+        uncompletedCount: stops.filter((s) => !s.completed).length,
+      });
       return;
     }
     const stopId = targetStop.id;
 
-    try {
-      // Save to undo history
-      setUndoHistory(prev => [...prev, {
-        type: 'delivered',
-        legIndex: currentLegIndex,
-        stopId,
-      }]);
-      dbg('UNDO', 'history saved');
+    // Save to undo history
+    setUndoHistory(prev => [...prev, {
+      type: 'delivered',
+      legIndex: currentLegIndex,
+      stopId,
+    }]);
 
-      // Fire-and-forget — the store does an optimistic update then PATCHes the server in
-      // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
-      // to every tap of the Delivered / green-tick button.
-      markPending(stopId, true);
-      dbg('MP', 'markPending(true) ok');
-    } catch (preErr: any) {
-      dbg('PRE_THROW', String(preErr?.message || preErr).slice(0, 80));
-      return;
-    }
-
+    // Fire-and-forget — the store does an optimistic update then PATCHes the server in
+    // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
+    // to every tap of the Delivered / green-tick button.
+    markPending(stopId, true);
     const gps = currentLocation
       ? {
           lat: currentLocation.latitude,
           lng: currentLocation.longitude,
         }
       : undefined;
-    dbg('CALL', `completeStop typeof=${typeof completeStop} stopId=${stopId.slice(0, 8)}…`);
-    try {
-      const _result = completeStop(stopId, gps);
-      dbg('RET', `kind=${_result && typeof (_result as any).then === 'function' ? 'Promise' : String(_result)}`);
-      Promise.resolve(_result)
-        .catch((e: any) => dbg('REJ', String(e?.message || e)))
-        .finally(() => markPending(stopId, false));
-    } catch (syncErr: any) {
-      dbg('THROW', String(syncErr?.message || syncErr));
-      markPending(stopId, false);
-    }
+    Promise.resolve(completeStop(stopId, gps))
+      .catch((e: any) => console.warn('[handleMarkDelivered] completeStop rejected', e))
+      .finally(() => markPending(stopId, false));
     syncNavCompletion(stopId, true);
 
     // Was this stop one of several at the same doorstep? If so, count how

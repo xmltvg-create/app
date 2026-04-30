@@ -6,7 +6,6 @@ import { AuthProvider } from '../src/context/AuthContext';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import * as Updates from 'expo-updates';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
-import { DebugOverlay } from '../src/components/DebugOverlay';
 
 // Boot-time invariant: every API call in the app reads
 // `process.env.EXPO_PUBLIC_BACKEND_URL`, replaced inline at bundle time
@@ -158,7 +157,6 @@ export default function RootLayout() {
               <Text style={styles.otaBannerText}>{otaStatus}</Text>
             </View>
           )}
-          <DebugOverlay enabled={true} />
         </AuthProvider>
       </ErrorBoundary>
     </GestureHandlerRootView>
