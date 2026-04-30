@@ -14,6 +14,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **DB**: MongoDB (`stops`, `route_history`)
 
 
+- [x] **Dead-tap diagnostic: full `dbg()` instrumentation of `completeStop` pipeline** (2026-04-30):
+  - Android RN drops `Alert.alert()` calls fired in the same JS tick (only the first displays). Previous diagnostic alerts in `stopsStore.completeStop` were silently swallowed, leaving the team blind to where the silent failure occurred.
+  - Replaced all 7 remaining `Alert.alert(...)` calls inside `completeStop` (entry probe, HTTP 200, 5xx/queue, 4xx fail, PUT fallback success/fail/throw, network error) with `dbg(...)` calls that route to the on-screen `DebugOverlay`.
+  - Added a `FETCH` probe right before the actual `authFetch` so we can distinguish "never reached fetch" from "fetch hung / threw".
+  - Pushed OTA update to `production` branch — Update group `044616ab-1c1a-49a6-ab23-05577392da20`. User needs to force-close app twice on the EAS APK to pull the new bundle.
+  - Files: `frontend/src/store/stopsStore.ts`.
+
+
 - [x] **Deploy fix #2: real EOVERRIDE root cause from actual build logs** (2026-04-29):
   - Got actual `eas-apk-build` logs from user. The pipeline failure trace:
     1. **Step 3b** of Emergent's deploy pipeline auto-rewrites `package.json`: `Fixed dependencies: @react-native-async-storage/async-storage@^1.24.0`. Emergent forces async-storage to pre-KMP v1.x to avoid needing an extra Maven repo on Android (Step 6c: "AsyncStorage v1.24.0 (pre-KMP) - no extra Maven repo needed").
