@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { enqueue, flush, getQueuedIds, removeById as removeQueuedById, getQueuedActions, type QueueAction } from '../utils/syncQueue';
 
@@ -671,6 +672,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         flush(authFetch, BACKEND_URL).catch(() => {});
       } else if (response.status >= 500 || response.status === 408 || response.status === 429) {
         // Server-side transient error — queue for retry instead of reverting.
+        Alert.alert('Delivered queued (server busy)', `HTTP ${response.status} on /complete — retrying in background.`);
         await enqueue({ id, op: 'complete' });
       } else {
         // Client error (4xx except transients) — server disagrees.
@@ -691,6 +693,10 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
           },
         });
         console.warn('[completeStop] server rejected', response.status, detail);
+        Alert.alert(
+          `Delivered FAILED (HTTP ${response.status})`,
+          `/api/stops/${id.slice(0, 8)}…/complete\n\n${detail || '(no body)'}\n\nTrying PUT fallback…`,
+        );
         // Cross-deploy fallback: try the generic PUT /stops/{id} with completed:true.
         // This endpoint has shipped to every backend revision since the start of
         // the project, so even if a stale production pod 404s on /complete the
@@ -707,11 +713,22 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
               stops: state.stops.map((s) => (s.id === id ? fbStop : s)),
               lastFetchError: null,
             }));
+            Alert.alert('Delivered (via PUT fallback) ✓', 'The /complete endpoint failed but the generic PUT succeeded.');
+          } else {
+            let fbDetail = '';
+            try { fbDetail = (await fb.text()).slice(0, 200); } catch { /* ignore */ }
+            Alert.alert(`PUT fallback ALSO failed (HTTP ${fb.status})`, fbDetail || '(no body)');
           }
-        } catch { /* swallow — surfaced via lastFetchError above */ }
+        } catch (fbErr: any) {
+          Alert.alert('PUT fallback threw', String(fbErr?.message || fbErr));
+        }
       }
-    } catch {
+    } catch (netErr: any) {
       // Network error (offline, DNS fail, timeout) — queue + keep optimistic state.
+      Alert.alert(
+        'Delivered: NETWORK ERROR',
+        `${String(netErr?.message || netErr)}\n\nQueued for retry. Optimistic tick kept.`,
+      );
       await enqueue({ id, op: 'complete' });
     }
   },
