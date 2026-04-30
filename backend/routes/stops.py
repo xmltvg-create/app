@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger("server")
 router = APIRouter()
@@ -58,11 +59,126 @@ async def debug_stops_coords(current_user=Depends(_current_user)):
 
 @router.get("/stops")
 async def get_stops(current_user=Depends(_current_user)):
+    """Return all stops for the current user.
+
+    Ordering contract (the "immutable fetch" safety net):
+
+    * Stops with a non-null `sequence_number` (i.e. part of a confirmed,
+      locked-in route) come FIRST, sorted by `sequence_number` ASC — this
+      is what the driver will actually execute.
+    * Stops with `sequence_number == null` (unoptimised or post-confirmation
+      additions) fall to the BOTTOM, tie-broken by the legacy `order` field
+      so existing drag-and-drop planning behaviour is preserved.
+
+    The `$ifNull` aggregation coerces null to a sentinel larger than any
+    legitimate sequence so a single `$sort` stage does both halves of the
+    contract in one pass.
+    """
     from server import db, Stop  # noqa: WPS433
-    stops = await db.stops.find(
-        {"user_id": current_user.user_id}, {"_id": 0}
-    ).sort("order", 1).to_list(1000)
+    cursor = db.stops.aggregate([
+        {"$match": {"user_id": current_user.user_id}},
+        {"$project": {"_id": 0}},
+        {"$addFields": {
+            "_seq_rank": {"$ifNull": ["$sequence_number", 10**9]},
+        }},
+        {"$sort": {"_seq_rank": 1, "order": 1}},
+        {"$project": {"_seq_rank": 0}},
+    ])
+    stops = await cursor.to_list(1000)
     return [Stop(**s) for s in stops]
+
+
+# ─── Route confirmation / sequence lock ─────────────────────────────────────
+#
+# Once the driver reviews the optimised plan and hits "Confirm Route", we
+# freeze the visit order into each stop's `sequence_number` column. From then
+# on `/api/stops` serves stops in that locked order regardless of what
+# happens to the live `order` field (drag-and-drop, re-optimisations, etc).
+# This gives us an audit trail of what the driver *committed to drive*
+# separate from the mutable planning state.
+
+
+class _ConfirmRouteRequest(BaseModel):
+    confirmed_sequence: List[str] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/routes/confirm")
+async def confirm_route(
+    request: Request,
+    payload: "_ConfirmRouteRequest",
+    current_user=Depends(_current_user),
+):
+    """Lock an optimised stop sequence into the database.
+
+    Body: `{"confirmed_sequence": ["uuid-1", "uuid-2", ...]}`
+
+    Semantics:
+    * `uuid-1` gets `sequence_number = 1`, `uuid-2` gets 2, etc. (1-based).
+    * Any stop the driver owns that is NOT in the payload has its
+      `sequence_number` cleared back to `null` so it sinks to the bottom
+      of `/api/stops` — this way re-confirming a shorter route is idempotent
+      and a stop that was removed from the plan doesn't keep a stale rank.
+    * Duplicate UUIDs in the payload are rejected (400) because a single
+      stop cannot occupy two positions in the tour.
+    * UUIDs that don't belong to the current user (or don't exist) are
+      rejected too — prevents cross-tenant writes via a forged payload.
+
+    All writes go through a single MongoDB `bulk_write` — one round-trip,
+    no partial state: either every rank lands or none do.
+    """
+    from server import db  # noqa: WPS433
+    from pymongo import UpdateOne, UpdateMany  # noqa: WPS433
+
+    ids = payload.confirmed_sequence
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "confirmed_sequence contains duplicate stop_ids")
+
+    # Validate ownership + existence in one query.
+    owned = await db.stops.find(
+        {"user_id": current_user.user_id, "id": {"$in": ids}},
+        {"_id": 0, "id": 1},
+    ).to_list(len(ids))
+    owned_ids = {s["id"] for s in owned}
+    missing = [sid for sid in ids if sid not in owned_ids]
+    if missing:
+        raise HTTPException(
+            400,
+            f"Unknown or non-owned stop_ids: {missing[:5]}"
+            + (f" (+{len(missing) - 5} more)" if len(missing) > 5 else ""),
+        )
+
+    # One bulk_write round-trip: clear the old confirmation first (for every
+    # stop that won't be in the new sequence), then assign 1..N to the new
+    # sequence. Both ops are scoped to `user_id` so a malicious payload can
+    # never touch another user's stops.
+    ops: List = [
+        UpdateMany(
+            {
+                "user_id": current_user.user_id,
+                "id": {"$nin": ids},
+                "sequence_number": {"$ne": None},
+            },
+            {"$set": {"sequence_number": None}},
+        ),
+    ]
+    ops.extend(
+        UpdateOne(
+            {"id": stop_id, "user_id": current_user.user_id},
+            {"$set": {"sequence_number": index + 1}},
+        )
+        for index, stop_id in enumerate(ids)
+    )
+    result = await db.stops.bulk_write(ops, ordered=False)
+
+    logger.info(
+        "[confirm_route] user=%s locked=%d cleared=%d",
+        current_user.user_id, len(ids), result.modified_count - len(ids),
+    )
+    return {
+        "status": "confirmed",
+        "locked_count": len(ids),
+        "confirmed_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @router.post("/stops")

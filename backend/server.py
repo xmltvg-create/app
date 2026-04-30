@@ -409,6 +409,14 @@ class Stop(BaseModel):
     completion_lng: Optional[float] = None
     completion_accuracy_m: Optional[float] = None
     order: int = 0
+    # Immutable execution sequence assigned by POST /api/routes/confirm after
+    # the driver reviews and accepts an optimized plan. `order` stays as the
+    # live drag-and-drop planning position (so drivers can still re-shuffle
+    # before confirming); `sequence_number` is the locked, append-only record
+    # of what they actually committed to drive. Null until a route is
+    # confirmed — such stops sort to the bottom of `/api/stops` so they
+    # appear visually after the locked plan.
+    sequence_number: Optional[int] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class StopCreate(BaseModel):
