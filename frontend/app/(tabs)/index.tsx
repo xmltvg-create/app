@@ -1575,17 +1575,9 @@ export default function RouteScreen() {
   };
 
   const handleMarkDelivered = async () => {
-    // ── ON-SCREEN PROOF-OF-EXECUTION (mobile, no DevTools) ───────────────
-    // Native blocking dialog as the absolute first statement, before any
-    // guards / awaits / early returns. If this dialog does NOT appear when
-    // the driver taps the button, the tap is being eaten before reaching
-    // this handler (parent gesture stealing or an overlay covering the
-    // hit-rect). If it DOES appear but the stop doesn't complete, the bug
-    // is below this line in the store/network layer.
+    // Console-only canary (Alert.alert here was suppressing every subsequent
+    // Alert in the chain — Android RN drops Alerts fired in the same JS tick).
     const _activeStopId = navigationData?.legs?.[currentLegIndex]?.to_stop?.id ?? '(no active stop)';
-    Alert.alert('TAP REGISTERED', `Active Stop ID: ${_activeStopId}`);
-
-    // Keep the structured log too for adb logcat triage when alerts are too noisy.
     console.log('[DELIVER_TAP_FIRED]', {
       ts: Date.now(),
       currentLegIndex,
