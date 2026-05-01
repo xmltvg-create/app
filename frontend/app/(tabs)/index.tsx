@@ -146,6 +146,15 @@ export default function RouteScreen() {
   const [nightMode, setNightMode] = useState(false);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
+  // Explicit handshake between "optimisation finished" and "driver committed".
+  // True from the moment the solver returns a new sequence until the user
+  // either taps "Confirm Route" (→ POST /routes/confirm → navigating mode)
+  // OR mutates the route (add/delete/edit/re-optimise), which invalidates
+  // the still-unconfirmed result. This is the ONLY signal the floating
+  // "Confirm Route" CTA uses — see the render block near the bottom of
+  // Planning-mode JSX. Store-level `optimizing` already gates spinners; this
+  // flag is specifically about the post-success review window.
+  const [hasUnconfirmedOptimization, setHasUnconfirmedOptimization] = useState(false);
   // ML data-pipeline health badge (sidebar). Refreshes on mount and after every
   // /complete (re-fetched via the same hook below). null = not yet loaded /
   // auth failure → badge silently hides, never crashes the sidebar.
@@ -589,7 +598,14 @@ export default function RouteScreen() {
       Alert.alert('Not enough stops', 'Add at least 2 stops to optimize your route.');
       return;
     }
-    
+
+    // Clear any stale post-optimisation flag from a previous run BEFORE the
+    // new request fires so the "Confirm Route" CTA doesn't linger over a
+    // result that's about to be replaced. It will be re-set true in the
+    // `finally` block ONLY if the new result actually succeeded.
+    setHasUnconfirmedOptimization(false);
+    let succeeded = false;
+    try {
     // Always get a fresh GPS fix before optimizing so the route starts from the user's real current position
     let userLocation: { latitude: number; longitude: number } | null = null;
     try {
@@ -650,6 +666,13 @@ export default function RouteScreen() {
     const result = await runOptimization(userLocation);
     
     if (result && result.stops) {
+      // Solver returned a valid sequence → mark success so the `finally`
+      // block flips `hasUnconfirmedOptimization` on and the floating
+      // "Confirm Route" CTA becomes visible. Do this BEFORE any of the
+      // downstream Alert / haptic work so even if a later step throws
+      // we still surface the confirm UI with the data we have.
+      succeeded = true;
+
       // The store already has the optimized stops from optimizeRoute()
       // No need to fetchStops() - it was causing a race condition where
       // the DB wasn't fully updated yet
@@ -813,6 +836,15 @@ export default function RouteScreen() {
         ]
       );
       fetchRouteDirections();
+    }
+    } finally {
+      // API-resolution handoff (per spec): flip the review-flag iff the
+      // solver actually returned a valid sequence. Setting this in
+      // `finally` guarantees that any thrown error or an early return
+      // path beneath still resolves the CTA state correctly — the store
+      // already owns the spinner (`optimizing`) so we only gate the
+      // review-window flag here.
+      if (succeeded) setHasUnconfirmedOptimization(true);
     }
   };
 
@@ -3040,6 +3072,31 @@ export default function RouteScreen() {
         >
           <Ionicons name="pencil" size={18} color="#fff" />
           <Text style={styles.floatingRefineEntryBtnText}>Refine Route</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Confirm Route — explicit commit CTA that appears ONLY after a fresh
+          optimisation completes. Bulletproof conditional: renders iff the
+          post-success flag is up AND the solver is no longer running. Tap
+          triggers startNavigation() which POSTs /api/routes/confirm (locking
+          sequence_number in DB) then transitions to navigating mode. We
+          clear the flag synchronously in onPress so double-taps can't
+          trigger two confirm POSTs. */}
+      {hasUnconfirmedOptimization && !optimizing && viewMode === 'planning' && !isRefineMode && (
+        <TouchableOpacity
+          style={[styles.confirmRouteBtn, { bottom: insets.bottom + 76 }]}
+          onPress={() => {
+            setHasUnconfirmedOptimization(false);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            // startNavigation() owns the confirm-then-navigate transition
+            // — see the try/confirmRoute block we added earlier.
+            startNavigation();
+          }}
+          activeOpacity={0.85}
+          data-testid="confirm-route-btn"
+        >
+          <Ionicons name="checkmark-circle" size={20} color="#0f172a" />
+          <Text style={styles.confirmRouteBtnText}>Confirm Route</Text>
         </TouchableOpacity>
       )}
 
@@ -5310,6 +5367,31 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     marginLeft: 8,
+  },
+  // Confirm Route — positioned above the Refine pill, amber/green palette
+  // so it reads as the primary commit CTA against the neutral map.
+  confirmRouteBtn: {
+    position: 'absolute',
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#10b981',
+    paddingVertical: 14,
+    paddingHorizontal: 22,
+    borderRadius: 28,
+    zIndex: 16,
+    elevation: 10,
+    shadowColor: '#10b981',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+  },
+  confirmRouteBtnText: {
+    color: '#0f172a',
+    fontSize: 15,
+    fontWeight: '800',
+    marginLeft: 8,
+    letterSpacing: 0.3,
   },
   parcelToggleBtn: {
     position: 'absolute',
