@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useCallback, useMemo, useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,12 +9,21 @@ import {
   RefreshControl,
   FlatList,
   TextInput,
+  LayoutAnimation,
+  Platform,
+  UIManager,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 // Swipeable disabled due to potential React 19 compatibility issues
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
+
+// Android requires an explicit opt-in for LayoutAnimation — without this
+// the shrink-on-complete transition is instantaneous on Android.
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export default function StopsScreen() {
   const { user, reconnect, reconnecting } = useAuth();
@@ -66,6 +75,26 @@ export default function StopsScreen() {
     await fetchStops();
     setRefreshing(false);
   }, [fetchStops]);
+
+  // Shrink/grow animation whenever the count of completed stops changes
+  // (driver taps "Mark Delivered" in the navigation panel, or un-completes
+  // from the detail screen). Fires exactly once per toggle — NOT on every
+  // background refetch — so drag-reorder and filter-typing don't trigger
+  // layout thrash. 250 ms ease-in-out matches the confirmation haptic.
+  const prevCompletedCount = useRef<number | null>(null);
+  useEffect(() => {
+    const n = stops.filter((s) => s.completed).length;
+    if (prevCompletedCount.current !== null && n !== prevCompletedCount.current) {
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(
+          250,
+          LayoutAnimation.Types.easeInEaseOut,
+          LayoutAnimation.Properties.scaleXY,
+        ),
+      );
+    }
+    prevCompletedCount.current = n;
+  }, [stops]);
 
   const handleDelete = (stop: Stop) => {
     Alert.alert(
@@ -128,6 +157,7 @@ export default function StopsScreen() {
           style={[
             styles.stopCard,
             stop.completed && styles.stopCardCompleted,
+            stop.completed && styles.stopCardCompactCompleted,
           ]}
           onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
           activeOpacity={0.8}
@@ -137,11 +167,12 @@ export default function StopsScreen() {
           <View
             style={[
               styles.stopNumber,
+              stop.completed && styles.stopNumberCompact,
               { backgroundColor: stop.completed ? '#10b981' : getPriorityColor(stop.priority) },
             ]}
           >
             {stop.completed ? (
-              <Ionicons name="checkmark" size={18} color="#fff" />
+              <Ionicons name="checkmark" size={14} color="#fff" />
             ) : (
               <Text style={styles.stopNumberText}>{originalIndex + 1}</Text>
             )}
@@ -150,7 +181,14 @@ export default function StopsScreen() {
           {/* Stop Info */}
           <View style={styles.stopInfo}>
             <View style={styles.stopNameRow}>
-              <Text style={[styles.stopName, stop.completed && styles.textCompleted]} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.stopName,
+                  stop.completed && styles.textCompleted,
+                  stop.completed && styles.stopNameCompact,
+                ]}
+                numberOfLines={1}
+              >
                 {stop.address || 'No address'}
               </Text>
               {stop.priority === 'high' && !stop.completed && (
@@ -163,14 +201,20 @@ export default function StopsScreen() {
               )}
             </View>
 
-            {stop.name && (
-              <Text style={[styles.stopAddress, stop.completed && styles.textCompleted]} numberOfLines={1}>
+            {/* Secondary info hidden on completed cards so they visibly shrink
+                from ~96 px → ~44 px once the driver taps "Mark Delivered".
+                The address (above) still shows — that's the only piece the
+                driver needs for the scrollback "what did I already drop?" case. */}
+            {!stop.completed && stop.name && (
+              <Text style={styles.stopAddress} numberOfLines={1}>
                 {stop.name}
               </Text>
             )}
 
-            {/* Meta Info Row — weight · quantity · notes preview · time window */}
-            <View style={styles.metaRow}>
+            {/* Meta Info Row — weight · quantity · notes preview · time window.
+                Omitted entirely once the stop is completed (shrink UX). */}
+            {!stop.completed && (
+              <View style={styles.metaRow}>
               {/* Time Window */}
               {stop.time_window?.start && (
                 <View style={styles.metaItem}>
@@ -206,12 +250,13 @@ export default function StopsScreen() {
                   </Text>
                 </View>
               )}
-            </View>
+              </View>
+            )}
           </View>
 
           {/* Chevron */}
           <View style={styles.chevron}>
-            <Ionicons name="chevron-forward" size={20} color="#475569" />
+            <Ionicons name="chevron-forward" size={stop.completed ? 16 : 20} color="#475569" />
           </View>
         </TouchableOpacity>
       );
@@ -547,6 +592,24 @@ const styles = StyleSheet.create({
   stopCardCompleted: {
     backgroundColor: 'rgba(16, 185, 129, 0.08)',
     borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  // Compact layout applied on top of stopCardCompleted — gives the shrink
+  // effect when the driver taps "Mark Delivered". Smaller padding, smaller
+  // avatar, smaller font, no meta row = card height drops ~96→44 px.
+  stopCardCompactCompleted: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+  },
+  stopNumberCompact: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    marginRight: 10,
+  },
+  stopNameCompact: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   dragHandle: {
     padding: 4,
