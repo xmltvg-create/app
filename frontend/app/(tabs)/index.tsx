@@ -2404,7 +2404,13 @@ export default function RouteScreen() {
     activeStop: geofenceActiveStop,
     driverPosition: currentLocation,
     enabled: isNavigating && viewMode === 'navigating',
-    radiusMeters: 50,
+    // 100 m chosen empirically: 50 m never fired in production because
+    //   (a) geocoded centroid ≠ driveway (typical 20–40 m offset for residential),
+    //   (b) urban GPS accuracy floors at ~15–25 m, and
+    //   (c) drivers tap "Mark Delivered" while still parked 30+ m from the door.
+    // Apple Maps / Google Maps both use ~100 m for "you have arrived" detection,
+    // and the firedRef Set already prevents re-fires from drive-bys on parallel streets.
+    radiusMeters: 100,
     onArrival: (stopId) => {
       // Phase 0 — fire-and-forget: stamp arrival timestamp + arrival GPS
       // (current vehicle position) so we can later learn (a) per-stop

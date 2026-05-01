@@ -284,3 +284,69 @@ def test_get_stops_sorts_confirmed_before_unconfirmed(client):
     assert listing[0]["sequence_number"] == 1
     # Remaining two keep their mutable `order` tiebreak.
     assert {s["id"] for s in listing[1:]} == {ids[0], ids[1]}
+
+
+# ── arrival_method fallback + ML readiness ───────────────────────────────
+
+
+def test_complete_stamps_arrival_fallback_when_geofence_skipped(client):
+    """Tap Delivered without ever crossing the geofence → backstop fires."""
+    sid = client.post("/api/stops", json={
+        "address": "1 Fallback Rd", "name": "fb",
+        "latitude": -27.7, "longitude": 153.7,
+    }).json()["id"]
+
+    resp = client.post(f"/api/stops/{sid}/complete", json={})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["completed"] is True
+    assert body["arrived_at"] is not None
+    assert body["arrival_method"] == "fallback_completion"
+
+    # arrived_at must be ~30 s before completed_at, never after it.
+    from datetime import datetime
+    arr = datetime.fromisoformat(body["arrived_at"].replace("Z", "+00:00"))
+    comp = datetime.fromisoformat(body["completed_at"].replace("Z", "+00:00"))
+    assert 25 <= (comp - arr).total_seconds() <= 35
+
+
+def test_complete_preserves_real_geofence_arrival(client):
+    """If the geofence already fired, /complete must NOT overwrite arrived_at."""
+    sid = client.post("/api/stops", json={
+        "address": "2 Real Rd", "name": "real",
+        "latitude": -27.71, "longitude": 153.71,
+    }).json()["id"]
+    # Real geofence event arrives first.
+    a = client.post(f"/api/stops/{sid}/arrived", json={}).json()
+    real_arrived_at = a["arrived_at"]
+    assert a["arrival_method"] == "geofence"
+
+    c = client.post(f"/api/stops/{sid}/complete", json={}).json()
+    assert c["arrived_at"] == real_arrived_at  # unchanged
+    assert c["arrival_method"] == "geofence"   # unchanged
+
+
+def test_ml_readiness_reports_pipeline_health(client):
+    """Counts pairs by arrival_method and returns a readiness verdict."""
+    # 1 geofence pair
+    s1 = client.post("/api/stops", json={
+        "address": "1 G", "name": "g",
+        "latitude": -27.8, "longitude": 153.8,
+    }).json()["id"]
+    client.post(f"/api/stops/{s1}/arrived", json={})
+    client.post(f"/api/stops/{s1}/complete", json={})
+
+    # 1 fallback pair
+    s2 = client.post("/api/stops", json={
+        "address": "2 F", "name": "f",
+        "latitude": -27.81, "longitude": 153.81,
+    }).json()["id"]
+    client.post(f"/api/stops/{s2}/complete", json={})
+
+    r = client.get("/api/admin/ml/readiness").json()
+    assert r["readiness"] == "insufficient"  # only 2 pairs, well below 50
+    assert r["service_time_pairs"] == 2
+    assert r["service_time_pairs_geofence"] == 1
+    assert r["service_time_pairs_fallback"] == 1
+    assert r["service_time_pairs_last_7d"] == 2
+    assert r["thresholds"]["min_trainable"] == 50

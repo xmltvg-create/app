@@ -405,6 +405,13 @@ class Stop(BaseModel):
     arrival_lat: Optional[float] = None
     arrival_lng: Optional[float] = None
     arrival_accuracy_m: Optional[float] = None
+    # How `arrived_at` was obtained, so the ML service-time learner can
+    # weight or filter samples:
+    #   "geofence"            — driver crossed the 100 m radius (high quality)
+    #   "fallback_completion" — null at /complete time, stamped to
+    #                           completed_at - 30 s (degraded, last-resort)
+    #   None                  — never set (legacy rows or stop not yet completed)
+    arrival_method: Optional[str] = None
     completion_lat: Optional[float] = None
     completion_lng: Optional[float] = None
     completion_accuracy_m: Optional[float] = None

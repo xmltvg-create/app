@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -353,7 +353,8 @@ async def mark_arrived(stop_id: str, request: Request, current_user=Depends(_cur
     except Exception:
         body = {}  # accept empty body — GPS is best-effort
 
-    update: dict = {"arrived_at": datetime.now(timezone.utc)}
+    update: dict = {"arrived_at": datetime.now(timezone.utc),
+                    "arrival_method": "geofence"}
     lat = body.get("lat")
     lng = body.get("lng")
     if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
@@ -393,6 +394,18 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
         "delivery_status": "delivered",
         "failure_reason": None,
     }
+
+    # Last-resort backstop for the ML service-time learner: if the geofence
+    # never fired (`arrived_at` still null at completion time), stamp it
+    # back-dated 30 s — the median residential service time. Tagged
+    # `arrival_method="fallback_completion"` so the learner can down-weight
+    # or filter these degraded samples. Without this, stops where the
+    # driver tapped Delivered before crossing the 100 m radius produce zero
+    # data; with this we get *something* until the geofence-fix OTA reaches
+    # all devices.
+    if not existing.get("arrived_at"):
+        update["arrived_at"] = update["completed_at"] - timedelta(seconds=30)
+        update["arrival_method"] = "fallback_completion"
 
     body: dict = {}
     try:
@@ -454,3 +467,94 @@ async def reorder_stops(request: Request, current_user=Depends(_current_user)):
     if ops:
         await db.stops.bulk_write(ops, ordered=False)
     return {"message": "Stops reordered"}
+
+
+
+# ── ML data-pipeline health ──────────────────────────────────────────────
+
+
+@router.get("/admin/ml/readiness")
+async def ml_data_readiness(current_user=Depends(_current_user)):
+    """How healthy is the service-time learning dataset for THIS driver?
+
+    Returns the same numbers we'd otherwise pull via an ad-hoc Mongo script,
+    so the operator can monitor pipeline health from the device. Scoped to
+    the authenticated user — no cross-tenant leakage.
+
+    Service-time pair = a stop with both `arrived_at` and `completed_at`
+    set, regardless of `arrival_method`. The `geofence` / `fallback_completion`
+    breakdown lets us judge how trustworthy the dataset is: high
+    `geofence` count = real telemetry, high `fallback` count = degraded
+    backstop only.
+    """
+    from server import db  # noqa: WPS433
+
+    uid = current_user.user_id
+    cutoff_7d = datetime.now(timezone.utc) - timedelta(days=7)
+
+    # Fan out the count queries in parallel — each is a cheap index-backed
+    # query, so doing them concurrently is purely a latency win.
+    import asyncio
+    (
+        total,
+        completed,
+        has_arrived,
+        pairs,
+        pairs_geofence,
+        pairs_fallback,
+        recent_pairs,
+        archives,
+    ) = await asyncio.gather(
+        db.stops.count_documents({"user_id": uid}),
+        db.stops.count_documents({"user_id": uid, "completed": True}),
+        db.stops.count_documents({"user_id": uid, "arrived_at": {"$ne": None}}),
+        db.stops.count_documents({
+            "user_id": uid,
+            "arrived_at": {"$ne": None},
+            "completed_at": {"$ne": None},
+        }),
+        db.stops.count_documents({
+            "user_id": uid,
+            "arrival_method": "geofence",
+            "completed_at": {"$ne": None},
+        }),
+        db.stops.count_documents({
+            "user_id": uid,
+            "arrival_method": "fallback_completion",
+            "completed_at": {"$ne": None},
+        }),
+        db.stops.count_documents({
+            "user_id": uid,
+            "arrived_at": {"$ne": None},
+            "completed_at": {"$gte": cutoff_7d},
+        }),
+        db.route_history.count_documents({"user_id": uid}),
+    )
+
+    # Empirical ML training thresholds:
+    #   <50  → not enough data, learner can't beat a global median
+    #   50-200 → trainable but high variance per (building-type) bucket
+    #   200+ → robust per-bucket median is reliable
+    if pairs >= 200:
+        readiness = "ready"
+    elif pairs >= 50:
+        readiness = "trainable"
+    else:
+        readiness = "insufficient"
+
+    return {
+        "user_id": uid,
+        "readiness": readiness,
+        "service_time_pairs": pairs,
+        "service_time_pairs_geofence": pairs_geofence,
+        "service_time_pairs_fallback": pairs_fallback,
+        "service_time_pairs_last_7d": recent_pairs,
+        "thresholds": {"min_trainable": 50, "min_robust": 200},
+        "stops": {
+            "total": total,
+            "completed": completed,
+            "with_arrived_at": has_arrived,
+        },
+        "route_history_archives": archives,
+        "as_of": datetime.now(timezone.utc).isoformat(),
+    }
