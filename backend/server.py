@@ -8112,50 +8112,51 @@ async def icon_preview_gallery():
     in a browser. Non-auth, read-only, tiny — safe to ship and revert."""
     return HTMLResponse(content="""<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RouTeD — Icon Options</title>
+<title>RouTeD — Icon Options R2</title>
 <style>
-body{margin:0;background:#0f172a;color:#e2e8f0;font:15px/1.5 -apple-system,Segoe UI,sans-serif;padding:32px 16px}
+body{margin:0;background:#0a0a0a;color:#e2e8f0;font:15px/1.5 -apple-system,Segoe UI,sans-serif;padding:32px 16px}
 h1{font-size:22px;margin:0 0 6px;letter-spacing:.5px}
 .sub{color:#94a3b8;margin-bottom:28px}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;max-width:900px;margin:auto}
-.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;text-align:center}
-.card img{width:180px;height:180px;border-radius:36px;display:block;margin:0 auto 12px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
-.card img.tiny{width:56px;height:56px;border-radius:12px;box-shadow:0 4px 8px rgba(0,0,0,.4);margin-top:10px}
+.card{background:#1a1a1a;border:1px solid #333;border-radius:14px;padding:16px;text-align:center}
+.card img{width:180px;height:180px;border-radius:36px;display:block;margin:0 auto 12px;box-shadow:0 8px 24px rgba(0,0,0,.7)}
+.card img.tiny{width:56px;height:56px;border-radius:12px;box-shadow:0 4px 8px rgba(0,0,0,.6);margin-top:10px}
 .name{font-weight:700;margin-bottom:4px}
 .desc{color:#94a3b8;font-size:13px;margin-bottom:10px}
 .stack{display:flex;justify-content:center;gap:12px;align-items:flex-end}
 </style></head><body>
 <div style="max-width:900px;margin:auto">
-<h1>RouTeD — Launcher icon options</h1>
-<div class="sub">Large preview = 180×180 rounded. Small = ~56×56 (launcher scale).</div>
+<h1>RouTeD — Round 2 · typographic punch</h1>
+<div class="sub">Large = 180×180. Small = ~56×56 (actual launcher scale).</div>
 <div class="row">
   <div class="card">
-    <img src="/api/icon-preview/monogram">
-    <div class="name">A · Monogram</div>
-    <div class="desc">Emerald gradient, amber "RT" with a route stroke flowing through</div>
-    <div class="stack"><img class="tiny" src="/api/icon-preview/monogram"></div>
+    <img src="/api/icon-preview/acid_T">
+    <div class="name">A · Acid T</div>
+    <div class="desc">Chunky italic slab-serif T in chartreuse on matte black, with a route-fork hint</div>
+    <div class="stack"><img class="tiny" src="/api/icon-preview/acid_T"></div>
   </div>
   <div class="card">
-    <img src="/api/icon-preview/compass_route">
-    <div class="name">B · Compass + Route</div>
-    <div class="desc">Amber compass arrow with three trailing dots on emerald</div>
-    <div class="stack"><img class="tiny" src="/api/icon-preview/compass_route"></div>
+    <img src="/api/icon-preview/magenta_slash">
+    <div class="name">B · Magenta Slash</div>
+    <div class="desc">Oversized / character in hot magenta on cobalt-indigo, chromatic glitch edges</div>
+    <div class="stack"><img class="tiny" src="/api/icon-preview/magenta_slash"></div>
   </div>
   <div class="card">
-    <img src="/api/icon-preview/folded_map">
-    <div class="name">C · Folded R</div>
-    <div class="desc">Amber origami R on dark slate with faint route lines</div>
-    <div class="stack"><img class="tiny" src="/api/icon-preview/folded_map"></div>
+    <img src="/api/icon-preview/neon_arrow">
+    <div class="name">C · Neon Arrow</div>
+    <div class="desc">Stubby geometric → in neon mint-cyan on dark eggplant, with CRT scanlines</div>
+    <div class="stack"><img class="tiny" src="/api/icon-preview/neon_arrow"></div>
   </div>
 </div>
-<p style="text-align:center;color:#64748b;margin-top:32px">Reply with <b>A</b>, <b>B</b>, or <b>C</b> (or "none / redo").</p>
+<p style="text-align:center;color:#64748b;margin-top:32px">Reply with <b>A</b>, <b>B</b>, or <b>C</b> (or "none" to redo).</p>
 </div></body></html>""")
 
 
 @app.get("/api/icon-preview/{name}")
 async def icon_preview_img(name: str):
     import os
-    allowed = {"monogram", "compass_route", "folded_map"}
+    allowed = {"monogram", "compass_route", "folded_map",
+               "acid_T", "magenta_slash", "neon_arrow"}
     if name not in allowed:
         return JSONResponse(status_code=404, content={"error": "unknown icon"})
     path = os.path.join(os.path.dirname(__file__), "static_preview", f"icon_option_{name}.png")
