@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { Platform, AppState, AppStateStatus } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -72,6 +72,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setReconnectImpl(reconnect);
     return () => setReconnectImpl(null);
   });
+
+  // Re-verify the session whenever the app returns to foreground. Android
+  // can keep the process alive for days across background/lock cycles,
+  // during which the server-side session may have expired (7-day TTL,
+  // server restart, manual revocation, etc.). Without this, the first
+  // API call after resume returns 401 mid-gesture and the user sees the
+  // action (Confirm Route, Mark Delivered, …) silently fail. This runs
+  // the same auth-check-and-clear flow as the cold-start path so the
+  // "sign in" screen surfaces BEFORE the driver tries to do anything.
+  useEffect(() => {
+    if (DEV_MODE) return;
+    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
+      if (next === 'active') {
+        // Fire-and-forget — checkAuth handles its own errors and
+        // updates `user` state, which downstream screens react to.
+        checkAuth();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const checkAuth = async () => {
     try {
