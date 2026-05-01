@@ -146,6 +146,14 @@ export default function RouteScreen() {
   const [nightMode, setNightMode] = useState(false);
   const [showNotesPreview, setShowNotesPreview] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
+  // ML data-pipeline health badge (sidebar). Refreshes on mount and after every
+  // /complete (re-fetched via the same hook below). null = not yet loaded /
+  // auth failure → badge silently hides, never crashes the sidebar.
+  const [mlReadiness, setMlReadiness] = useState<{
+    pairs: number;
+    threshold: number;
+    status: 'insufficient' | 'trainable' | 'ready';
+  } | null>(null);
   const [immersiveMode, setImmersiveMode] = useState(true); // Start collapsed; auto-expands at 50m proximity
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite' | 'hybrid'>('streets');
   const [routeLineMode, setRouteLineMode] = useState<'full' | 'leg' | 'remaining'>('full');
@@ -2330,6 +2338,35 @@ export default function RouteScreen() {
     }
   }, [completedCount, stops.length, sendToMap, routeStats, celebrationCardAnim]);
 
+  // Refresh the ML data-pipeline health badge: once on mount and after every
+  // change in completedCount (a /complete write is the only event that grows
+  // service-time pairs). Auth or network failure → keep the badge hidden.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await AsyncStorage.getItem('session_token');
+        if (!token) return;
+        const resp = await fetch(`${BACKEND_URL}/api/admin/ml/readiness`, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        if (!resp.ok) return;
+        const j = await resp.json();
+        if (cancelled) return;
+        setMlReadiness({
+          pairs: j.service_time_pairs ?? 0,
+          threshold: j.thresholds?.min_trainable ?? 50,
+          status: (j.readiness ?? 'insufficient') as 'insufficient' | 'trainable' | 'ready',
+        });
+      } catch {
+        /* silent — badge just stays hidden */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [completedCount]);
+
+
+
   // ── Track "paused" state while navigating ──
   // Driven by `currentSpeed` (km/h, already smoothed upstream). When the vehicle
   // drops below the threshold, record the timestamp and start a 1 Hz tick that
@@ -2961,6 +2998,7 @@ export default function RouteScreen() {
           currentLocation={currentLocation}
           viewMode={viewMode}
           isRefineMode={isRefineMode}
+          mlReadiness={mlReadiness}
           sidebarWidth={sidebarWidth}
           contentOpacity={contentOpacity}
           insets={insets}

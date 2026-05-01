@@ -42,6 +42,13 @@ interface SidebarProps {
   currentLocation: any;
   viewMode: ViewMode;
   isRefineMode: boolean;
+  /** ML data-pipeline health (from GET /api/admin/ml/readiness). Null while
+   *  loading or on auth/network failure — render is skipped, not crashed. */
+  mlReadiness?: {
+    pairs: number;
+    threshold: number;
+    status: 'insufficient' | 'trainable' | 'ready';
+  } | null;
   
   // Animation values
   sidebarWidth: Animated.AnimatedInterpolation<number>;
@@ -228,6 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentLocation,
   viewMode,
   isRefineMode,
+  mlReadiness = null,
   sidebarWidth,
   contentOpacity,
   insets,
@@ -349,9 +357,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </Animated.View>
           </>
         )}
+        {sidebarExpanded && mlReadiness && (
+          <Animated.View
+            style={[styles.statCompactItem, { opacity: contentOpacity }]}
+            data-testid="ml-data-health-badge"
+          >
+            <Ionicons
+              name="analytics"
+              size={12}
+              color={
+                mlReadiness.status === 'ready' ? '#10b981'
+                : mlReadiness.status === 'trainable' ? '#f59e0b'
+                : '#64748b'
+              }
+              style={{ marginRight: 3 }}
+            />
+            <Text style={styles.statCompactValue}>
+              {mlReadiness.pairs}/{mlReadiness.threshold}
+            </Text>
+          </Animated.View>
+        )}
       </View>
-
-      {/* Expanded Content */}
       <Animated.View style={[styles.expandedContent, { opacity: contentOpacity }]}>
         {sidebarExpanded && (
           <>
