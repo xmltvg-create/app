@@ -32,6 +32,10 @@ interface FieldMapping {
   notes?: string;
   weight?: string;
   quantity?: string;
+  // Carrier tracking column ("Source Reference" for the user's CSV).
+  // Populates Stop.tracking_number — used by the Van Loading Assistant
+  // camera scanner for O(1) barcode → stop matching.
+  tracking_number?: string;
 }
 
 const FIELD_OPTIONS = [
@@ -40,6 +44,7 @@ const FIELD_OPTIONS = [
   { key: 'notes', label: 'Notes', required: false },
   { key: 'weight', label: 'Weight', required: false },
   { key: 'quantity', label: 'Quantity', required: false },
+  { key: 'tracking_number', label: 'Tracking / Source Reference', required: false },
 ];
 
 export default function ImportScreen() {
@@ -173,6 +178,7 @@ export default function ImportScreen() {
         if (data.suggested_mapping.notes) newMapping.notes = data.suggested_mapping.notes;
         if (data.suggested_mapping.weight) newMapping.weight = data.suggested_mapping.weight;
         if (data.suggested_mapping.quantity) newMapping.quantity = data.suggested_mapping.quantity;
+        if (data.suggested_mapping.tracking_number) newMapping.tracking_number = data.suggested_mapping.tracking_number;
       }
       setMapping(newMapping);
       

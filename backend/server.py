@@ -497,6 +497,10 @@ class FieldMapping(BaseModel):
     notes: Optional[str] = None
     weight: Optional[str] = None
     quantity: Optional[str] = None
+    # Carrier tracking number / barcode column (e.g. "Source Reference",
+    # "Tracking", "Barcode"). Populated for the Van Loading Assistant —
+    # the camera scanner matches against this column.
+    tracking_number: Optional[str] = None
 
 class ImportPreviewResponse(BaseModel):
     columns: List[str]
@@ -1740,6 +1744,17 @@ async def preview_import(
     qty = _find_col(cols_lower, ['quantity', 'qty', 'count', 'amount', 'items', 'parcels', 'packages', 'units', 'pcs'])
     if qty:
         suggested['quantity'] = qty
+    # `sourcereference` matches the user's actual CSV column "Source
+    # Reference"; the rest cover the obvious carrier label variants
+    # (Tracking, Tracking Number, Barcode, AWB, Consignment, Reference).
+    # Lower-case keys here are pre-normalised (spaces/_/- stripped).
+    track = _find_col(cols_lower, [
+        'sourcereference', 'sourceref', 'tracking', 'trackingnumber', 'trackingno',
+        'trackingid', 'barcode', 'awb', 'awbnumber', 'consignment',
+        'consignmentnote', 'reference', 'refno', 'shipmentid', 'parcelid',
+    ])
+    if track:
+        suggested['tracking_number'] = track
 
     return ImportPreviewResponse(
         columns=list(df.columns),
@@ -1907,7 +1922,19 @@ async def process_import(
                     quantity = int(float(qty_val))
                 except (ValueError, TypeError):
                     pass
-        
+
+        # Carrier tracking / barcode column (e.g. "Source Reference") —
+        # uppercased + stripped on read so the Van Loading Assistant
+        # scanner can do an O(1) Map lookup against the normalised value
+        # without having to retry case variants per scan.
+        tracking_number = None
+        if field_mapping.tracking_number and field_mapping.tracking_number in df.columns:
+            tn_val = row.get(field_mapping.tracking_number)
+            if pd.notna(tn_val):
+                tn_clean = str(tn_val).strip().upper()
+                if tn_clean:
+                    tracking_number = tn_clean
+
         max_order += 1
         suburb = extract_suburb_from_address(geo_result.get("place_name", raw_address))
         if not suburb:
@@ -1930,6 +1957,7 @@ async def process_import(
             notes=notes,
             weight=weight,
             quantity=quantity,
+            tracking_number=tracking_number,
             geocode_metadata=geocode_metadata,
             order=max_order
         )
