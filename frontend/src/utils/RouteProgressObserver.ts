@@ -280,7 +280,16 @@ export class RouteProgressObserver {
           coordinates: [stop.longitude, stop.latitude],
         },
         properties: {
-          label: (index + 1).toString(),
+          // Sharpie-marker badge — prefer the locked `original_sequence`
+          // (1-based, immutable post first /routes/confirm) so map markers
+          // keep matching the number drivers wrote on the boxes, even if
+          // a mid-route re-optimise reshuffles `nav.stops`. Falls back to
+          // (index + 1) only for pre-confirm rows.
+          label: (
+            (typeof (stop as { original_sequence?: number | null }).original_sequence === 'number'
+              ? (stop as { original_sequence: number }).original_sequence
+              : index + 1)
+          ).toString(),
           name: stop.name || stop.address,
           completed: stop.completed ? 1 : 0,
           isCurrent: index === this._currentLegIndex ? 1 : 0,

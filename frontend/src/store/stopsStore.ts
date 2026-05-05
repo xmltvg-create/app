@@ -42,6 +42,12 @@ export interface Stop {
    *  of the currently-locked route (unoptimised, added post-confirmation,
    *  or explicitly excluded). GET /api/stops sorts non-null first. */
   sequence_number?: number | null;
+  /** Sharpie-marker badge — written ONCE on the first POST /routes/confirm
+   *  and never overwritten. Drives the visible badge on every stop UI so
+   *  re-optimisation can reshuffle the drive order without changing the
+   *  number written on the physical box. Reset only when the row itself
+   *  is deleted (delete_all_stops / archive_route end-of-shift). */
+  original_sequence?: number | null;
   order: number;
   created_at: string;
 }

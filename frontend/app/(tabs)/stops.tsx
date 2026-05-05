@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 // Swipeable disabled due to potential React 19 compatibility issues
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
+import { stopPinNumber } from '../../src/utils/stopPinNumber';
 
 // Android requires an explicit opt-in for LayoutAnimation — without this
 // the shrink-on-complete transition is instantaneous on Android.
@@ -161,9 +162,15 @@ export default function StopsScreen() {
           ]}
           onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
           activeOpacity={0.8}
-          testID={`stop-card-${originalIndex + 1}`}
+          testID={`stop-card-${stopPinNumber(stop, originalIndex + 1)}`}
         >
-          {/* Stop Number — always original position so parcel labels stay stable */}
+          {/* Stop Number — uses the immutable Sharpie-marker badge
+             (`original_sequence` written once at first /routes/confirm)
+             via stopPinNumber, NOT the array index. This way drivers can
+             write the number on the box at start-of-shift and it stays
+             welded there even if a mid-route re-optimise reshuffles the
+             driving order. Falls back to dynamic order+1, then to the
+             list index, so pre-confirm rows still render a number. */}
           <View
             style={[
               styles.stopNumber,
@@ -174,7 +181,7 @@ export default function StopsScreen() {
             {stop.completed ? (
               <Ionicons name="checkmark" size={14} color="#fff" />
             ) : (
-              <Text style={styles.stopNumberText}>{originalIndex + 1}</Text>
+              <Text style={styles.stopNumberText}>{stopPinNumber(stop, originalIndex + 1)}</Text>
             )}
           </View>
 

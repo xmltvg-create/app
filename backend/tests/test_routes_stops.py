@@ -350,3 +350,58 @@ def test_ml_readiness_reports_pipeline_health(client):
     assert r["service_time_pairs_fallback"] == 1
     assert r["service_time_pairs_last_7d"] == 2
     assert r["thresholds"]["min_trainable"] == 50
+
+
+# ── Sharpie-marker immutable original_sequence ───────────────────────────
+
+
+def test_confirm_writes_original_sequence_on_first_confirm(client):
+    ids = _make_stops(client, 3)
+    client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
+    listing = client.get("/api/stops").json()
+    # original_sequence matches the index in the FIRST confirm.
+    assert {s["id"]: s["original_sequence"] for s in listing} == {
+        ids[0]: 1, ids[1]: 2, ids[2]: 3
+    }
+
+
+def test_reoptimise_does_not_overwrite_original_sequence(client):
+    """The 'Sharpie marker' contract: re-confirming with a different order
+    must update sequence_number (drive order) but leave original_sequence
+    (badge on the box) frozen at its initial values."""
+    ids = _make_stops(client, 3)
+    client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
+    # Re-optimise: reverse order. Visually the driver still sees badges
+    # 1, 2, 3 on the same boxes; only the drive sequence changes.
+    reversed_ids = list(reversed(ids))
+    client.post("/api/routes/confirm", json={"confirmed_sequence": reversed_ids})
+
+    by_id = {s["id"]: s for s in client.get("/api/stops").json()}
+    # original_sequence STAYS at first-confirm values...
+    assert by_id[ids[0]]["original_sequence"] == 1
+    assert by_id[ids[1]]["original_sequence"] == 2
+    assert by_id[ids[2]]["original_sequence"] == 3
+    # ...but sequence_number reflects the new drive order.
+    assert by_id[ids[0]]["sequence_number"] == 3
+    assert by_id[ids[1]]["sequence_number"] == 2
+    assert by_id[ids[2]]["sequence_number"] == 1
+
+
+def test_new_stop_added_post_confirm_gets_next_original_sequence(client):
+    """Driver picks up an extra parcel mid-route. Existing boxes keep
+    their badges; the new one gets the next number on next confirm."""
+    ids = _make_stops(client, 2)
+    client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
+
+    new_id = client.post("/api/stops", json={
+        "address": "99 New Pickup Rd", "name": "new",
+        "latitude": -27.95, "longitude": 153.95,
+    }).json()["id"]
+
+    client.post("/api/routes/confirm",
+                json={"confirmed_sequence": ids + [new_id]})
+
+    by_id = {s["id"]: s for s in client.get("/api/stops").json()}
+    assert by_id[ids[0]]["original_sequence"] == 1   # frozen
+    assert by_id[ids[1]]["original_sequence"] == 2   # frozen
+    assert by_id[new_id]["original_sequence"] == 3   # newly assigned

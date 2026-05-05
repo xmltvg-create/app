@@ -412,6 +412,15 @@ class Stop(BaseModel):
     #                           completed_at - 30 s (degraded, last-resort)
     #   None                  — never set (legacy rows or stop not yet completed)
     arrival_method: Optional[str] = None
+    # Sharpie-marker number — the 1-indexed badge the driver wrote on the
+    # physical box at start-of-shift. Written ONCE on the first
+    # POST /api/routes/confirm of the route's lifetime and never overwritten,
+    # so subsequent re-optimisations may reshuffle the DRIVING ORDER
+    # (`sequence_number` / `order`) without ever changing the visual badge.
+    # Reset to None only when the row is deleted (delete_all_stops /
+    # archive_route end-of-shift). Pre-confirmation rows have None and
+    # the UI falls back to dynamic `order + 1`.
+    original_sequence: Optional[int] = None
     completion_lat: Optional[float] = None
     completion_lng: Optional[float] = None
     completion_accuracy_m: Optional[float] = None

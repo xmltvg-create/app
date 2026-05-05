@@ -168,6 +168,26 @@ async def confirm_route(
         )
         for index, stop_id in enumerate(ids)
     )
+    # Sharpie-marker lock: write `original_sequence = index + 1` ONLY for
+    # rows where it is still null. Once set it's immutable for the lifetime
+    # of the row — re-confirming after a re-optimise will reshuffle
+    # `sequence_number` (drive order) but leave `original_sequence`
+    # (the painted box number) untouched. The `$exists: false` predicate
+    # also catches legacy rows that pre-date this column.
+    ops.extend(
+        UpdateOne(
+            {
+                "id": stop_id,
+                "user_id": current_user.user_id,
+                "$or": [
+                    {"original_sequence": None},
+                    {"original_sequence": {"$exists": False}},
+                ],
+            },
+            {"$set": {"original_sequence": index + 1}},
+        )
+        for index, stop_id in enumerate(ids)
+    )
     result = await db.stops.bulk_write(ops, ordered=False)
 
     logger.info(
