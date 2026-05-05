@@ -512,6 +512,36 @@ async def ml_data_readiness(current_user=Depends(_current_user)):
     uid = current_user.user_id
     cutoff_7d = datetime.now(timezone.utc) - timedelta(days=7)
 
+    # Aggregate service-time pairs from the route_history archives too.
+    # /import/process auto-archives completed stops before wiping the
+    # active route, so completed deliveries don't live in `db.stops` for
+    # long. Without this aggregation, the readiness badge would reset to
+    # 0 every time the driver reimports their manifest — exactly the
+    # bug we just fixed at the data layer.
+    pipe_archive_pairs = [
+        {"$match": {"user_id": uid}},
+        {"$unwind": "$stops"},
+        {"$match": {
+            "stops.arrived_at": {"$ne": None},
+            "stops.completed_at": {"$ne": None},
+        }},
+        {"$group": {
+            "_id": "$stops.arrival_method",
+            "n": {"$sum": 1},
+            "n_recent": {"$sum": {
+                "$cond": [{"$gte": ["$stops.completed_at", cutoff_7d]}, 1, 0]
+            }},
+        }},
+    ]
+
+    async def archive_pair_counts():
+        out = {"geofence": 0, "fallback_completion": 0, "null": 0, "_recent": 0}
+        async for d in db.route_history.aggregate(pipe_archive_pairs):
+            method = d["_id"] or "null"
+            out[method] = d.get("n", 0)
+            out["_recent"] += d.get("n_recent", 0)
+        return out
+
     # Fan out the count queries in parallel — each is a cheap index-backed
     # query, so doing them concurrently is purely a latency win.
     import asyncio
@@ -519,11 +549,12 @@ async def ml_data_readiness(current_user=Depends(_current_user)):
         total,
         completed,
         has_arrived,
-        pairs,
-        pairs_geofence,
-        pairs_fallback,
-        recent_pairs,
+        live_pairs,
+        live_geo,
+        live_fb,
+        live_recent,
         archives,
+        arc,
     ) = await asyncio.gather(
         db.stops.count_documents({"user_id": uid}),
         db.stops.count_documents({"user_id": uid, "completed": True}),
@@ -549,7 +580,13 @@ async def ml_data_readiness(current_user=Depends(_current_user)):
             "completed_at": {"$gte": cutoff_7d},
         }),
         db.route_history.count_documents({"user_id": uid}),
+        archive_pair_counts(),
     )
+
+    pairs = live_pairs + arc["geofence"] + arc["fallback_completion"] + arc["null"]
+    pairs_geofence = live_geo + arc["geofence"]
+    pairs_fallback = live_fb + arc["fallback_completion"]
+    recent_pairs = live_recent + arc["_recent"]
 
     # Empirical ML training thresholds:
     #   <50  → not enough data, learner can't beat a global median

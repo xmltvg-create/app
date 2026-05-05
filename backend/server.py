@@ -1756,7 +1756,40 @@ async def process_import(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid mapping: {str(e)}")
     
-    # Always clear existing stops before import (import = new route)
+    # Always clear existing stops before import (import = new route).
+    #
+    # CRITICAL data-preservation step (added 2026-05-05):
+    # The user reported 490 completed stops being silently destroyed by two
+    # back-to-back imports of the same manifest. Before this fix, every
+    # /import/process irreversibly wiped completion data — the ML
+    # service-time learner's data pipeline could never accumulate. Now,
+    # before deleting, we auto-archive any *completed* stops into
+    # route_history so the data survives. Pending (uncompleted) stops are
+    # discarded as before — they're either being replaced by the new
+    # manifest or were duplicates anyway.
+    completed = await db.stops.find(
+        {"user_id": current_user.user_id, "completed": True},
+        {"_id": 0},
+    ).to_list(length=None)
+    if completed:
+        archive_doc = {
+            "id": str(uuid.uuid4()),
+            "user_id": current_user.user_id,
+            "stops": completed,
+            "stats": {
+                "stops_count": len(completed),
+                "auto_archived_reason": "import_process_overwrite",
+            },
+            "created_at": min((s.get("created_at") for s in completed if s.get("created_at")), default=datetime.now(timezone.utc)),
+            "completed_at": datetime.now(timezone.utc),
+        }
+        await db.route_history.insert_one(archive_doc)
+        logger.info(
+            f"[import_process] auto-archived {len(completed)} completed stops "
+            f"for user={current_user.user_id} into route_history "
+            f"id={archive_doc['id']} BEFORE wiping for new import",
+        )
+
     await db.stops.delete_many({"user_id": current_user.user_id})
     
     content = await file.read()
