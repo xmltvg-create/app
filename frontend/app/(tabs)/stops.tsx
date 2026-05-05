@@ -36,6 +36,13 @@ export default function StopsScreen() {
   const loadedStopIds = useStopsStore((s) => s.loadedStopIds);
   const [refreshing, setRefreshing] = React.useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  // "Find Missing" filter — toggle that hides every stop already scanned
+  // into the van + every stop already delivered, leaving ONLY parcels
+  // still on the warehouse floor. Closes the loading-audit loop. Lives
+  // in local state (NOT Zustand) — the toggle resets when the driver
+  // navigates away from the Stops tab. The chip itself is part of the
+  // search row so drivers can combine it with text search if needed.
+  const [findMissingOnly, setFindMissingOnly] = useState(false);
 
   // Filter stops by name/address/notes while preserving each stop's
   // ORIGINAL index — that's the parcel number the driver writes on the box,
@@ -43,16 +50,29 @@ export default function StopsScreen() {
   const filteredStops = useMemo(() => {
     const annotated = stops.map((stop, originalIndex) => ({ stop, originalIndex }));
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return annotated;
-    return annotated.filter(({ stop }) => {
-      const haystack = [
-        stop.name,
-        stop.address,
-        stop.notes,
-      ].filter(Boolean).join(' ').toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [stops, searchQuery]);
+    let result = annotated;
+    if (q) {
+      result = result.filter(({ stop }) => {
+        const haystack = [stop.name, stop.address, stop.notes]
+          .filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(q);
+      });
+    }
+    if (findMissingOnly) {
+      // "Missing" = not yet loaded into the van AND not yet delivered.
+      result = result.filter(({ stop }) =>
+        !stop.completed && !loadedStopIds.has(stop.id),
+      );
+    }
+    return result;
+  }, [stops, searchQuery, findMissingOnly, loadedStopIds]);
+
+  // Counter shown in the Find Missing chip — drives the badge text and
+  // the auto-disable when the warehouse is clear.
+  const missingCount = useMemo(
+    () => stops.filter((s) => !s.completed && !loadedStopIds.has(s.id)).length,
+    [stops, loadedStopIds],
+  );
 
   useEffect(() => {
     if (user) {
@@ -416,6 +436,35 @@ export default function StopsScreen() {
                 </TouchableOpacity>
               )}
             </View>
+            {/* Find Missing toggle — single tap shows ONLY parcels still on
+                the warehouse floor (not loaded into the van AND not yet
+                delivered). Closes the loading-audit loop. Self-disables
+                when the warehouse is clear so it can't get stuck on an
+                empty list. */}
+            <TouchableOpacity
+              onPress={() => setFindMissingOnly((v) => !v)}
+              disabled={missingCount === 0 && !findMissingOnly}
+              style={[
+                styles.findMissingChip,
+                findMissingOnly && styles.findMissingChipActive,
+                missingCount === 0 && !findMissingOnly && styles.findMissingChipMuted,
+              ]}
+              data-testid="find-missing-toggle"
+            >
+              <Ionicons
+                name={findMissingOnly ? 'eye-off' : 'cube-outline'}
+                size={14}
+                color={findMissingOnly ? '#0f172a' : '#f59e0b'}
+              />
+              <Text
+                style={[
+                  styles.findMissingChipText,
+                  findMissingOnly && styles.findMissingChipTextActive,
+                ]}
+              >
+                {findMissingOnly ? 'Show All' : `Missing ${missingCount}`}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {/* List */}
@@ -696,6 +745,30 @@ const styles = StyleSheet.create({
     marginLeft: 3,
     letterSpacing: 0.6,
   },
+  findMissingChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginLeft: 8,
+  },
+  findMissingChipActive: {
+    backgroundColor: '#f59e0b',
+    borderColor: '#f59e0b',
+  },
+  findMissingChipMuted: { opacity: 0.4 },
+  findMissingChipText: {
+    color: '#f59e0b',
+    fontSize: 12,
+    fontWeight: '800',
+    marginLeft: 5,
+    letterSpacing: 0.4,
+  },
+  findMissingChipTextActive: { color: '#0f172a' },
   stopAddress: {
     color: '#94a3b8',
     fontSize: 13,
