@@ -57,6 +57,7 @@ export default function ImportScreen() {
     success_count: number;
     failed_count: number;
     failed_addresses: string[];
+    auto_archived_count?: number;
   } | null>(null);
 
   const getAuthHeaders = async (): Promise<Record<string, string>> => {
@@ -493,6 +494,23 @@ export default function ImportScreen() {
         </View>
       )}
 
+      {/* Auto-archive confirmation. Backend preserves any completed stops
+          from the previous route into route_history BEFORE wiping for the
+          new manifest (added 2026-05-05 after a destructive-import bug
+          silently destroyed 490 deliveries). The badge surfaces this so
+          drivers have visible proof their data wasn't lost. Hidden when
+          there were no completed stops to archive (typical first-import
+          of the day). */}
+      {(importResult?.auto_archived_count ?? 0) > 0 && (
+        <View style={styles.archiveBanner} data-testid="import-archive-banner">
+          <Ionicons name="shield-checkmark" size={18} color="#10b981" />
+          <Text style={styles.archiveBannerText}>
+            Auto-archived {importResult!.auto_archived_count} completed stop
+            {importResult!.auto_archived_count === 1 ? '' : 's'} to route history
+          </Text>
+        </View>
+      )}
+
       <TouchableOpacity
         style={styles.doneButton}
         onPress={() => router.back()}
@@ -830,6 +848,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontStyle: 'italic',
     marginTop: 8,
+  },
+  archiveBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 16,
+    marginHorizontal: 4,
+  },
+  archiveBannerText: {
+    color: '#10b981',
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 10,
+    flex: 1,
   },
   doneButton: {
     backgroundColor: '#3b82f6',

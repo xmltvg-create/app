@@ -510,6 +510,12 @@ class ImportResult(BaseModel):
     time_window: Optional[TimeWindow] = None
     notes: Optional[str] = None
     order: Optional[int] = None
+    # Number of completed stops auto-archived to route_history before the
+    # destructive delete_many. 0 when the previous route had no completes
+    # (or this is the user's first import). The frontend shows a toast
+    # whenever this is > 0 so drivers have visible confirmation that
+    # their morning's data wasn't silently destroyed.
+    auto_archived_count: int = 0
 
 class Route(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -1771,6 +1777,7 @@ async def process_import(
         {"user_id": current_user.user_id, "completed": True},
         {"_id": 0},
     ).to_list(length=None)
+    auto_archived_count = 0
     if completed:
         archive_doc = {
             "id": str(uuid.uuid4()),
@@ -1784,8 +1791,9 @@ async def process_import(
             "completed_at": datetime.now(timezone.utc),
         }
         await db.route_history.insert_one(archive_doc)
+        auto_archived_count = len(completed)
         logger.info(
-            f"[import_process] auto-archived {len(completed)} completed stops "
+            f"[import_process] auto-archived {auto_archived_count} completed stops "
             f"for user={current_user.user_id} into route_history "
             f"id={archive_doc['id']} BEFORE wiping for new import",
         )
@@ -1928,7 +1936,8 @@ async def process_import(
         success_count=success_count,
         failed_count=failed_count,
         failed_addresses=failed_addresses[:20],  # Limit to first 20 failed
-        stops=created_stops
+        stops=created_stops,
+        auto_archived_count=auto_archived_count,
     )
 
 # ===================== Route Optimization =====================
