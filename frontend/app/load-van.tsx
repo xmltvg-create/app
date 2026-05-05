@@ -183,19 +183,30 @@ export default function LoadVan() {
 
       {/* Quick-launcher into the camera scanner. Sits below the header so
           drivers can either work through the manifest list manually OR
-          open the scanner for fast bulk loading. Hidden when route is
-          empty (matching the "no stops" empty-state below). */}
-      {totalCount > 0 && (
-        <Pressable
-          style={styles.scanCta}
-          onPress={() => router.push('/van-scan')}
-          data-testid="open-van-scan"
-        >
-          <Ionicons name="scan" size={20} color="#fff" />
-          <Text style={styles.scanCtaText}>Scan Barcodes to Load Van</Text>
-          <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.7)" />
-        </Pressable>
-      )}
+          open the scanner for fast bulk loading. The scanner itself
+          gates on route confirmation (see van-scan.tsx), but we surface
+          the precondition here too so the driver isn't surprised by a
+          wall after tapping. */}
+      {totalCount > 0 && (() => {
+        const routeConfirmed = stops.some(
+          (s: any) => typeof s.original_sequence === 'number',
+        );
+        return (
+          <Pressable
+            style={[styles.scanCta, !routeConfirmed && { opacity: 0.6 }]}
+            onPress={() => router.push('/van-scan')}
+            data-testid="open-van-scan"
+          >
+            <Ionicons name={routeConfirmed ? 'scan' : 'lock-closed'} size={20} color="#fff" />
+            <Text style={styles.scanCtaText}>
+              {routeConfirmed
+                ? 'Scan Barcodes to Load Van'
+                : 'Confirm route first to enable scan'}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.7)" />
+          </Pressable>
+        );
+      })()}
 
       {(layoutLoading || !hydrated) && (
         <View style={styles.fullCenter}>

@@ -93,6 +93,17 @@ export default function VanScanScreen() {
   const totalStops = stops.length;
   const loadedCount = loadedIds.size;
   const progressPct = totalStops > 0 ? Math.min(100, (loadedCount / totalStops) * 100) : 0;
+  // The Sharpie-marker badge (`original_sequence`) is locked the moment
+  // the driver hits Confirm Route — and ONLY then. Without it, any
+  // number we paint on the overlay would be based on transient import
+  // order or the dynamic `order` field, which would change the next
+  // time the driver re-optimises. If even ONE stop is locked we treat
+  // the route as confirmed; otherwise we hard-gate the scanner with a
+  // CTA pushing the driver back to Plan → Optimize → Confirm.
+  const isRouteConfirmed = useMemo(
+    () => stops.some((s) => typeof s.original_sequence === 'number'),
+    [stops],
+  );
 
   const onBarcodeScanned = useCallback(
     (result: BarcodeScanningResult) => {
@@ -164,6 +175,44 @@ export default function VanScanScreen() {
         <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 14 }}>
           <Text style={{ color: '#94a3b8' }}>Back</Text>
         </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // Route-confirmation guard. The whole point of the scanner is to map
+  // a barcode → locked Sharpie-marker badge → van quadrant. None of
+  // those exist until /routes/confirm has fired at least once on the
+  // current route. Loading parcels with a transient `order`-based
+  // number would mean re-loading the van every time the driver
+  // re-optimises — defeating the entire feature. Block hard with a CTA
+  // pushing the driver back to the planning flow.
+  if (!isRouteConfirmed) {
+    return (
+      <View style={[styles.container, styles.center, { padding: 32 }]} data-testid="van-scan-not-confirmed">
+        <Ionicons name="lock-closed-outline" size={64} color="#f59e0b" />
+        <Text style={styles.permTitle}>Confirm your route first</Text>
+        <Text style={styles.permBody}>
+          {totalStops === 0
+            ? 'Import a manifest, then optimise and confirm your route. The scanner needs a locked sequence to assign each parcel to the correct van zone.'
+            : `You have ${totalStops} stops, but they aren't locked yet. Tap Optimise → Start to confirm the order. Once locked, scanned barcodes will show the right pin number and zone.`}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
+          <TouchableOpacity
+            style={styles.permButton}
+            onPress={() => router.replace('/(tabs)')}
+            data-testid="van-scan-go-plan"
+          >
+            <Text style={styles.permButtonText}>
+              {totalStops === 0 ? 'Import Manifest' : 'Plan Route'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={[styles.permButton, { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#475569' }]}
+          >
+            <Text style={[styles.permButtonText, { color: '#94a3b8' }]}>Back</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   }
