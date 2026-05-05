@@ -281,6 +281,15 @@ interface StopsStore {
    *  stops" — the most-common cause of "import worked but list is empty"
    *  reports has been a 401 here that the catch block swallowed. */
   lastFetchError: { status: number | null; message: string } | null;
+  /** Set of stop IDs marked as loaded into the van by the barcode scanner.
+   *  Lives only in memory — single-pass audit per loading session, resets
+   *  when the app is force-closed. Surfaced as a green "✓ Loaded" chip on
+   *  stop list cards so drivers can cross-check the manifest visually
+   *  after scanning. Set is read-only from outside; mutate via
+   *  `markStopLoaded` / `clearLoadedStops`. */
+  loadedStopIds: Set<string>;
+  markStopLoaded: (stopId: string) => void;
+  clearLoadedStops: () => void;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -424,6 +433,19 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   clusterWarnings: [],
   lastOptimizeError: null,
   lastFetchError: null,
+  loadedStopIds: new Set<string>(),
+  markStopLoaded: (stopId: string) => {
+    // Re-create the Set every time so React reference equality detects
+    // the change — direct in-place .add() would NOT trigger a re-render
+    // of consumers selecting `loadedStopIds` from the store.
+    set((state) => {
+      if (state.loadedStopIds.has(stopId)) return {} as Partial<StopsStore>;
+      const next = new Set(state.loadedStopIds);
+      next.add(stopId);
+      return { loadedStopIds: next };
+    });
+  },
+  clearLoadedStops: () => set({ loadedStopIds: new Set<string>() }),
 
   fetchStops: async () => {
     set({ loading: true });

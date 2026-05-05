@@ -50,12 +50,10 @@ const OVERLAY_HOLD_MS = 1800;
 export default function VanScanScreen() {
   const router = useRouter();
   const stops = useStopsStore((s) => s.stops);
+  const loadedIds = useStopsStore((s) => s.loadedStopIds);
+  const markStopLoaded = useStopsStore((s) => s.markStopLoaded);
+  const clearLoadedStops = useStopsStore((s) => s.clearLoadedStops);
   const [permission, requestPermission] = useCameraPermissions();
-
-  // Loaded-set survives only while this screen is mounted. A re-mount
-  // (e.g. driver leaves and returns) starts fresh — that's intentional;
-  // the manifest audit is single-pass.
-  const [loadedIds, setLoadedIds] = useState<Set<string>>(new Set());
 
   const [match, setMatch] = useState<Match | null>(null);
   const [reject, setReject] = useState<{ code: string } | null>(null);
@@ -127,12 +125,7 @@ export default function VanScanScreen() {
       const zone = getVanZone(stop.original_sequence ?? pinNumber, totalStops);
       setMatch({ stop, pinNumber, zone });
       setReject(null);
-      setLoadedIds((prev) => {
-        if (prev.has(stop.id)) return prev; // already loaded — don't grow set
-        const next = new Set(prev);
-        next.add(stop.id);
-        return next;
-      });
+      markStopLoaded(stop.id);
       if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
       overlayTimerRef.current = setTimeout(() => setMatch(null), OVERLAY_HOLD_MS);
     },
@@ -212,6 +205,14 @@ export default function VanScanScreen() {
             <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
           </View>
         </View>
+        <TouchableOpacity
+          onPress={clearLoadedStops}
+          style={styles.iconBtn}
+          data-testid="van-scan-reset"
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+        >
+          <Ionicons name="refresh" size={22} color="rgba(255,255,255,0.7)" />
+        </TouchableOpacity>
       </View>
 
       {/* Reticle pulse — purely cosmetic, signals the camera is live */}

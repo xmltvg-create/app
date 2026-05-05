@@ -30,6 +30,10 @@ export default function StopsScreen() {
   const { user, reconnect, reconnecting } = useAuth();
   const router = useRouter();
   const { stops, loading, fetchStops, deleteStop, reorderStops, completeStop, uncompleteStop, lastFetchError } = useStopsStore();
+  // Loaded-set fed by the Van Loading Assistant scanner. We select it as
+  // a separate slice so a non-loaded driver navigating to the Stops tab
+  // doesn't pay the re-render cost of every Set update during a load.
+  const loadedStopIds = useStopsStore((s) => s.loadedStopIds);
   const [refreshing, setRefreshing] = React.useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -206,6 +210,16 @@ export default function StopsScreen() {
                   </Text>
                 </View>
               )}
+              {/* "Loaded" chip — fed by the Van Loading Assistant scanner.
+                 Sits next to the priority tag (or alone if no priority) so
+                 drivers can scan the manifest visually after a loading
+                 session and see which boxes are already in the van. */}
+              {!stop.completed && loadedStopIds.has(stop.id) && (
+                <View style={styles.loadedChip} data-testid={`loaded-chip-${stop.id}`}>
+                  <Ionicons name="cube" size={10} color="#10b981" />
+                  <Text style={styles.loadedChipText}>LOADED</Text>
+                </View>
+              )}
             </View>
 
             {/* Secondary info hidden on completed cards so they visibly shrink
@@ -268,7 +282,7 @@ export default function StopsScreen() {
         </TouchableOpacity>
       );
     },
-    [router]
+    [router, loadedStopIds]
   );
 
   if (loading && stops.length === 0) {
@@ -663,6 +677,24 @@ const styles = StyleSheet.create({
   priorityTagText: {
     fontSize: 10,
     fontWeight: '700',
+  },
+  loadedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    marginLeft: 6,
+  },
+  loadedChipText: {
+    color: '#10b981',
+    fontSize: 9,
+    fontWeight: '800',
+    marginLeft: 3,
+    letterSpacing: 0.6,
   },
   stopAddress: {
     color: '#94a3b8',
