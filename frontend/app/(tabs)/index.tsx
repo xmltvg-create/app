@@ -1285,7 +1285,7 @@ export default function RouteScreen() {
         // freshLegs array — that array sometimes has a `current_location`
         // prefix leg which would make matchIdx=0 for a pin the user reads
         // as "#6").
-        const pinNumber = stopPinNumber(matchedStop, null);
+        const pinNumber = stopPinNumber(matchedStop);
         if (pinNumber != null) {
           setResumeToast(`Resumed at stop #${pinNumber}`);
           setResumingOverlayPin(pinNumber);

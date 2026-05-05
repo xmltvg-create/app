@@ -234,6 +234,15 @@ def test_confirm_route_locks_sequence(client):
     assert body["status"] == "confirmed"
     assert body["locked_count"] == 4
 
+    # NEW: server now returns the stamped stops in payload order so the
+    # frontend Zustand store can hard-replace its local state without a
+    # separate GET. Verify shape + Sharpie-marker fields are populated.
+    assert "stops" in body and isinstance(body["stops"], list)
+    assert len(body["stops"]) == 4
+    assert [s["id"] for s in body["stops"]] == reversed_ids
+    assert [s["sequence_number"] for s in body["stops"]] == [1, 2, 3, 4]
+    assert [s["original_sequence"] for s in body["stops"]] == [1, 2, 3, 4]
+
     listing = client.get("/api/stops").json()
     assert [s["id"] for s in listing] == reversed_ids
     assert [s["sequence_number"] for s in listing] == [1, 2, 3, 4]

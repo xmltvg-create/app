@@ -186,7 +186,7 @@ export default function StopsScreen() {
           ]}
           onPress={() => router.push({ pathname: '/stop-detail', params: { id: stop.id } })}
           activeOpacity={0.8}
-          testID={`stop-card-${stopPinNumber(stop, originalIndex + 1)}`}
+          testID={`stop-card-${stopPinNumber(stop) ?? originalIndex + 1}`}
         >
           {/* Stop Number — uses the immutable Sharpie-marker badge
              (`original_sequence` written once at first /routes/confirm)
@@ -205,7 +205,7 @@ export default function StopsScreen() {
             {stop.completed ? (
               <Ionicons name="checkmark" size={14} color="#fff" />
             ) : (
-              <Text style={styles.stopNumberText}>{stopPinNumber(stop, originalIndex + 1)}</Text>
+              <Text style={styles.stopNumberText}>{stopPinNumber(stop) ?? '—'}</Text>
             )}
           </View>
 

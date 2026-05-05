@@ -67,6 +67,6 @@ export function getStopLabel(stop: Stop, groupAddress: string): string {
   // Final fallback — Sharpie-marker badge if the route has been confirmed,
   // otherwise the dynamic order+1. Defers to stopPinNumber for a single
   // source of truth on what number gets painted on the box.
-  const pin = stopPinNumber(stop, null);
+  const pin = stopPinNumber(stop);
   return pin != null ? `Stop #${pin}` : `Stop #${(stop.order ?? 0) + 1}`;
 }

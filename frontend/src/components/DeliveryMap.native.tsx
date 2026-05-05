@@ -1719,7 +1719,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         // the map pin even after a mid-route re-optimise reshuffles
         // `order`. Null/undefined → fall back to order+1 (pre-confirm).
         original_sequence: typeof (s as { original_sequence?: number | null }).original_sequence === 'number'
-          ? (s as { original_sequence: number }).original_sequence
+          ? (s as { original_sequence?: number | null }).original_sequence ?? null
           : null,
         completed: !!s.completed,
         name: s.name || '',

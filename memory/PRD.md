@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **"Stamp and Lock" enforcement — frontend fallback eradication** (2026-05-05):
+  - Backend `POST /api/routes/confirm` already returned `{status, locked_count, confirmed_at, stops[]}`. Added an explicit assertion to the existing `test_confirm_route_locks_sequence` test that the response now carries the full stamped row list with `id`, `sequence_number`, and `original_sequence` populated and ordered exactly as the payload — so the frontend Zustand merge can hard-replace local state without a separate GET.
+  - Frontend `confirmRoute` in `stopsStore.ts` already merges the server-stamped `body.stops` array by id (server is single source of truth for `original_sequence`) and falls back to a local stamp only if the response body is malformed.
+  - `stopPinNumber.ts` is locked to a 1-arg signature (`stopPinNumber(stop)`) — caller-provided index fallbacks were the previous footgun. Found and fixed 4 stale 2-arg call sites that survived the prior fork's refactor sweep:
+    - `src/utils/groupStops.ts:70`
+    - `app/(tabs)/stops.tsx:189` (testID) and `:208` (visual badge — now renders `'—'` if the row has neither `original_sequence` nor `order`)
+    - `app/(tabs)/index.tsx:1288`
+  - Tightened the `original_sequence` cast in `DeliveryMap.native.tsx:1722` so the WebView feature builder no longer trips a TS narrowing error.
+  - Backend tests **21/21 pass** (incl. the strengthened `test_confirm_route_locks_sequence`). TS compile clean for all refactor sites — remaining unrelated `tsc` errors (3) are pre-existing in `DeliveryMap.tsx`, `DeliveryMap.native.tsx:1855`, and `map-demo.tsx`.
+  - Files: `backend/routes/stops.py` (no change), `backend/tests/test_routes_stops.py`, `frontend/src/store/stopsStore.ts` (no change), `frontend/src/utils/stopPinNumber.ts` (no change), `frontend/src/utils/groupStops.ts`, `frontend/app/(tabs)/stops.tsx`, `frontend/app/(tabs)/index.tsx`, `frontend/src/components/DeliveryMap.native.tsx`.
+
+
 - [x] **Zero-Cost Interleaving — defence in depth across all solvers** (2026-04-30):
 
 - [x] **Route Confirmation Pipeline — frontend wiring + commit on Start** (2026-04-30):
