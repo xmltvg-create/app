@@ -190,14 +190,31 @@ async def confirm_route(
     )
     result = await db.stops.bulk_write(ops, ordered=False)
 
+    # Re-read the just-stamped rows so we return the SERVER's truth — the
+    # driver's local state cannot guess at `original_sequence` because it
+    # may already have been locked from a previous confirm (Sharpie-marker
+    # rule: stamp once, never overwrite). Returning here lets the
+    # frontend hard-replace its local state without a second GET roundtrip.
+    from server import Stop  # noqa: WPS433
+
+    stamped_docs = await db.stops.find(
+        {"user_id": current_user.user_id, "id": {"$in": ids}},
+        {"_id": 0},
+    ).to_list(len(ids))
+    by_id = {d["id"]: d for d in stamped_docs}
+    # Preserve payload order so the client can index straight into the array.
+    stamped = [Stop(**by_id[sid]) for sid in ids if sid in by_id]
+
     logger.info(
-        "[confirm_route] user=%s locked=%d cleared=%d",
-        current_user.user_id, len(ids), result.modified_count - len(ids),
+        "[confirm_route] user=%s locked=%d cleared=%d returned=%d",
+        current_user.user_id, len(ids),
+        max(result.modified_count - len(ids), 0), len(stamped),
     )
     return {
         "status": "confirmed",
         "locked_count": len(ids),
         "confirmed_at": datetime.now(timezone.utc).isoformat(),
+        "stops": stamped,
     }
 
 

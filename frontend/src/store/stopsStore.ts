@@ -940,15 +940,62 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         15_000,
       );
       if (response.ok) {
-        // Optimistically stamp sequence numbers locally so a re-render in the
-        // same tick sees the confirmed order without waiting for a refetch.
+        // Pull the server-stamped rows out of the response (preferred over
+        // a local guess because `original_sequence` may already have been
+        // locked by a prior confirm — the server is the single source of
+        // truth). Fall back to a purely local stamp if the response body
+        // is malformed or empty (e.g. a proxy strips it on a flaky link),
+        // so the driver still sees a confirmed UI state and never gets
+        // wedged on the planning screen.
+        let stamped: Stop[] | null = null;
+        try {
+          const body = await response.json();
+          if (body && Array.isArray(body.stops) && body.stops.length > 0) {
+            stamped = body.stops as Stop[];
+          }
+        } catch {
+          /* ignore — fall through to local stamp */
+        }
+
         set((state) => {
+          if (stamped) {
+            // Server returned the stamped rows — merge by id, preferring
+            // server fields for everything except local-only state we
+            // intentionally keep client-side. Stops not in the payload get
+            // their sequence_number cleared so they sink to the bottom.
+            const byId = new Map(stamped.map((s) => [s.id, s]));
+            const inPayload = new Set(stopIds);
+            return {
+              stops: state.stops.map((s) => {
+                const fresh = byId.get(s.id);
+                if (fresh) return { ...s, ...fresh };
+                if (inPayload.has(s.id)) return s;  // shouldn't happen
+                return s.sequence_number == null
+                  ? s
+                  : ({ ...s, sequence_number: null } as Stop);
+              }),
+              lastFetchError: null,
+            };
+          }
+          // Fallback: stamp locally from payload order (matches old behaviour).
           const rank = new Map(stopIds.map((id, idx) => [id, idx + 1]));
           return {
             stops: state.stops.map((s) =>
               rank.has(s.id)
-                ? ({ ...s, sequence_number: rank.get(s.id) } as Stop)
-                : ({ ...s, sequence_number: undefined } as Stop)
+                ? ({
+                    ...s,
+                    sequence_number: rank.get(s.id),
+                    // Best-effort local Sharpie stamp: only fill in if the
+                    // row doesn't already have one. Server-side guard
+                    // (`$exists: false`) is the real lock — this just
+                    // stops the badge flickering between confirm and the
+                    // next /api/stops refresh.
+                    original_sequence:
+                      s.original_sequence == null
+                        ? rank.get(s.id)
+                        : s.original_sequence,
+                  } as Stop)
+                : ({ ...s, sequence_number: null } as Stop)
             ),
             lastFetchError: null,
           };

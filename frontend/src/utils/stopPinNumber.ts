@@ -12,14 +12,15 @@
 // re-optimising mid-route reshuffles the DRIVE order (`order`) but the
 // BADGE must stay welded to the box.
 //
-// Use this helper anywhere you're about to write `stop + 1` or
-// `stops[i].order + 1`. The pre-commit hook at /app/scripts/pre-commit.sh
-// flags naked `index + 1` patterns inside render expressions.
+// The function deliberately takes NO caller-provided fallback so a render
+// site cannot silently degrade to `index + 1` (which changes on every
+// re-optimise / filter) — `null` is returned instead and the caller must
+// handle the absence (render a dash, hide the badge, etc.).
 
 /** Minimal stop shape we need. `order` is the 0-indexed dynamic field
- *  (rewritten on every optimise). `original_sequence` is the 1-indexed
- *  Sharpie-locked field, written ONCE on first confirm and never
- *  overwritten. */
+ *  (rewritten on every optimise) used as a pre-confirmation preview only.
+ *  `original_sequence` is the 1-indexed Sharpie-locked field, written ONCE
+ *  on first confirm and never overwritten. */
 export type StopLike = {
   id?: string | null;
   order?: number | null;
@@ -27,20 +28,22 @@ export type StopLike = {
 } | null | undefined;
 
 /**
- * Returns the 1-indexed pin number to display for a stop.
+ * Returns the 1-indexed pin number to display for a stop, or `null` if
+ * the stop has neither a locked Sharpie badge nor a backend-assigned
+ * planning order.
  *
  * Resolution order:
  *   1. `stop.original_sequence` — the locked Sharpie-marker badge (immutable).
- *   2. `stop.order + 1` — pre-confirmation fallback, still numeric.
- *   3. `fallback` arg — caller-provided last resort, usually `stopIndex+1`.
+ *   2. `stop.order + 1` — pre-confirmation planning preview. NOT an array
+ *      index: this is the backend's persisted `order` field, which is
+ *      always set on a real stop row.
+ *   3. `null` — caller renders a dash / hides the badge.
  *
- * @param stop       The stop object (may be partial during hydration).
- * @param fallback   What to render when neither locked nor dynamic numbers
- *                   are available. Pass the sibling fallback number for
- *                   graceful degradation (e.g. `stopIndex + 1`), or `null`
- *                   to render nothing / a dash.
+ * Callers MUST NOT substitute their array index here — the whole point of
+ * this helper is that the displayed number is bound to the stop's locked
+ * sequence, never to the row's transient position in a list.
  */
-export function stopPinNumber(stop: StopLike, fallback: number | null = null): number | null {
+export function stopPinNumber(stop: StopLike): number | null {
   if (stop && typeof stop.original_sequence === 'number' && !Number.isNaN(stop.original_sequence)) {
     return stop.original_sequence;
   }
@@ -52,7 +55,7 @@ export function stopPinNumber(stop: StopLike, fallback: number | null = null): n
     // in production so drivers never see a console spam if backend data
     // arrives mid-frame.
     // eslint-disable-next-line no-console
-    console.warn('[stopPinNumber] stop missing numeric `order`; falling back.', stop);
+    console.warn('[stopPinNumber] stop missing numeric `order`; returning null.', stop);
   }
-  return fallback;
+  return null;
 }

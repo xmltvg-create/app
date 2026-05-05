@@ -347,7 +347,7 @@ export default function LoadVan() {
                         isLoaded && styles.rowSubLoaded,
                       ]}
                     >
-                      Stop #{stopPinNumber(stop, deliveryIdx + 1)} · {stop.address}
+                      Stop #{stopPinNumber(stop) ?? '—'} · {stop.address}
                     </Text>
                   </View>
                   <View

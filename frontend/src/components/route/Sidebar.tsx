@@ -131,7 +131,7 @@ const GroupedStopsList: React.FC<{
                 {stop.completed ? (
                   <Ionicons name="checkmark" size={14} color="#fff" />
                 ) : (
-                  <Text style={styles.stopIndexText}>{stopPinNumber(stop, firstIndex + 1)}</Text>
+                  <Text style={styles.stopIndexText}>{stopPinNumber(stop) ?? '—'}</Text>
                 )}
               </View>
               <View style={styles.stopInfo}>
@@ -168,7 +168,7 @@ const GroupedStopsList: React.FC<{
             {/* Group header */}
             <View style={styles.groupedHeader}>
               <View style={[styles.stopIndex, group.allCompleted && styles.stopIndexCompleted, !group.allCompleted && { backgroundColor: getSuburbColor(group.stops[0].suburb) }]}>
-                <Text style={styles.stopIndexText}>{stopPinNumber(group.stops[0], firstIndex + 1)}</Text>
+                <Text style={styles.stopIndexText}>{stopPinNumber(group.stops[0]) ?? '—'}</Text>
               </View>
               <View style={styles.stopInfo}>
                 <Text style={[styles.stopName, group.allCompleted && styles.stopNameCompleted]} numberOfLines={2}>
@@ -576,7 +576,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {item.completed ? (
                             <Ionicons name="checkmark" size={14} color="#fff" />
                           ) : (
-                            <Text style={styles.stopIndexText}>{stopPinNumber(item, index + 1)}</Text>
+                            <Text style={styles.stopIndexText}>{stopPinNumber(item) ?? '—'}</Text>
                           )}
                         </View>
                         <View style={styles.stopInfo}>

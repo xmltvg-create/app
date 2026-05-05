@@ -132,7 +132,7 @@ export default function VanScanScreen() {
 
       // Successful match: success haptic + massive overlay + record load.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const pinNumber = stopPinNumber(stop, 0) ?? 0;
+      const pinNumber = stopPinNumber(stop) ?? 0;
       const zone = getVanZone(stop.original_sequence ?? pinNumber, totalStops);
       setMatch({ stop, pinNumber, zone });
       setReject(null);

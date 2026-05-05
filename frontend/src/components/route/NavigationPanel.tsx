@@ -117,10 +117,11 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   // Uses shared helper so this never drifts out of alignment with toast /
   // resume overlay / stop-detail views.
   const currentStop = currentLeg?.to_stop;
-  const idIdxFallback = currentStop?.id
-    ? realStops.findIndex((s: any) => s.id === currentStop.id) + 1 || null
-    : null;
-  const currentStopNumber = stopPinNumber(currentStop, idIdxFallback ?? (currentLegIndex + 1));
+  // Locked Sharpie badge first, then backend planning order. NEVER falls back
+  // to the array index — those reshuffle on re-optimise and the badge must
+  // stay welded to the physical box. Returns null when the stop has no
+  // numeric identity (rare; pre-hydration only).
+  const currentStopNumber = stopPinNumber(currentStop);
   const geocodeMetaEntries = useMemo(
     () => getGeocodeMetadataEntries(currentLeg?.to_stop?.geocode_metadata),
     [currentLeg?.to_stop?.geocode_metadata]
@@ -610,7 +611,7 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
                       isFailed && styles.jumpMenuNumFailed,
                       isCurrent && styles.jumpMenuNumCurrent,
                     ]}>
-                      <Text style={styles.jumpMenuNumText}>{stopPinNumber(s, idx + 1)}</Text>
+                      <Text style={styles.jumpMenuNumText}>{stopPinNumber(s) ?? '—'}</Text>
                     </View>
                     <View style={{ flex: 1, marginLeft: 12 }}>
                       <Text style={styles.jumpMenuName} numberOfLines={1}>

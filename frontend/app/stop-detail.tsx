@@ -32,7 +32,7 @@ export default function StopDetailScreen() {
   // Shared helper keeps this detail view in lock-step with the bottom-sheet
   // badge, resume toast, and jump-menu — all driven off immutable DB `order`
   // rather than volatile array positions.
-  const stopNumber = stopPinNumber(stop, stopIndex + 1);
+  const stopNumber = stopPinNumber(stop);
 
   if (!stop) {
     return (
