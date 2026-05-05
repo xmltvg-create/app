@@ -181,6 +181,22 @@ export default function LoadVan() {
         </View>
       </View>
 
+      {/* Quick-launcher into the camera scanner. Sits below the header so
+          drivers can either work through the manifest list manually OR
+          open the scanner for fast bulk loading. Hidden when route is
+          empty (matching the "no stops" empty-state below). */}
+      {totalCount > 0 && (
+        <Pressable
+          style={styles.scanCta}
+          onPress={() => router.push('/van-scan')}
+          data-testid="open-van-scan"
+        >
+          <Ionicons name="scan" size={20} color="#fff" />
+          <Text style={styles.scanCtaText}>Scan Barcodes to Load Van</Text>
+          <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.7)" />
+        </Pressable>
+      )}
+
       {(layoutLoading || !hydrated) && (
         <View style={styles.fullCenter}>
           <ActivityIndicator size="large" color="#09090B" />
@@ -405,6 +421,25 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     fontSize: 14,
     letterSpacing: 0.5,
+  },
+  scanCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    elevation: 4,
+  },
+  scanCtaText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
+    flex: 1,
+    marginLeft: 12,
+    letterSpacing: 0.3,
   },
   fullCenter: {
     flex: 1,

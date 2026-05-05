@@ -390,6 +390,12 @@ class Stop(BaseModel):
     notes: Optional[str] = None
     weight: Optional[float] = None  # Weight in kg
     quantity: Optional[int] = None  # Quantity of items
+    # Optional carrier tracking number / barcode — set during import for
+    # compatible CSVs ("Tracking", "Barcode", "Reference" columns). Used by
+    # the Van Loading Assistant to match scanned barcodes against stops.
+    # NOT unique — same parcel may have multiple identical barcodes after
+    # re-imports; the scanner shows ALL matches.
+    tracking_number: Optional[str] = None
     geocode_metadata: Optional[Dict[str, Any]] = None
     delivery_status: str = "pending"  # pending, delivered, skipped, failed
     failure_reason: Optional[str] = None

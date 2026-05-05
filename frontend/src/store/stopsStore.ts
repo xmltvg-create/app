@@ -24,6 +24,9 @@ export interface Stop {
   mobile_number?: string;  // Customer phone number from XLS import
   weight?: number;
   quantity?: number;
+  /** Optional carrier tracking number / barcode — used by the Van Loading
+   *  Assistant to match scanned barcodes against stops. NOT unique. */
+  tracking_number?: string | null;
   geocode_metadata?: Record<string, any>;
   delivery_status?: 'pending' | 'delivered' | 'skipped' | 'failed';
   failure_reason?: string;

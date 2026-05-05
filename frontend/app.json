@@ -53,7 +53,13 @@
         }
       ],
       "expo-font",
-      "./plugins/withHardwareAcceleration.js"
+      "./plugins/withHardwareAcceleration.js",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "RouTeD needs camera access to scan parcel barcodes when loading the van."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
