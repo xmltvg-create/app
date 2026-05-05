@@ -1,4 +1,5 @@
 import { Stop } from '../store/stopsStore';
+import { stopPinNumber } from './stopPinNumber';
 
 export interface StopGroup {
   key: string;
@@ -63,5 +64,9 @@ export function getStopLabel(stop: Stop, groupAddress: string): string {
     }
   }
 
-  return `Stop #${stop.order + 1}`;
+  // Final fallback — Sharpie-marker badge if the route has been confirmed,
+  // otherwise the dynamic order+1. Defers to stopPinNumber for a single
+  // source of truth on what number gets painted on the box.
+  const pin = stopPinNumber(stop, null);
+  return pin != null ? `Stop #${pin}` : `Stop #${(stop.order ?? 0) + 1}`;
 }

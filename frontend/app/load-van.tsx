@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { useStopsStore } from '../src/store/stopsStore';
+import { stopPinNumber } from '../src/utils/stopPinNumber';
 import {
   assignBin,
   binLabel,
@@ -319,7 +320,7 @@ export default function LoadVan() {
                         isLoaded && styles.rowSubLoaded,
                       ]}
                     >
-                      Stop #{deliveryIdx + 1} · {stop.address}
+                      Stop #{stopPinNumber(stop, deliveryIdx + 1)} · {stop.address}
                     </Text>
                   </View>
                   <View

@@ -34,6 +34,7 @@ import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler'
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
+import { stopPinNumber } from '../../src/utils/stopPinNumber';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -1284,9 +1285,7 @@ export default function RouteScreen() {
         // freshLegs array — that array sometimes has a `current_location`
         // prefix leg which would make matchIdx=0 for a pin the user reads
         // as "#6").
-        const pinNumber = typeof matchedStop.order === 'number'
-          ? matchedStop.order + 1
-          : null;
+        const pinNumber = stopPinNumber(matchedStop, null);
         if (pinNumber != null) {
           setResumeToast(`Resumed at stop #${pinNumber}`);
           setResumingOverlayPin(pinNumber);

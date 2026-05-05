@@ -1012,7 +1012,18 @@ function initLayers() {
   map.addLayer({
     id: 'stops-icon', type: 'symbol', source: 'stops',
     layout: {
-      'icon-image': ['case',['==',['get','completed'],true],'stop-done',['concat','stop-',['to-string',['get','order']]]],
+      // Sprite key uses the explicit icon_key we stamped onto each
+      // feature in processMessage(updateStops) — that key bakes both
+      // order AND the resolved label (original_sequence or order+1)
+      // so the painted box number stays welded to the pin even after
+      // a re-optimise reshuffles order. Falls back to the legacy
+      // stop-order shape for any feature that pre-dates this contract
+      // (e.g. mid-flight upgrade between OTA pulls).
+      'icon-image': ['case',
+        ['==',['get','completed'],true],'stop-done',
+        ['has','icon_key'],['get','icon_key'],
+        ['concat','stop-',['to-string',['get','order']],'-',['to-string',['+',['get','order'],1]]]
+      ],
       // Pin tip (y = h-3 in canvas, pixelRatio:2 -> ~1.5 screen-px above bottom edge) must sit on the coord,
       // otherwise the constant pixel offset becomes a visible geographic drift when zooming.
       'icon-size': 1, 'icon-allow-overlap': true, 'icon-ignore-placement': true,
@@ -1204,9 +1215,20 @@ function processMessage(d) {
       (d.features||[]).forEach(function(f) {
         var order = f.properties && f.properties.order;
         if (order == null) return;
-        var key = 'stop-' + order;
-        // Label is 1-indexed (order+1) so the first stop shows "1" not "0".
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(order + 1, '#e53e31', 76), {pixelRatio: 2});
+        // Sharpie-marker badge — prefer original_sequence (1-indexed,
+        // immutable post first /routes/confirm) so the painted box
+        // number stays welded to the map pin even when re-optimisation
+        // reshuffles order. Fall back to order+1 for pre-confirm rows.
+        var origSeq = f.properties && f.properties.original_sequence;
+        var label = (typeof origSeq === 'number') ? origSeq : (order + 1);
+        // Keep the sprite cache keyed by (order, label) so a re-optimise
+        // that changes order regenerates icons but a row that gains
+        // its original_sequence locks the same icon thereafter.
+        var key = 'stop-' + order + '-' + label;
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(label, '#e53e31', 76), {pixelRatio: 2});
+        // Stamp the chosen key into the feature so the symbol layer's
+        // icon-image expression resolves to the correct sprite.
+        f.properties.icon_key = key;
       });
       // Build a completely fresh FeatureCollection with new object references
       // Inject _v into each feature to guarantee MapLibre sees a property change
@@ -1688,7 +1710,21 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     const features = stops.map(s => ({
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
-      properties: { id: s.id, order: s.order, completed: !!s.completed, name: s.name || '', pending: !!(s as any).pending },
+      properties: {
+        id: s.id,
+        order: s.order,
+        // Sharpie-marker badge — written ONCE on first /routes/confirm,
+        // never overwritten. The WebView sprite generator below prefers
+        // this when present so the painted box number stays welded to
+        // the map pin even after a mid-route re-optimise reshuffles
+        // `order`. Null/undefined → fall back to order+1 (pre-confirm).
+        original_sequence: typeof (s as { original_sequence?: number | null }).original_sequence === 'number'
+          ? (s as { original_sequence: number }).original_sequence
+          : null,
+        completed: !!s.completed,
+        name: s.name || '',
+        pending: !!(s as any).pending,
+      },
     }));
     sendMsg({ type: 'updateStops', features });
   }, [stops, mapReady, sendMsg]);
