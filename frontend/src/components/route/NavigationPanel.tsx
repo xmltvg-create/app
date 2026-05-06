@@ -447,50 +447,35 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Main Actions — Failed | Delivered (primary) | Skip
-              RESCUE MODE: reverted from SwipeToDeliver back to a plain
-              tap-button. The PanResponder threshold fix earlier today
-              (8 → 20 px in this same file) means parent gesture-stealing
-              is no longer a problem at the typical jitter range, so a
-              plain tap is reliable. Swipe variant kept in
-              `SwipeToDeliver.tsx` for a future rebuild. */}
+          {/* Main Actions — Failed | Slide-to-Deliver | Skip
+              The Delivered confirm is a *deliberate* slide gesture (≥75 %
+              of the track + haptic) so a steering-wheel knock or a
+              jacket-cuff brush can no longer fire a phantom completion.
+              Two side benefits we deliberately want:
+                1. Honest service-time telemetry — the slide takes ~500 ms
+                   so `completed_at - arrived_at` carries real signal for
+                   the Phase-1 service-time learner, not the 3 ms zero-
+                   spread we were getting from instant taps.
+                2. Friction proportional to consequence — Failed/Skip stay
+                   as plain taps because they're undoable; Delivered
+                   writes route-history telemetry and is harder to walk
+                   back, so the gesture asks the driver to mean it.
+              `key={currentStop?.id}` forces a remount on stop change so
+              the knob resets from 100 % back to 0 % automatically. */}
           <View style={styles.immersiveMainActions}>
             <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed} testID="nav-main-failed">
               <Ionicons name="close" size={22} color="#ef4444" />
               <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
 
-            <Pressable
-              style={({ pressed }) => [
-                styles.immersiveDeliveredBtn,
-                styles.deliveredHardenedHitbox,
-                pressed && styles.deliveredPressed,
-              ]}
-              // Canary: fires the instant the touch hits this component, BEFORE
-              // the parent gesture system gets a chance to claim it. If this
-              // logs but the parent's [DELIVER_TAP_FIRED] does not, the parent
-              // gesture is stealing the gesture between press-in and press.
-              onPressIn={() => console.log('[deliver-btn:onPressIn] expanded')}
-              onPress={() => {
-                console.log('[deliver-btn:onPress] expanded → invoking onMarkDelivered');
+            <SwipeToDeliver
+              key={currentStop?.id ?? 'no-stop'}
+              onConfirm={() => {
+                console.log('[deliver-swipe:onConfirm] expanded → invoking onMarkDelivered');
                 onMarkDelivered();
               }}
-              // Claim the gesture in capture phase so the parent Animated.View's
-              // PanResponder can never decide "this is a swipe" mid-tap. This is
-              // the RN equivalent of stopPropagation for touch events.
-              onStartShouldSetResponderCapture={() => true}
-              // Generous hit-rect — drivers tap with gloves / on a moving phone.
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              // Defensive: even if a parent View sets pointerEvents="none" we
-              // override it back to "auto" right on this leaf.
-              pointerEvents="auto"
-              testID="nav-main-delivered"
-              accessibilityRole="button"
-              accessibilityLabel="Mark stop as delivered"
-            >
-              <Ionicons name="checkmark" size={26} color="#fff" />
-              <Text style={styles.immersiveDeliveredText}>Delivered</Text>
-            </Pressable>
+              testID="nav-main-delivered-swipe"
+            />
 
             <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
               <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />

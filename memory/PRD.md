@@ -13,6 +13,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Van-scan: silent sibling-parcel sub-text** (2026-05-06):
+  - `onBarcodeScanned` in `app/van-scan.tsx` now runs a co-location filter on every successful match — 5-decimal lat/lng rounding (≈1.1 m, immune to geocoder jitter) with a normalised-address fallback for stops missing coordinates. Self is excluded; rows without a stamped `original_sequence` are skipped.
+  - `Match` type extended with `siblings: number[]` (sorted ascending). Rendered as a quiet `<Text>` directly under `match.pinNumber` on the success overlay, painted in `match.zone.textHex` so it integrates into the existing overlay block without alarm chrome. Hidden entirely when no siblings.
+  - Microcopy: `Also at this address: 124, 125`. Stops the loader from grabbing one parcel and forgetting its siblings — the #1 leftover-at-depot cause.
+  - testID: `van-scan-match-siblings-{pinNumber}`. TS clean.
+
+- [x] **Swipe-to-Deliver gesture re-armed in immersive driving panel** (2026-05-06):
+  - `NavigationPanel.tsx` (expanded mode): replaced the green tap `<Pressable>` with the existing `<SwipeToDeliver>` track (≥75 % slide + medium-impact haptic at threshold + success haptic on commit). Component already has capture-phase responder claims so the parent stop-swipe PanResponder cannot steal the gesture mid-drag.
+  - `key={currentStop?.id ?? 'no-stop'}` forces a remount on stop change so the locked-100 % knob auto-resets to 0 % between deliveries.
+  - Telemetry side-benefit: a deliberate ~500 ms slide gives the Phase-1 service-time learner real `completed_at - arrived_at` spread instead of the 3 ms zero-spread we were getting from instant taps. Backend telemetry pipeline already in place — `POST /stops/{id}/arrive` (geofence) + `POST /stops/{id}/complete` with `arrival_method: "fallback_completion"` if geofence missed (`routes/stops.py:443-444`).
+  - **Minimal mode left as tap** — the 52×52 collapsed pill can't host a swipe track, and its small target already requires deliberate aim; defensive responder-capture is preserved.
+  - **Data state**: route_history=1, completed runs=0, stops with arrival+completion=3 (and that 3 is synthetic: 3 ms service time). Phase-1 learner stays paused until ~50+ real runs land via this gesture.
+
+
 - [x] **"Stamp and Lock" — gap #3 closure: ripped `order+1` fallback out of `stopPinNumber.ts`** (2026-05-05):
   - User's strict spec called for THREE gap closures. Gaps #1 (API hydration in `routes/stops.py`) and #2 (instant Zustand state mutation in `stopsStore.confirmRoute`) were already shipped — verified via the strengthened `test_confirm_route_locks_sequence` (asserts `stops[]` carries `id` + `sequence_number` + `original_sequence` in payload order).
   - Gap #3 was still open: `stopPinNumber(stop)` was falling back to `stop.order + 1` (the backend planning preview) when `original_sequence` was null. Per spec, "It MUST NOT fall back to `order + 1` or any array index" — the visible badge now returns `null` for any stop without a locked Sharpie value, so callers render `'—'` / blank. This visually forces the driver to hit "Confirm Route" before they start writing numbers on boxes.
