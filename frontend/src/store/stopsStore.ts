@@ -290,6 +290,16 @@ interface StopsStore {
   loadedStopIds: Set<string>;
   markStopLoaded: (stopId: string) => void;
   clearLoadedStops: () => void;
+  /** Cross-screen "start in-app navigation to this stop" intent. Set by any
+   *  surface that wants to hand off the driver into the navigating cockpit
+   *  (currently the stop-detail page's Navigate button — landing point for
+   *  this is `(tabs)/index.tsx` which watches the field, fires the same
+   *  single-stop nav flow used by the on-map marker modal, then clears
+   *  the intent). Cleared on consume, on auth logout, and on app cold-start.
+   *  Plain string-or-null because URL-encoding stop ids through tab router
+   *  params is unreliable on Android (the tab is persisted across mounts). */
+  pendingNavTargetId: string | null;
+  setPendingNavTarget: (stopId: string | null) => void;
   fetchStops: () => Promise<void>;
   addStop: (stop: StopCreate) => Promise<Stop>;
   updateStop: (id: string, updates: StopUpdate) => Promise<void>;
@@ -446,6 +456,16 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     });
   },
   clearLoadedStops: () => set({ loadedStopIds: new Set<string>() }),
+
+  // Cross-screen "drop me into the navigating cockpit, target = this stop"
+  // intent. Set by stop-detail's Navigate button (and any future surface
+  // that wants the same hand-off). Map tab `(tabs)/index.tsx` watches this
+  // and runs the same single-stop nav flow used by the on-map marker
+  // modal, then clears it. Plain string-or-null because URL-encoding
+  // through tab router params is unreliable on Android — the tab is
+  // persisted across mounts so params can stick from a prior visit.
+  pendingNavTargetId: null,
+  setPendingNavTarget: (stopId: string | null) => set({ pendingNavTargetId: stopId }),
 
   fetchStops: async () => {
     set({ loading: true });

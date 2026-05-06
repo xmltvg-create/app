@@ -80,6 +80,13 @@ export default function RouteScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { stops, loading, fetchStops, optimizeRoute, optimizing, completeStop, uncompleteStop, arriveAtStop, deleteAllStops, archiveRoute, updateStop, deleteStop, reorderStops, fetchRecommendation, recommendation, flushSyncQueue, dismissQueuedAction, restoreQueuedAction, confirmRoute } = useStopsStore();
+  // Cross-screen "drop me into the navigating cockpit, target = this stop"
+  // intent, set by stop-detail's Navigate button. Subscribed-to (not pulled
+  // via getState) so the effect below re-runs the moment another screen
+  // sets it. Cleared from inside the effect after the nav flow is kicked
+  // off — never read more than once.
+  const pendingNavTargetId = useStopsStore((s) => s.pendingNavTargetId);
+  const setPendingNavTarget = useStopsStore((s) => s.setPendingNavTarget);
   const offline = useOfflineCache();
   const [routeGeometry, setRouteGeometry] = useState<any>(null);
   const [clusterOverlays, setClusterOverlays] = useState<import('../../src/store/stopsStore').ClusterInfo[]>([]);
@@ -2595,6 +2602,137 @@ export default function RouteScreen() {
     }
   }, [navigationData?.stops, stops]);
 
+  // Reusable single-stop in-app nav launcher. Used by both:
+  //   1. The on-map marker modal's "Navigate" button (driver tapped a pin).
+  //   2. The cross-screen `pendingNavTargetId` watcher (e.g. stop-detail
+  //      page's Navigate hand-off).
+  // Fetches an OSRM route from `currentLocation → targetStop`, builds the
+  // exact NavigationData shape the cockpit expects (legs, geometry,
+  // steps), drops the driver into navigating-mode, and starts live
+  // tracking + voice. Falls back to a straight-line geometry if the
+  // directions endpoint is unreachable (most common cause: stale baked
+  // BACKEND_URL on EAS APK after a fork) so the cockpit still opens
+  // instead of silently failing — driver gets a visual route line and
+  // the GPS-following camera even without turn-by-turn.
+  const startSingleStopNavigation = useCallback(async (targetStop: Stop) => {
+    if (!currentLocation) {
+      Alert.alert('Location Required', 'Please enable location services to navigate.');
+      return;
+    }
+    try {
+      const headers = await getAuthHeaders();
+      const coordsStr = `${currentLocation.longitude},${currentLocation.latitude};${targetStop.longitude},${targetStop.latitude}`;
+      const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordsStr}`, { headers });
+
+      // Synthesise a degenerate "route" if the directions call fails. The
+      // distance is great-circle (Haversine) so the ETA is at least
+      // directionally honest; steps=[] disables turn cards but the cockpit
+      // map + speedometer + completion gestures all still work.
+      const fallbackGeometry = {
+        type: 'LineString' as const,
+        coordinates: [
+          [currentLocation.longitude, currentLocation.latitude],
+          [targetStop.longitude, targetStop.latitude],
+        ],
+      };
+      const haversineMeters = (() => {
+        const R = 6371000;
+        const toRad = (d: number) => (d * Math.PI) / 180;
+        const dLat = toRad(targetStop.latitude - currentLocation.latitude);
+        const dLng = toRad(targetStop.longitude - currentLocation.longitude);
+        const a = Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(currentLocation.latitude)) * Math.cos(toRad(targetStop.latitude)) *
+          Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      })();
+
+      let directionsData: any;
+      if (response.ok) {
+        directionsData = await response.json();
+      } else {
+        console.warn('[startSingleStopNavigation] directions fetch failed', response.status, '— falling back to straight-line geometry');
+        directionsData = {
+          distance: haversineMeters,
+          duration: haversineMeters / (50 * 1000 / 3600), // assume 50 km/h
+          geometry: fallbackGeometry,
+          steps: [],
+        };
+      }
+
+      const singleStopNavData = {
+        stops: [
+          {
+            id: 'current_location',
+            name: 'Current Location',
+            address: 'Your current location',
+            latitude: currentLocation.latitude,
+            longitude: currentLocation.longitude,
+            is_current_location: true,
+          },
+          targetStop,
+        ],
+        legs: [{
+          from_stop: {
+            id: 'current_location',
+            name: 'Current Location',
+            address: 'Your current location',
+            latitude: currentLocation.latitude,
+            longitude: currentLocation.longitude,
+            is_current_location: true,
+          },
+          to_stop: targetStop,
+          distance: directionsData.distance,
+          duration: directionsData.duration,
+          geometry: directionsData.geometry,
+          steps: directionsData.steps || [],
+        }],
+        total_distance: directionsData.distance,
+        total_duration: directionsData.duration,
+        geometry: directionsData.geometry,
+      };
+
+      setNavigationData(singleStopNavData as any);
+      setCurrentLegIndex(0);
+      setViewMode('navigating');
+      setSidebarExpanded(false);
+
+      Animated.spring(sidebarAnim, {
+        toValue: 0,
+        friction: 8,
+        tension: 65,
+        useNativeDriver: false,
+      }).start();
+
+      startLiveTracking();
+      speakInstruction(`Starting navigation to ${targetStop.name || targetStop.address}`);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      console.error('[startSingleStopNavigation] error:', error);
+      Alert.alert('Navigation Error', 'Failed to start navigation.');
+    }
+  }, [currentLocation, sidebarAnim]);
+
+  // Cross-screen Navigate hand-off. Other screens (stop-detail today, more
+  // tomorrow) set `pendingNavTargetId` on the global stops store — this
+  // effect picks it up the moment the map tab mounts/focuses, fires the
+  // same in-app nav flow used by the on-map marker modal, then clears
+  // the intent so it can't re-fire on a re-render. Guarded on
+  // `currentLocation` so we don't drop a "Location Required" alert on
+  // a driver who hasn't yet granted GPS permission — they'll just see
+  // the modal-route once the fix lands.
+  useEffect(() => {
+    if (!pendingNavTargetId) return;
+    const target = stops.find((s) => s.id === pendingNavTargetId);
+    if (!target) {
+      // Stale ID (deleted between hand-off and arrival) — clear silently.
+      setPendingNavTarget(null);
+      return;
+    }
+    if (!currentLocation) return; // wait for first GPS fix; effect re-runs.
+    setPendingNavTarget(null);
+    startSingleStopNavigation(target);
+  }, [pendingNavTargetId, stops, currentLocation, startSingleStopNavigation, setPendingNavTarget]);
+
   // Handle native drawing overlay completion - convert screen coords to lng/lat
   const handleNativeDrawComplete = useCallback((screenPoints: { x: number; y: number }[]) => {
     const map = mapRef.current?.getMap();
@@ -3504,8 +3642,13 @@ export default function RouteScreen() {
                     )}
                   </View>
 
-                  {viewMode !== 'navigating' && (
-                    <View style={styles.stopModalNotesCard} testID="stop-notes-editor">
+                  {/* Notes — always visible. Was previously gated by
+                      `viewMode !== 'navigating'` so the editor disappeared
+                      mid-drive, but gate codes / parcel-count / "round-the-
+                      back" instructions are exactly the info a driver
+                      needs WHILE navigating to a stop. The editor stays
+                      compact (4 lines), so it doesn't crowd the modal. */}
+                  <View style={styles.stopModalNotesCard} testID="stop-notes-editor">
                       <View style={styles.stopModalNotesHeader}>
                         <Ionicons name="document-text-outline" size={16} color="#2563eb" />
                         <Text style={styles.stopModalNotesTitle}>Notes</Text>
@@ -3540,7 +3683,6 @@ export default function RouteScreen() {
                         )}
                       </TouchableOpacity>
                     </View>
-                  )}
                 </View>
 
                 <View style={styles.stopModalActions}>
@@ -3602,83 +3744,16 @@ export default function RouteScreen() {
                   
                   <TouchableOpacity
                     style={[styles.stopModalBtn, styles.stopModalBtnNavigate]}
-                    onPress={async () => {
-                      // Start in-app navigation to this specific waypoint
-                      if (!currentLocation) {
-                        Alert.alert('Location Required', 'Please enable location services to navigate.');
-                        return;
-                      }
-                      
+                    onPress={() => {
+                      // In-app navigation. The shared launcher handles
+                      // the OSRM fetch + cockpit hand-off (with straight-
+                      // line fallback if the directions endpoint is
+                      // unreachable).
                       const targetStop = selectedStopModal;
                       setSelectedStopModal(null);
-                      
-                      // Create single-stop navigation data
-                      try {
-                        const headers = await getAuthHeaders();
-                        // Fetch directions from current location to selected stop
-                        const coordsStr = `${currentLocation.longitude},${currentLocation.latitude};${targetStop.longitude},${targetStop.latitude}`;
-                        const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordsStr}`, { headers });
-                        
-                        if (response.ok) {
-                          const directionsData = await response.json();
-                          
-                          // Create navigation data structure for single stop
-                          const singleStopNavData = {
-                            stops: [
-                              {
-                                id: 'current_location',
-                                name: 'Current Location',
-                                address: 'Your current location',
-                                latitude: currentLocation.latitude,
-                                longitude: currentLocation.longitude,
-                                is_current_location: true
-                              },
-                              targetStop
-                            ],
-                            legs: [{
-                              from_stop: {
-                                id: 'current_location',
-                                name: 'Current Location',
-                                address: 'Your current location',
-                                latitude: currentLocation.latitude,
-                                longitude: currentLocation.longitude,
-                                is_current_location: true
-                              },
-                              to_stop: targetStop,
-                              distance: directionsData.distance,
-                              duration: directionsData.duration,
-                              geometry: directionsData.geometry,
-                              steps: directionsData.steps || []
-                            }],
-                            total_distance: directionsData.distance,
-                            total_duration: directionsData.duration,
-                            geometry: directionsData.geometry
-                          };
-                          
-                          // Set navigation data and start navigation
-                          setNavigationData(singleStopNavData);
-                          setCurrentLegIndex(0);
-                          setViewMode('navigating');
-                          setSidebarExpanded(false);
-                          
-                          Animated.spring(sidebarAnim, {
-                            toValue: 0,
-                            friction: 8,
-                            tension: 65,
-                            useNativeDriver: false,
-                          }).start();
-                          
-                          startLiveTracking();
-                          speakInstruction(`Starting navigation to ${targetStop.name || targetStop.address}`);
-                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                        } else {
-                          Alert.alert('Navigation Error', 'Could not get directions to this location.');
-                        }
-                      } catch (error) {
-                        console.error('Navigation error:', error);
-                        Alert.alert('Navigation Error', 'Failed to start navigation.');
-                      }
+                      startSingleStopNavigation(targetStop);
                     }}
+                    testID="stop-modal-navigate-button"
                   >
                     <Ionicons name="navigate-outline" size={20} color="#fff" />
                     <Text style={styles.stopModalBtnText}>Navigate</Text>

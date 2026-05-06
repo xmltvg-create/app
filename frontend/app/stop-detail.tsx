@@ -24,7 +24,7 @@ export default function StopDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { stops, completeStop, uncompleteStop, deleteStop } = useStopsStore();
+  const { stops, completeStop, uncompleteStop, deleteStop, setPendingNavTarget } = useStopsStore();
   
   const stop = stops.find((s) => s.id === id);
   const stopIndex = stops.findIndex((s) => s.id === id);
@@ -81,12 +81,16 @@ export default function StopDetailScreen() {
 
   const handleOpenInMaps = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const url = Platform.select({
-      ios: `maps:0,0?q=${stop.latitude},${stop.longitude}`,
-      android: `geo:0,0?q=${stop.latitude},${stop.longitude}(${stop.name || 'Stop'})`,
-      default: `https://www.google.com/maps/search/?api=1&query=${stop.latitude},${stop.longitude}`,
-    });
-    if (url) Linking.openURL(url);
+    // Hand-off to the map tab's in-app navigation cockpit. We DON'T launch
+    // an external maps app — the whole point of this screen-class is that
+    // navigation happens in-house (turn-by-turn, swipe-to-deliver,
+    // service-time telemetry, geofence arrival). Setting the global
+    // intent + popping back to the map tab is the cleanest cross-screen
+    // hand-off: the map tab is already mounted (it's a tab) and watches
+    // the intent via the stops-store subscription, so it fires the same
+    // single-stop nav flow the on-map marker modal uses.
+    setPendingNavTarget(stop.id);
+    router.replace('/(tabs)');
   };
 
   const handleShare = async () => {
