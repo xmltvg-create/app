@@ -13,7 +13,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
-- [x] **"Stamp and Lock" enforcement — frontend fallback eradication** (2026-05-05):
+- [x] **"Stamp and Lock" — gap #3 closure: ripped `order+1` fallback out of `stopPinNumber.ts`** (2026-05-05):
+  - User's strict spec called for THREE gap closures. Gaps #1 (API hydration in `routes/stops.py`) and #2 (instant Zustand state mutation in `stopsStore.confirmRoute`) were already shipped — verified via the strengthened `test_confirm_route_locks_sequence` (asserts `stops[]` carries `id` + `sequence_number` + `original_sequence` in payload order).
+  - Gap #3 was still open: `stopPinNumber(stop)` was falling back to `stop.order + 1` (the backend planning preview) when `original_sequence` was null. Per spec, "It MUST NOT fall back to `order + 1` or any array index" — the visible badge now returns `null` for any stop without a locked Sharpie value, so callers render `'—'` / blank. This visually forces the driver to hit "Confirm Route" before they start writing numbers on boxes.
+  - Function signature unchanged (`stopPinNumber(stop): number | null`); only the resolution body was tightened. No new callers needed updating since every existing caller already used `?? '—'` or null-check post-prior-fork refactor.
+  - `groupStops.getStopShortName` retains its own `Stop #${order+1}` fallback, but only as a textual disambiguator in grouped-address pickers — not as the Sharpie badge. That's a separate display concern from the locked map badge.
+  - **Backend tests still 21/21 pass.** TS compile clean for `stopPinNumber` and all callers; the 3 remaining pre-existing TS errors are unrelated (`map-demo.tsx`, `DeliveryMap.native.tsx:1855` lasso, `DeliveryMap.tsx:553`).
+
   - Backend `POST /api/routes/confirm` already returned `{status, locked_count, confirmed_at, stops[]}`. Added an explicit assertion to the existing `test_confirm_route_locks_sequence` test that the response now carries the full stamped row list with `id`, `sequence_number`, and `original_sequence` populated and ordered exactly as the payload — so the frontend Zustand merge can hard-replace local state without a separate GET.
   - Frontend `confirmRoute` in `stopsStore.ts` already merges the server-stamped `body.stops` array by id (server is single source of truth for `original_sequence`) and falls back to a local stamp only if the response body is malformed.
   - `stopPinNumber.ts` is locked to a 1-arg signature (`stopPinNumber(stop)`) — caller-provided index fallbacks were the previous footgun. Found and fixed 4 stale 2-arg call sites that survived the prior fork's refactor sweep:
