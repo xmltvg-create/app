@@ -42,6 +42,12 @@ type Match = {
   stop: Stop;
   pinNumber: number;
   zone: VanZone;
+  /** Locked Sharpie numbers (`original_sequence`) of OTHER parcels going
+   *  to the same address — sorted ascending, scanned stop excluded.
+   *  Empty when this is a single-parcel address. Rendered as a quiet
+   *  sub-text on the success overlay so the loader doesn't grab one
+   *  parcel and forget the siblings. */
+  siblings: number[];
 };
 
 const DEDUPE_MS = 2000;
@@ -134,13 +140,47 @@ export default function VanScanScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       const pinNumber = stopPinNumber(stop) ?? 0;
       const zone = getVanZone(stop.original_sequence ?? pinNumber, totalStops);
-      setMatch({ stop, pinNumber, zone });
+
+      // ── Silent sibling detection ─────────────────────────────────────
+      // Co-located parcels are a routine occurrence on B2C runs (apartment
+      // blocks, shared driveways, multi-parcel orders) and the #1 reason
+      // a loader returns to the depot with leftovers. Match by 5-decimal
+      // lat/lng rounding (≈1.1 m) so trivial geocoder jitter doesn't
+      // split true siblings, and fall back to a normalised address string
+      // for stops missing coordinates entirely. Self is excluded; rows
+      // without a stamped `original_sequence` are ignored because
+      // showing a blank/dash in the sub-text would just confuse the
+      // loader. Result is sorted ascending so "Also at this address:"
+      // reads naturally regardless of scan order.
+      const norm = (s: string | null | undefined) =>
+        (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const sameAddress = (other: Stop) => {
+        if (other.id === stop.id) return false;
+        const oLat = Number(other.latitude);
+        const oLng = Number(other.longitude);
+        const sLat = Number(stop.latitude);
+        const sLng = Number(stop.longitude);
+        if (
+          Number.isFinite(oLat) && Number.isFinite(oLng) &&
+          Number.isFinite(sLat) && Number.isFinite(sLng)
+        ) {
+          return oLat.toFixed(5) === sLat.toFixed(5) && oLng.toFixed(5) === sLng.toFixed(5);
+        }
+        return !!stop.address && norm(other.address) === norm(stop.address);
+      };
+      const siblings = stops
+        .filter(sameAddress)
+        .map((s) => s.original_sequence)
+        .filter((n): n is number => typeof n === 'number')
+        .sort((a, b) => a - b);
+
+      setMatch({ stop, pinNumber, zone, siblings });
       setReject(null);
       markStopLoaded(stop.id);
       if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
       overlayTimerRef.current = setTimeout(() => setMatch(null), OVERLAY_HOLD_MS);
     },
-    [lookupByTracking, totalStops]
+    [lookupByTracking, totalStops, stops, markStopLoaded]
   );
 
   useEffect(() => () => {
@@ -295,6 +335,19 @@ export default function VanScanScreen() {
           <Text style={[styles.matchSeqNum, { color: match.zone.textHex }]}>
             {match.pinNumber}
           </Text>
+          {/* Sibling sub-text — only present when other parcels share this
+             address. Uses the same zone text colour as the badge so it
+             integrates without introducing alarm/warning chrome (per spec:
+             elegant, no warning colors). Hidden entirely when no siblings. */}
+          {match.siblings.length > 0 && (
+            <Text
+              style={[styles.matchSiblings, { color: match.zone.textHex }]}
+              numberOfLines={2}
+              data-testid={`van-scan-match-siblings-${match.pinNumber}`}
+            >
+              Also at this address: {match.siblings.join(', ')}
+            </Text>
+          )}
           <View style={styles.zoneChip}>
             <Ionicons name="cube" size={20} color={match.zone.textHex} />
             <Text style={[styles.zoneChipText, { color: match.zone.textHex }]}>
@@ -434,6 +487,20 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -4,
     lineHeight: 138,
+    fontVariant: ['tabular-nums'],
+  },
+  matchSiblings: {
+    // Quiet sub-text directly under the giant pin number — same colour as
+    // the badge so it reads as part of the same block, not an alarm.
+    // Tabular nums keep "124, 125" aligned regardless of digit count.
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    opacity: 0.82,
+    marginTop: 2,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   zoneChip: {
