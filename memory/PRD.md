@@ -13,6 +13,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Marker-modal "Insert into route" — courtesy stop wedging** (2026-05-06):
+  - New `insertIntoRoute(stopToInsert)` callback in `(tabs)/index.tsx` splices a tapped stop into the active route at position `currentLegIndex + 2` (becomes the new "next" — visited AFTER the current target but BEFORE what was previously next). Re-fetches OSRM directions for the entire modified sequence so every leg's distance/duration/geometry/steps is correct (cheaper than rebuilding subsequent legs piecemeal because every leg's `from_stop` shifts).
+  - New "Insert" button in the marker modal's action row, between Delete and Mark Complete. Renders only when `viewMode === 'navigating'` AND `navigationData` exists AND the tapped stop isn't already the current target. Distinct teal `#0ea5e9` so it doesn't conflate with green Mark-Complete (success) or blue Navigate (re-route). Icon: `git-branch-outline`.
+  - Already-in-route guard: refuses to double-insert by comparing `stopToInsert.id` against remaining legs' `to_stop.id`. Surfaces an Alert instead of silently mutating.
+  - testID: `stop-modal-insert-button`. TS clean.
+
+
 - [x] **Van-scan: silent sibling-parcel sub-text** (2026-05-06):
   - `onBarcodeScanned` in `app/van-scan.tsx` now runs a co-location filter on every successful match — 5-decimal lat/lng rounding (≈1.1 m, immune to geocoder jitter) with a normalised-address fallback for stops missing coordinates. Self is excluded; rows without a stamped `original_sequence` are skipped.
   - `Match` type extended with `siblings: number[]` (sorted ascending). Rendered as a quiet `<Text>` directly under `match.pinNumber` on the success overlay, painted in `match.zone.textHex` so it integrates into the existing overlay block without alarm chrome. Hidden entirely when no siblings.

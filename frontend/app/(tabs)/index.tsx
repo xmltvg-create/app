@@ -2733,6 +2733,93 @@ export default function RouteScreen() {
     startSingleStopNavigation(target);
   }, [pendingNavTargetId, stops, currentLocation, startSingleStopNavigation, setPendingNavTarget]);
 
+  // "Wedge a courtesy stop into the active route" — driver taps a marker
+  // mid-drive, picks "Insert", and the new stop becomes the *new next*
+  // (i.e. visited AFTER finishing the current target but BEFORE what was
+  // previously next). All later stops shift back by one. Implementation:
+  //   1. Splice the new stop into `navigationData.stops` at position
+  //      `currentLegIndex + 2` (current_location + currentTarget already
+  //      occupy 0 and currentLegIndex+1 — new stop slots in right after).
+  //   2. Re-fetch OSRM directions for the entire modified sequence so
+  //      every leg's distance/duration/geometry/steps is correct (we
+  //      can't reuse the old per-leg payloads — the inserted leg means
+  //      every subsequent leg's `from_stop` changed, so OSRM is the
+  //      cheapest way to refresh them all atomically).
+  //   3. Rebuild the legs array from the new stops list pairing.
+  // Already-in-route guard: refuses to double-insert a stop that's
+  // already pending (compares against remaining legs' `to_stop.id`).
+  const insertIntoRoute = useCallback(async (stopToInsert: Stop) => {
+    if (!navigationData || !currentLocation) {
+      Alert.alert('Cannot Insert', 'Start navigation first to add a courtesy stop.');
+      return;
+    }
+    const currentStops: any[] = navigationData.stops || [];
+    const insertPosition = currentLegIndex + 2; // after current target, before the next
+    if (insertPosition > currentStops.length) {
+      Alert.alert('Cannot Insert', 'No remaining stops to insert before.');
+      return;
+    }
+    const remainingIds = currentStops
+      .slice(currentLegIndex + 1)
+      .map((s) => s?.id)
+      .filter(Boolean);
+    if (remainingIds.includes(stopToInsert.id)) {
+      Alert.alert('Already in route', 'This stop is already pending in your active route.');
+      return;
+    }
+
+    const newStopsList = [
+      ...currentStops.slice(0, insertPosition),
+      stopToInsert,
+      ...currentStops.slice(insertPosition),
+    ];
+    const coordsStr = newStopsList
+      .filter((s) => typeof s?.longitude === 'number' && typeof s?.latitude === 'number')
+      .map((s) => `${s.longitude},${s.latitude}`)
+      .join(';');
+
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordsStr}`, { headers });
+      if (!response.ok) {
+        Alert.alert('Insert Failed', 'Could not fetch directions for the modified route.');
+        return;
+      }
+      const directionsData = await response.json();
+
+      // Rebuild legs from the new stops list pairing. Use OSRM's per-leg
+      // payload when available; fall back to flat distance/duration on
+      // the (rare) backend that returns only the merged geometry.
+      const newLegs = [];
+      for (let i = 0; i < newStopsList.length - 1; i++) {
+        const apiLeg = directionsData.legs?.[i];
+        newLegs.push({
+          from_stop: newStopsList[i],
+          to_stop: newStopsList[i + 1],
+          distance: apiLeg?.distance ?? 0,
+          duration: apiLeg?.duration ?? 0,
+          geometry: apiLeg?.geometry || directionsData.geometry,
+          steps: apiLeg?.steps || [],
+        });
+      }
+
+      setNavigationData({
+        ...navigationData,
+        stops: newStopsList,
+        legs: newLegs as any,
+        total_distance: directionsData.distance,
+        total_duration: directionsData.duration,
+        geometry: directionsData.geometry,
+      });
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      speakInstruction(`Inserted ${stopToInsert.name || stopToInsert.address || 'stop'} after current`);
+    } catch (e) {
+      console.error('[insertIntoRoute] error:', e);
+      Alert.alert('Insert Failed', 'Could not insert stop into route.');
+    }
+  }, [navigationData, currentLegIndex, currentLocation]);
+
   // Handle native drawing overlay completion - convert screen coords to lng/lat
   const handleNativeDrawComplete = useCallback((screenPoints: { x: number; y: number }[]) => {
     const map = mapRef.current?.getMap();
@@ -3701,6 +3788,28 @@ export default function RouteScreen() {
                       </>
                     )}
                   </TouchableOpacity>
+
+                  {/* Insert into route — only meaningful when a route is
+                      already running. Wedges this stop in BEFORE the
+                      previously-next stop (becomes the new "next") so
+                      the driver can take a courtesy stop without
+                      replacing their optimised plan. Hidden when not
+                      navigating; hidden if the tapped stop IS the
+                      current target (would be a no-op). */}
+                  {viewMode === 'navigating' && navigationData && selectedStopModal.id !== currentLeg?.to_stop?.id && (
+                    <TouchableOpacity
+                      style={[styles.stopModalBtn, styles.stopModalBtnInsert]}
+                      onPress={() => {
+                        const t = selectedStopModal;
+                        setSelectedStopModal(null);
+                        insertIntoRoute(t);
+                      }}
+                      testID="stop-modal-insert-button"
+                    >
+                      <Ionicons name="git-branch-outline" size={20} color="#fff" />
+                      <Text style={styles.stopModalBtnText}>Insert</Text>
+                    </TouchableOpacity>
+                  )}
 
                   {!selectedStopModal.completed && (
                     <TouchableOpacity
@@ -5126,6 +5235,13 @@ const styles = StyleSheet.create({
   },
   stopModalBtnNavigate: {
     backgroundColor: '#3b82f6',
+  },
+  stopModalBtnInsert: {
+    // Distinct teal — not green (Mark Complete) and not blue (Navigate),
+    // so the driver doesn't conflate "wedge a courtesy stop" with either
+    // a finishing action or a re-route action. Sits between Delete
+    // (destructive, red) and Mark Complete (success, green) in the row.
+    backgroundColor: '#0ea5e9',
   },
   stopModalBtnDelete: {
     backgroundColor: '#dc2626',
