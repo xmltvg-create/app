@@ -13,6 +13,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Drive-order shift flash — amber pulse on stop-detail LEFT badge** (2026-05-07):
+  - New reusable hook `src/utils/useDriveOrderFlash.ts`. Returns an `Animated.Value` that ramps to 1 → holds → ramps back to 0 (~2 s total) when the supplied `driveOrder` changes between renders. Sentinel-skips mount, `null↔number` (confirm/clear, not a re-shuffle), and same-value renders so the badge doesn't fire on every list refresh.
+  - Wired into `app/stop-detail.tsx`. The LEFT badge `<View>` was promoted to `<Animated.View>` with a `backgroundColor` interpolation that flashes amber `#f59e0b` on shift. Idle colour: blue (or green when completed) — same as before.
+  - Sharpie chip is intentionally NOT animated — `original_sequence` doesn't change post-confirm, so a flash there would be a bug indicator, not a feature.
+  - Stops tab (list) deferred — needs a `<StopCardItem>` extraction so each row owns its `Animated.Value`. Single-instance stop-detail covers the highest-value moment (driver opens a specific stop, sees its position shift).
+  - TS clean. Bundler healthy.
+
+
 - [x] **Dual-badge layout: optimised LEFT / Sharpie RIGHT — Stops tab + stop-detail hero** (2026-05-07):
   - New helper `src/utils/stopDriveOrder.ts` — sibling to `stopPinNumber`. Returns `stop.sequence_number` (the current drive-order rank, changes on re-optimise) or `null`. Same no-fallback contract as `stopPinNumber`.
   - **Stops tab card** (`(tabs)/stops.tsx`):

@@ -11,6 +11,7 @@ import {
   TextInput,
   ActivityIndicator,
   Keyboard,
+  Animated,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,7 @@ import * as Haptics from 'expo-haptics';
 import { useStopsStore, Stop } from '../src/store/stopsStore';
 import { stopPinNumber } from '../src/utils/stopPinNumber';
 import { stopDriveOrder } from '../src/utils/stopDriveOrder';
+import { useDriveOrderFlash } from '../src/utils/useDriveOrderFlash';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -40,6 +42,20 @@ export default function StopDetailScreen() {
   // LEFT badge — the current drive position, *does* change on re-optimise.
   const stopNumber = stopPinNumber(stop);
   const driveOrderNumber = stopDriveOrder(stop);
+
+  // Drive-order shift flash. When the route is re-optimised mid-detail-view
+  // and THIS stop's `sequence_number` changes, the LEFT badge briefly
+  // flashes amber — silent confirmation that "the route just shifted you
+  // around" without a modal/toast. Sharpie chip is unaffected because
+  // `original_sequence` doesn't change.
+  const driveOrderFlashAnim = useDriveOrderFlash(driveOrderNumber);
+  const flashedBadgeBg = driveOrderFlashAnim.interpolate({
+    inputRange: [0, 1],
+    // Idle: blue (or green when completed). Peak: amber. Completed badge
+    // skips the flash entirely because the row's drive-order is meaningless
+    // post-completion, but we still feed the interpolation a valid pair.
+    outputRange: [stop?.completed ? '#10b981' : '#3b82f6', '#f59e0b'],
+  });
 
   // Tracking number — locally controlled so the driver can edit and only
   // commit the change on Save (no PATCH-per-keystroke). Reset whenever the
@@ -201,17 +217,19 @@ export default function StopDetailScreen() {
           {/* Status / Number Header — dual-badge layout:
               LEFT (large blue circle): the OPTIMISED drive order
                 (`sequence_number`). Changes when the route is re-optimised.
+                Briefly flashes amber when the value shifts mid-screen
+                (driveOrderFlashAnim → backgroundColor interpolation).
               RIGHT (small slate chip): the Sharpie box label
                 (`original_sequence`). Locked at first /routes/confirm.
               Both come from `Stop` on the wire — no derivation here. */}
           <View style={styles.cardHeader}>
-            <View style={[styles.stopBadge, { backgroundColor: stop.completed ? '#10b981' : '#3b82f6' }]}>
+            <Animated.View style={[styles.stopBadge, { backgroundColor: flashedBadgeBg }]}>
               {stop.completed ? (
                 <Ionicons name="checkmark" size={24} color="#fff" />
               ) : (
                 <Text style={styles.stopBadgeText}>{driveOrderNumber ?? '—'}</Text>
               )}
-            </View>
+            </Animated.View>
 
             <View style={styles.statusBadges}>
               {/* Sharpie chip — hidden pre-confirm so the driver sees a
