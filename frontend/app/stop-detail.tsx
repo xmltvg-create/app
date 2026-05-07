@@ -346,6 +346,26 @@ export default function StopDetailScreen() {
               editable={!savingTracking}
               testID="stop-detail-tracking-input"
             />
+            {/* "Scan to attach" shortcut — opens the existing van-scan
+                screen in single-shot mode (`?attachToStopId=<id>`). The
+                first valid barcode read writes directly into THIS stop's
+                tracking_number and pops back; no continuous scanning, no
+                van-load workflow. Useful when a parcel arrives mid-route
+                and the driver wants to attach it to the right stop
+                without going back to the van-loading screen. */}
+            <TouchableOpacity
+              style={styles.trackingScanBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push(`/van-scan?attachToStopId=${encodeURIComponent(stop.id)}`);
+              }}
+              disabled={savingTracking}
+              testID="stop-detail-tracking-scan"
+              accessibilityRole="button"
+              accessibilityLabel="Scan barcode to attach to this stop"
+            >
+              <Ionicons name="scan-outline" size={20} color="#fff" />
+            </TouchableOpacity>
             <TouchableOpacity
               style={[
                 styles.trackingSaveBtn,
@@ -609,6 +629,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     backgroundColor: '#0ea5e9',
+    borderRadius: 10,
+  },
+  // Square camera-icon button — matches Save's height so the row stays
+  // visually balanced. Distinct slate colour so it doesn't compete with
+  // the primary Save action; the icon alone communicates "scan".
+  trackingScanBtn: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#475569',
     borderRadius: 10,
   },
   trackingSaveBtnDisabled: {

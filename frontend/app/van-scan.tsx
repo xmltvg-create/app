@@ -33,7 +33,7 @@ import {
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useStopsStore, Stop } from '../src/store/stopsStore';
 import { stopPinNumber } from '../src/utils/stopPinNumber';
 import { getVanZone, VanZone } from '../src/utils/vanZone';
@@ -55,10 +55,21 @@ const OVERLAY_HOLD_MS = 1800;
 
 export default function VanScanScreen() {
   const router = useRouter();
+  // Single-shot "attach" mode (entry point: stop-detail's small camera
+  // icon next to the tracking input). When `attachToStopId` is set:
+  //   1. The route-confirmed gate is bypassed (driver might be attaching
+  //      a tracking number to a brand-new stop pre-confirm)
+  //   2. The first valid scan PATCHes that stop's `tracking_number` and
+  //      router.back()s — no overlay, no continuous loop
+  // Without it, the screen behaves exactly as before: continuous van-load
+  // scanner.
+  const { attachToStopId } = useLocalSearchParams<{ attachToStopId?: string }>();
+  const isAttachMode = typeof attachToStopId === 'string' && attachToStopId.length > 0;
   const stops = useStopsStore((s) => s.stops);
   const loadedIds = useStopsStore((s) => s.loadedStopIds);
   const markStopLoaded = useStopsStore((s) => s.markStopLoaded);
   const clearLoadedStops = useStopsStore((s) => s.clearLoadedStops);
+  const updateStop = useStopsStore((s) => s.updateStop);
   const [permission, requestPermission] = useCameraPermissions();
 
   const [match, setMatch] = useState<Match | null>(null);
@@ -125,6 +136,26 @@ export default function VanScanScreen() {
       }
       lastScanRef.current = { code, ts: now };
 
+      // ── Single-shot attach mode ─────────────────────────────────────
+      // Driver opened this from stop-detail's small camera icon to attach
+      // a tracking number to ONE specific stop. We don't run the full
+      // van-load lookup — the user has already picked the stop, the
+      // scanner is just a typing shortcut. PATCH the field, success
+      // haptic, pop back to stop-detail. The store's `updateStop`
+      // already merges the response into Zustand, so the input field
+      // on stop-detail will reflect the new value the moment we
+      // navigate back.
+      if (isAttachMode && attachToStopId) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        // Don't await — fire-and-forget on the popped stack means the
+        // driver gets instant feedback. The store-level merge happens
+        // inside updateStop and is reflected via Zustand subscription
+        // on the destination screen.
+        updateStop(attachToStopId, { tracking_number: raw });
+        router.back();
+        return;
+      }
+
       const stop = lookupByTracking.get(code);
 
       if (!stop) {
@@ -180,7 +211,7 @@ export default function VanScanScreen() {
       if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
       overlayTimerRef.current = setTimeout(() => setMatch(null), OVERLAY_HOLD_MS);
     },
-    [lookupByTracking, totalStops, stops, markStopLoaded]
+    [lookupByTracking, totalStops, stops, markStopLoaded, isAttachMode, attachToStopId, updateStop, router]
   );
 
   useEffect(() => () => {
@@ -226,7 +257,7 @@ export default function VanScanScreen() {
   // number would mean re-loading the van every time the driver
   // re-optimises — defeating the entire feature. Block hard with a CTA
   // pushing the driver back to the planning flow.
-  if (!isRouteConfirmed) {
+  if (!isRouteConfirmed && !isAttachMode) {
     return (
       <View style={[styles.container, styles.center, { padding: 32 }]} data-testid="van-scan-not-confirmed">
         <Ionicons name="lock-closed-outline" size={64} color="#f59e0b" />

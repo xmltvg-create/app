@@ -13,6 +13,16 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **"Scan to attach" — single-shot barcode → tracking_number on stop-detail** (2026-05-07):
+  - New camera-icon button next to the tracking input on `stop-detail.tsx`. Tapping it pushes `/van-scan?attachToStopId=<id>`.
+  - `van-scan.tsx` reads the `attachToStopId` query param, switches to **single-shot attach mode**:
+    - Skips the route-confirmation gate (driver might be attaching to a brand-new pre-confirm stop).
+    - Skips the van-load lookup pipeline — driver has already picked the stop, the scanner is just a typing shortcut.
+    - First valid scan: success haptic → `updateStop(attachToStopId, { tracking_number: raw })` → `router.back()`. Zustand merge propagates the new value to `stop-detail`'s subscription, so the input reflects the new value the moment the driver lands back.
+  - Continuous van-load mode is unaffected when the param is absent.
+  - testID: `stop-detail-tracking-scan`. TS clean. Backend 22/22.
+
+
 - [x] **Manual tracking-number entry on stop-detail + PUT semantics fix** (2026-05-07):
   - **Backend schema**: added `tracking_number: Optional[str] = None` to `StopUpdate` in `server.py`. The field had been silently dropped from PATCHes — present on the wire, absent from the schema, so `**body` discarded it.
   - **Backend bug fix** (`routes/stops.py:290`): replaced `{k: v for k, v in stop_data.dict().items() if v is not None}` with `stop_data.model_dump(exclude_unset=True)`. The previous filter dropped *every* explicit `null` — so clearing any field via PATCH was impossible. New semantics:
