@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { stopPinNumber } from '../../src/utils/stopPinNumber';
+import { stopDriveOrder } from '../../src/utils/stopDriveOrder';
 
 // Android requires an explicit opt-in for LayoutAnimation — without this
 // the shrink-on-complete transition is instantaneous on Android.
@@ -188,13 +189,17 @@ export default function StopsScreen() {
           activeOpacity={0.8}
           testID={`stop-card-${stopPinNumber(stop) ?? originalIndex + 1}`}
         >
-          {/* Stop Number — uses the immutable Sharpie-marker badge
-             (`original_sequence` written once at first /routes/confirm)
-             via stopPinNumber, NOT the array index. This way drivers can
-             write the number on the box at start-of-shift and it stays
-             welded there even if a mid-route re-optimise reshuffles the
-             driving order. Falls back to dynamic order+1, then to the
-             list index, so pre-confirm rows still render a number. */}
+          {/* LEFT badge — the OPTIMISED drive order (`sequence_number`)
+             via `stopDriveOrder`. This is what the driver follows TODAY
+             and changes every time a re-optimise happens (e.g. a courtesy
+             stop is wedged in or the back-end re-shuffles after a
+             completion). The Sharpie/box label moved to the smaller
+             chip on the right of the card so both numbers are visible:
+                LEFT (large) = "drive to me 5th next"
+                RIGHT (small) = "look for box #127 in the van"
+             Pre-confirm both fields are null and we render '—' rather
+             than fall back to an array index — that visually nudges the
+             driver to hit Confirm Route before they trust either label. */}
           <View
             style={[
               styles.stopNumber,
@@ -205,7 +210,7 @@ export default function StopsScreen() {
             {stop.completed ? (
               <Ionicons name="checkmark" size={14} color="#fff" />
             ) : (
-              <Text style={styles.stopNumberText}>{stopPinNumber(stop) ?? '—'}</Text>
+              <Text style={styles.stopNumberText}>{stopDriveOrder(stop) ?? '—'}</Text>
             )}
           </View>
 
@@ -294,6 +299,21 @@ export default function StopsScreen() {
               </View>
             )}
           </View>
+
+          {/* Sharpie-marker chip — the IMMUTABLE box label
+             (`original_sequence`, locked at first /routes/confirm). Sits
+             just before the chevron and uses tabular-nums so 3-digit
+             values (124, 257) stay aligned. Hidden entirely when the
+             route hasn't been confirmed yet (no Sharpie value to show).
+             A re-optimised stop's LEFT badge will read different to its
+             RIGHT chip — that's the point: drive-order moved, but the
+             Sharpie on the box did not. */}
+          {!stop.completed && stopPinNumber(stop) != null && (
+            <View style={styles.sharpieChip} data-testid={`sharpie-chip-${stop.id}`}>
+              <Text style={styles.sharpieChipHash}>#</Text>
+              <Text style={styles.sharpieChipNum}>{stopPinNumber(stop)}</Text>
+            </View>
+          )}
 
           {/* Chevron */}
           <View style={styles.chevron}>
@@ -796,6 +816,34 @@ const styles = StyleSheet.create({
   },
   chevron: {
     marginLeft: 8,
+  },
+  // Sharpie-marker chip — quiet slate pill that sits before the chevron.
+  // Tabular nums + monospace-like spacing so 1 / 12 / 127 line up. Soft
+  // border and subtly desaturated tone so it reads as "context info"
+  // and never competes with the priority-coloured LEFT badge.
+  sharpieChip: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: '#1e293b',
+    borderWidth: 1,
+    borderColor: '#334155',
+    marginLeft: 6,
+  },
+  sharpieChipHash: {
+    color: '#64748b',
+    fontSize: 11,
+    fontWeight: '700',
+    marginRight: 1,
+  },
+  sharpieChipNum: {
+    color: '#cbd5e1',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.3,
   },
   swipeAction: {
     justifyContent: 'center',

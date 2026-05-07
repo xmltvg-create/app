@@ -18,6 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics';
 import { useStopsStore, Stop } from '../src/store/stopsStore';
 import { stopPinNumber } from '../src/utils/stopPinNumber';
+import { stopDriveOrder } from '../src/utils/stopDriveOrder';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -33,7 +34,12 @@ export default function StopDetailScreen() {
   // Shared helper keeps this detail view in lock-step with the bottom-sheet
   // badge, resume toast, and jump-menu — all driven off immutable DB `order`
   // rather than volatile array positions.
+  // `stopNumber` (Sharpie / `original_sequence`) feeds the small RIGHT chip
+  // and the navigation header — it's the box label, doesn't change after
+  // re-optimise. `driveOrderNumber` (`sequence_number`) feeds the BIG
+  // LEFT badge — the current drive position, *does* change on re-optimise.
   const stopNumber = stopPinNumber(stop);
+  const driveOrderNumber = stopDriveOrder(stop);
 
   // Tracking number — locally controlled so the driver can edit and only
   // commit the change on Save (no PATCH-per-keystroke). Reset whenever the
@@ -192,17 +198,30 @@ export default function StopDetailScreen() {
       >
         {/* Main Card */}
         <View style={[styles.mainCard, stop.completed && styles.mainCardCompleted]}>
-          {/* Status Badge */}
+          {/* Status / Number Header — dual-badge layout:
+              LEFT (large blue circle): the OPTIMISED drive order
+                (`sequence_number`). Changes when the route is re-optimised.
+              RIGHT (small slate chip): the Sharpie box label
+                (`original_sequence`). Locked at first /routes/confirm.
+              Both come from `Stop` on the wire — no derivation here. */}
           <View style={styles.cardHeader}>
             <View style={[styles.stopBadge, { backgroundColor: stop.completed ? '#10b981' : '#3b82f6' }]}>
               {stop.completed ? (
                 <Ionicons name="checkmark" size={24} color="#fff" />
               ) : (
-                <Text style={styles.stopBadgeText}>{stopNumber}</Text>
+                <Text style={styles.stopBadgeText}>{driveOrderNumber ?? '—'}</Text>
               )}
             </View>
-            
+
             <View style={styles.statusBadges}>
+              {/* Sharpie chip — hidden pre-confirm so the driver sees a
+                  clean LEFT '—' nudging them to confirm. */}
+              {!stop.completed && stopNumber != null && (
+                <View style={styles.heroSharpieChip} data-testid="stop-detail-sharpie-chip">
+                  <Text style={styles.heroSharpieHash}>#</Text>
+                  <Text style={styles.heroSharpieNum}>{stopNumber}</Text>
+                </View>
+              )}
               {stop.completed && (
                 <View style={styles.completedBadge}>
                   <Ionicons name="checkmark-circle" size={16} color="#10b981" />
@@ -487,6 +506,33 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  // Sharpie chip (hero) — sits in the right cluster of the cardHeader
+  // alongside the Completed badge, lets the driver see "drive #5 / box
+  // #127" at a glance. Distinct slate fill keeps it clearly subordinate
+  // to the bright LEFT optimised badge.
+  heroSharpieChip: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#1e293b',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  heroSharpieHash: {
+    color: '#64748b',
+    fontSize: 13,
+    fontWeight: '700',
+    marginRight: 2,
+  },
+  heroSharpieNum: {
+    color: '#cbd5e1',
+    fontSize: 17,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.4,
   },
   stopBadgeText: {
     color: '#fff',

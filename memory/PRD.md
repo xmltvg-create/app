@@ -13,6 +13,21 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Dual-badge layout: optimised LEFT / Sharpie RIGHT — Stops tab + stop-detail hero** (2026-05-07):
+  - New helper `src/utils/stopDriveOrder.ts` — sibling to `stopPinNumber`. Returns `stop.sequence_number` (the current drive-order rank, changes on re-optimise) or `null`. Same no-fallback contract as `stopPinNumber`.
+  - **Stops tab card** (`(tabs)/stops.tsx`):
+    - LEFT large priority-coloured badge now reads `stopDriveOrder(stop) ?? '—'` — the *drive-order today*. Was previously the Sharpie label.
+    - NEW small slate Sharpie chip (`#127`, tabular-nums) sits just before the chevron, only rendered when `original_sequence` is locked. Hidden pre-confirm so the LEFT '—' nudges the driver to confirm.
+    - testID: `sharpie-chip-${stop.id}`.
+  - **stop-detail hero** (`stop-detail.tsx`):
+    - LEFT 52px blue circle badge now reads `driveOrderNumber ?? '—'`.
+    - NEW Sharpie chip in the right cluster of `cardHeader` (next to the Completed badge) — same "drive #5 / box #127" parallel reading.
+    - testID: `stop-detail-sharpie-chip`.
+  - **Why this matters**: after a mid-route re-optimise the LEFT (drive order) shifts but the RIGHT (Sharpie) stays welded to the box. The driver instantly sees both numbers without flipping back to the route screen.
+  - **Scope held tight**: Sidebar / NavigationPanel / van-scan deferred to a follow-up — those surfaces have different ergonomic constraints and can be flipped if you want them next.
+  - TS clean. Backend untouched.
+
+
 - [x] **"Scan to attach" — single-shot barcode → tracking_number on stop-detail** (2026-05-07):
   - New camera-icon button next to the tracking input on `stop-detail.tsx`. Tapping it pushes `/van-scan?attachToStopId=<id>`.
   - `van-scan.tsx` reads the `attachToStopId` query param, switches to **single-shot attach mode**:
