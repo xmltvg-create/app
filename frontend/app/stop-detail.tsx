@@ -1,15 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Linking,
-  Platform,
   Alert,
   Dimensions,
   Share,
+  TextInput,
+  ActivityIndicator,
+  Keyboard,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,7 +25,7 @@ export default function StopDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { stops, completeStop, uncompleteStop, deleteStop, setPendingNavTarget } = useStopsStore();
+  const { stops, completeStop, uncompleteStop, deleteStop, setPendingNavTarget, updateStop } = useStopsStore();
   
   const stop = stops.find((s) => s.id === id);
   const stopIndex = stops.findIndex((s) => s.id === id);
@@ -33,6 +34,35 @@ export default function StopDetailScreen() {
   // badge, resume toast, and jump-menu — all driven off immutable DB `order`
   // rather than volatile array positions.
   const stopNumber = stopPinNumber(stop);
+
+  // Tracking number — locally controlled so the driver can edit and only
+  // commit the change on Save (no PATCH-per-keystroke). Reset whenever the
+  // underlying stop's tracking_number changes (e.g. import overwrite, or
+  // van-scan barcode lookup populating it from a sibling-screen scan).
+  const [trackingDraft, setTrackingDraft] = useState(stop?.tracking_number ?? '');
+  const [savingTracking, setSavingTracking] = useState(false);
+  React.useEffect(() => {
+    setTrackingDraft(stop?.tracking_number ?? '');
+  }, [stop?.tracking_number]);
+  const trackingDirty = trackingDraft.trim() !== (stop?.tracking_number ?? '').trim();
+  const handleSaveTracking = async () => {
+    if (!stop || !trackingDirty) return;
+    Keyboard.dismiss();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSavingTracking(true);
+    try {
+      const trimmed = trackingDraft.trim();
+      // Empty string clears the field. Backend StopUpdate accepts
+      // `tracking_number: null` semantics by sending an empty string.
+      await updateStop(stop.id, { tracking_number: trimmed || null });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      console.warn('[stop-detail] tracking save failed', e);
+      Alert.alert('Save Failed', 'Could not save the tracking number. Please try again.');
+    } finally {
+      setSavingTracking(false);
+    }
+  };
 
   if (!stop) {
     return (
@@ -291,6 +321,52 @@ export default function StopDetailScreen() {
           </View>
         </View>
 
+        {/* Tracking Number — manually editable. Drivers can attach a
+            tracking ID to a stop whose import didn't carry one (or whose
+            label scanner didn't fire). The van-scan barcode lookup will
+            pick this value up on the next pass — same field that the
+            CSV/XLS importer writes into. Empty = clear. */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>
+            <Ionicons name="barcode-outline" size={14} color="#64748b" /> TRACKING NUMBER
+          </Text>
+          <View style={styles.trackingCard}>
+            <TextInput
+              style={styles.trackingInput}
+              value={trackingDraft}
+              onChangeText={setTrackingDraft}
+              placeholder="Enter tracking / barcode number"
+              placeholderTextColor="#94a3b8"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoComplete="off"
+              spellCheck={false}
+              returnKeyType="done"
+              onSubmitEditing={handleSaveTracking}
+              editable={!savingTracking}
+              testID="stop-detail-tracking-input"
+            />
+            <TouchableOpacity
+              style={[
+                styles.trackingSaveBtn,
+                (!trackingDirty || savingTracking) && styles.trackingSaveBtnDisabled,
+              ]}
+              onPress={handleSaveTracking}
+              disabled={!trackingDirty || savingTracking}
+              testID="stop-detail-tracking-save"
+            >
+              {savingTracking ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                  <Text style={styles.trackingSaveText}>Save</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Notes Section */}
         {stop.notes && (
           <View style={styles.section}>
@@ -499,6 +575,52 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  // Tracking number editor — sits above Notes. Match the notesCard
+  // visual language (dark slate panel, soft border) so it reads as part
+  // of the same content stack, not a separate alert/card.
+  trackingCard: {
+    backgroundColor: '#1e293b',
+    borderRadius: 16,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  trackingInput: {
+    flex: 1,
+    color: '#f8fafc',
+    fontSize: 15,
+    fontWeight: '600',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#0f172a',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.5,
+  },
+  trackingSaveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#0ea5e9',
+    borderRadius: 10,
+  },
+  trackingSaveBtnDisabled: {
+    backgroundColor: '#334155',
+    opacity: 0.7,
+  },
+  trackingSaveText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+
   notesCard: {
     backgroundColor: '#1e293b',
     borderRadius: 16,

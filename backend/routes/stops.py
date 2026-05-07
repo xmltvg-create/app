@@ -287,7 +287,15 @@ async def update_stop(stop_id: str, request: Request, current_user=Depends(_curr
     if not existing:
         raise HTTPException(status_code=404, detail="Stop not found")
 
-    update_dict = {k: v for k, v in stop_data.dict().items() if v is not None}
+    # Use `exclude_unset=True` so partial PATCHes only touch the fields the
+    # client explicitly named. The previous `if v is not None` filter was
+    # too aggressive — it silently dropped legitimate clears (e.g. a driver
+    # wiping out a wrong tracking_number by sending `null`). With
+    # exclude_unset semantics:
+    #   • {"tracking_number": "TRK-1"}  → set
+    #   • {"tracking_number": null}     → clear
+    #   • {} or omitted entirely        → no-op (preserves existing value)
+    update_dict = stop_data.model_dump(exclude_unset=True)
     if "time_window" in update_dict and update_dict["time_window"]:
         update_dict["time_window"] = (
             update_dict["time_window"].dict()

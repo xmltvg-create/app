@@ -127,6 +127,34 @@ def test_update_partial_and_delivery_sync(client):
     assert resp.json()["delivery_status"] == "pending"
 
 
+def test_update_tracking_number_round_trip(client):
+    """Driver-typed tracking number must round-trip through PATCH and become
+    immediately scannable by van-scan (which queries the same field). Schema
+    silently dropped this until 2026-05; now it's a first-class StopUpdate
+    field with set/clear/no-op semantics."""
+    created = client.post("/api/stops", json={
+        "address": "9 Tracking Rd", "name": "trk",
+        "latitude": -27.9, "longitude": 153.9,
+    }).json()
+    assert created.get("tracking_number") in (None, "")
+
+    # SET — driver typed in a new tracking number.
+    resp = client.put(f"/api/stops/{created['id']}", json={"tracking_number": "TRK-12345"})
+    assert resp.status_code == 200
+    assert resp.json()["tracking_number"] == "TRK-12345"
+
+    # NO-OP — payload omits the field; previous value must persist.
+    resp = client.put(f"/api/stops/{created['id']}", json={"notes": "ring twice"})
+    assert resp.status_code == 200
+    assert resp.json()["tracking_number"] == "TRK-12345"
+    assert resp.json()["notes"] == "ring twice"
+
+    # CLEAR — driver wiped the field (sent null).
+    resp = client.put(f"/api/stops/{created['id']}", json={"tracking_number": None})
+    assert resp.status_code == 200
+    assert resp.json()["tracking_number"] in (None, "")
+
+
 def test_complete_uncomplete_endpoints(client):
     s = client.post("/api/stops", json={
         "address": "3 Complete St", "name": "c",

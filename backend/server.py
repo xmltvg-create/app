@@ -472,6 +472,14 @@ class StopUpdate(BaseModel):
     failure_reason: Optional[str] = None
     completed: Optional[bool] = None
     order: Optional[int] = None
+    # Carrier tracking number / barcode reference. Allowing PATCH means a
+    # driver can manually attach a tracking ID to a stop whose import
+    # didn't carry one (or whose label scanner didn't fire) and have the
+    # van-scan barcode lookup pick it up on the next pass. Pydantic skips
+    # `Optional[None]` defaults from `model_dump(exclude_unset=True)` so
+    # callers that don't touch the field still get the no-op behaviour
+    # they had before this was wired.
+    tracking_number: Optional[str] = None
 
 
 class RegeocodeStopRequest(BaseModel):

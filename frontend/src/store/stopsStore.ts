@@ -95,6 +95,11 @@ export interface StopUpdate {
   delivery_status?: 'pending' | 'delivered' | 'skipped' | 'failed';
   failure_reason?: string;
   order?: number;
+  /** Carrier tracking number / barcode reference. PATCH-able so a driver
+   *  can manually attach a tracking ID to a stop whose import didn't
+   *  carry one (or whose label scanner didn't fire) — the van-scan
+   *  barcode lookup will pick it up on the next pass. */
+  tracking_number?: string | null;
 }
 
 interface ShadowResult {

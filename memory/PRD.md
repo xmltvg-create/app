@@ -13,6 +13,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Manual tracking-number entry on stop-detail + PUT semantics fix** (2026-05-07):
+  - **Backend schema**: added `tracking_number: Optional[str] = None` to `StopUpdate` in `server.py`. The field had been silently dropped from PATCHes — present on the wire, absent from the schema, so `**body` discarded it.
+  - **Backend bug fix** (`routes/stops.py:290`): replaced `{k: v for k, v in stop_data.dict().items() if v is not None}` with `stop_data.model_dump(exclude_unset=True)`. The previous filter dropped *every* explicit `null` — so clearing any field via PATCH was impossible. New semantics:
+    - `{"tracking_number": "TRK-1"}` → set
+    - `{"tracking_number": null}` → clear
+    - field omitted → no-op (preserves existing value)
+  - **Frontend type** (`stopsStore.ts`): `StopUpdate.tracking_number?: string | null` so the TS callers can type the new write.
+  - **Frontend UI** (`stop-detail.tsx`): new editable section above Notes — labelled "TRACKING NUMBER" with a barcode-outline icon. Locally controlled `TextInput` (no PATCH-per-keystroke), Save button only enabled while dirty, `ActivityIndicator` while in-flight, `auto-capitalize=characters` and `tabular-nums` to match how scanners print labels. Empty string clears via `null`. Driver can attach a tracking ID to any stop whose import didn't carry one (or whose label scanner didn't fire) — van-scan barcode lookup will pick it up on the next pass.
+  - **Test**: new `test_update_tracking_number_round_trip` covers set / no-op-preserve / clear semantics. **22/22 backend tests pass.** TS clean.
+
+
 - [x] **Marker-modal "Insert into route" — courtesy stop wedging** (2026-05-06):
   - New `insertIntoRoute(stopToInsert)` callback in `(tabs)/index.tsx` splices a tapped stop into the active route at position `currentLegIndex + 2` (becomes the new "next" — visited AFTER the current target but BEFORE what was previously next). Re-fetches OSRM directions for the entire modified sequence so every leg's distance/duration/geometry/steps is correct (cheaper than rebuilding subsequent legs piecemeal because every leg's `from_stop` shifts).
   - New "Insert" button in the marker modal's action row, between Delete and Mark Complete. Renders only when `viewMode === 'navigating'` AND `navigationData` exists AND the tapped stop isn't already the current target. Distinct teal `#0ea5e9` so it doesn't conflate with green Mark-Complete (success) or blue Navigate (re-route). Icon: `git-branch-outline`.
