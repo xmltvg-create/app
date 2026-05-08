@@ -3219,15 +3219,27 @@ export default function RouteScreen() {
       {/* Cluster Warnings Banner — surfaces post-optimisation route fragmentation
           (haversine spike detection by `detect_cluster_spikes`). Self-hides when
           `clusterWarnings` is empty. Only shown during planning so it doesn't
-          obstruct the immersive nav UI. */}
+          obstruct the immersive nav UI.
+
+          `left` is bound to the animated `sidebarWidth` (+ 8 px gap) so the
+          banner floats over the MAP, never over the sidebar header. The
+          chevron-back / collapse handle lives at the top of the sidebar
+          and was being completely obscured when 24 detour stops fired. */}
       {viewMode === 'planning' && (
-        <View
+        <Animated.View
           pointerEvents="box-none"
-          style={[styles.clusterWarningsWrap, { top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8) }]}
+          style={[
+            styles.clusterWarningsWrap,
+            {
+              top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8),
+              left: sidebarWidth,
+              paddingLeft: 8,
+            },
+          ]}
         >
           <ClusterWarningsBanner onSuccess={setResumeToast} />
           <UnconfirmedNumbersBanner />
-        </View>
+        </Animated.View>
       )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}
       <View style={styles.mapContainer} onLayout={(e) => {

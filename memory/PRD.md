@@ -13,6 +13,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Cluster warnings banner no longer hides sidebar collapse handle** (2026-05-08):
+  - User screenshot showed the amber `24 detour stops · Tighten All` banner sitting flush across the top of the screen, completely obscuring the sidebar's chevron-back collapse button + time/profile icons. Banner had `left: 0, right: 0` so it spanned the full width regardless of sidebar state.
+  - **Fix**: changed the wrapper from a plain `<View>` to `<Animated.View>` and bound its `left` to the existing `sidebarWidth` interpolation (`COLLAPSED_WIDTH=56` → `SIDEBAR_WIDTH=320`). Banner now floats over the MAP only, never the sidebar header. As the sidebar expand/collapse animation plays, the banner slides with it (`left:` is natively animatable). Added `paddingLeft: 8` for an 8 px breathing gap between sidebar edge and banner.
+  - **Why this and not "push the banner down"**: pushing the banner below the sidebar header would still leave the entire row of `Stats Summary` + first action button hidden behind it on small screens. Sliding the banner horizontally preserves the sidebar's full vertical real estate and matches what the cluster-warning info actually pertains to (the route on the map).
+  - TS clean. Shipped as OTA `de6d28e0-d980-461f-b2e0-6a9ee0bc49ed` (Android update `019e07de-4977-7715-bb7a-239743fb236d`) on `production` channel.
+  - Files: `frontend/app/(tabs)/index.tsx`.
+
+
 - [x] **Tighten All success → ambient toast (paired with silent rollback)** (2026-05-08):
   - User: rolled-back path is silent, but successful tighten still fired a hard `Alert.alert`. Asked to downgrade success to a 2-second toast — same UX register as the silent rollback so both outcomes feel ambient, not modal.
   - `ClusterWarningsBanner` already had an `onSuccess?: (msg: string) => void` prop wired with a legacy Alert fallback. Just passed `onSuccess={setResumeToast}` from `(tabs)/index.tsx:3228`. The toast string is `"Tightened · -2.4 km · -3 min"` (or just `-X km` when no time saved).
