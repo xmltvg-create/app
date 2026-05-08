@@ -1222,6 +1222,26 @@ function processMessage(d) {
       _stopsFeatures = (d.features || []).slice();
       // On-demand icon generation for any order number not yet in the image catalog
       var _v = ++_stopsVersion;
+
+      // ── Confirm-Route ripple state ──────────────────────────────────────────
+      // Track the previous icon_key per stop ID so we can detect the exact
+      // moment a stop transitions from blue (tentative drive-order) to red
+      // (locked Sharpie). When that happens we DELAY the icon swap by an
+      // amount proportional to the stop's original_sequence — pin #1 flips
+      // first, then #2, then #3, etc. Total ripple budget capped at ~600ms
+      // so the driver sees a clear "I'm walking your route in reading order"
+      // moment without slowing them down.
+      window.__pinIconState = window.__pinIconState || {};
+      window.__pinRippleTimeouts = window.__pinRippleTimeouts || [];
+      var prevByID = window.__pinIconState;
+      // A new updateStops invalidates any in-flight ripple from a prior call —
+      // otherwise an OTA-fast double-tap on Confirm would cross-fade two
+      // ripple animations into a flicker mess.
+      window.__pinRippleTimeouts.forEach(function(t) { clearTimeout(t); });
+      window.__pinRippleTimeouts = [];
+
+      var rippleStops = [];   // {id, target, origSeq} entries deferred for staggered swap
+
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
         var order = f.properties && f.properties.order;
@@ -1251,11 +1271,28 @@ function processMessage(d) {
         // and a confirm-route that flips the same stop from blue-5 → red-5
         // also gets a fresh sprite. Once "original_sequence" is locked the
         // key never changes again.
-        var key = (typeof origSeq === 'number')
+        var target = (typeof origSeq === 'number')
           ? ('stop-os-' + origSeq)
           : ('stop-ord-' + label);
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(label, ringColor, 76), {pixelRatio: 2});
-        f.properties.icon_key = key;
+        if (!map.hasImage(target)) map.addImage(target, makeStopIcon(label, ringColor, 76), {pixelRatio: 2});
+
+        // Detect blue → red transition: previous key was a "stop-ord-*"
+        // (tentative drive order), the new target is a "stop-os-*" (locked
+        // Sharpie). Defer the swap so we can stagger it across all
+        // transitioning pins by original_sequence order.
+        var prev = prevByID[f.properties.id];
+        var isBlueToRed = (typeof prev === 'string'
+                           && prev.indexOf('stop-ord-') === 0
+                           && target.indexOf('stop-os-') === 0);
+        if (isBlueToRed) {
+          // Keep the feature painted blue for now; ripple loop below will
+          // overwrite the icon_key per-stop on a setTimeout cadence.
+          f.properties.icon_key = prev;
+          rippleStops.push({id: f.properties.id, target: target, origSeq: origSeq});
+        } else {
+          f.properties.icon_key = target;
+          prevByID[f.properties.id] = target;
+        }
       });
       // Build a completely fresh FeatureCollection with new object references
       // Inject _v into each feature to guarantee MapLibre sees a property change
@@ -1264,6 +1301,38 @@ function processMessage(d) {
       });
       var fc = {type:'FeatureCollection',features:freshFeatures};
       map.getSource('stops').setData(fc);
+
+      // ── Schedule the staggered blue→red ripple ─────────────────────────────
+      // Pins flip in original_sequence ascending order (the driver's reading
+      // order). 60ms per step, capped so the entire ripple finishes within
+      // 600ms — fast enough that the driver doesn't perceive it as "the app
+      // is slow", slow enough that they SEE the locking event happen.
+      if (rippleStops.length > 0) {
+        rippleStops.sort(function(a, b) { return (a.origSeq || 0) - (b.origSeq || 0); });
+        var STAGGER_MS = 60;
+        var TOTAL_BUDGET_MS = 600;
+        var perStep = Math.min(STAGGER_MS, Math.max(20, TOTAL_BUDGET_MS / rippleStops.length));
+        rippleStops.forEach(function(item, i) {
+          var t = setTimeout(function() {
+            // Snapshot the current source data and mutate just this pin's
+            // icon_key. setData re-emits a tile-geom upload so we keep the
+            // mutation surface tiny — only one feature changes per tick.
+            var src = map.getSource('stops');
+            if (!src) return;
+            var snap = src._data;
+            if (!snap || !snap.features) return;
+            for (var j = 0; j < snap.features.length; j++) {
+              if (snap.features[j].properties && snap.features[j].properties.id === item.id) {
+                snap.features[j].properties.icon_key = item.target;
+                break;
+              }
+            }
+            prevByID[item.id] = item.target;
+            src.setData(snap);
+          }, Math.round((i + 1) * perStep));
+          window.__pinRippleTimeouts.push(t);
+        });
+      }
       // Force symbol layer to re-evaluate icon-image expression
       map.triggerRepaint();
       // Re-tag visible addresses so the bold "stop-number" layer reflects the

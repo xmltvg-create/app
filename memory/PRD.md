@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Confirm-Route blue→red ripple** (2026-05-08):
+  - On the moment the user taps Start, pins now flip from tentative-blue to locked-red ONE BY ONE in `original_sequence` order across ~600ms (60ms per step, capped). Pin #1 turns red first, then #2, #3, etc. — wordless visual proof the map is walking the driver's reading order.
+  - **Implementation** (inside the WebView in `DeliveryMap.native.tsx:processMessage(updateStops)`):
+    1. Track previous icon_key per stop ID in `window.__pinIconState` so we can detect the exact `stop-ord-* → stop-os-*` transition (i.e. the locking event).
+    2. For each transitioning stop, defer the icon_key swap to a `setTimeout` whose delay is proportional to its position in the sorted `original_sequence` order.
+    3. Initial setData paints transitioning pins still-blue; subsequent per-stop timeouts mutate just that one feature's icon_key and call `source.setData(snap)`. setData is fast (~1ms) and only one feature changes per tick, so cost is bounded.
+    4. **Rapid re-tap safety**: any in-flight ripple timeouts from a prior `updateStops` are cleared at the top of the next call, so a double-tap on Confirm doesn't cross-fade two ripples into a flicker mess. State stored on `window.__pinRippleTimeouts`.
+  - **Other transitions remain instant**: re-optimise (blue→blue with shifted number), revert from confirmed back to planning (red→blue), brand-new stops (no prev → instant). Only the blue→red lock event ripples — that's the moment that deserves emphasis.
+  - Shipped as OTA `066732ab-2c4d-4214-83c2-3292e218fbd9` (Android update `019e0698-321a-7d98-9ee9-998b0efc6b4d`) on `production` channel.
+  - Files: `frontend/src/components/DeliveryMap.native.tsx`.
+
+
 - [x] **Pin numbering: tri-state (locked / tentative / unconfirmed)** (2026-05-08):
   - User screenshot showed the previous "stop-unconfirmed" pass was too aggressive — every pin painted as a grey dash even after they hit Optimize. The desired behaviour: numbers should appear as soon as the optimizer assigns a drive order, then *change colour* (not change number) when the route is confirmed.
   - **New tri-state contract** in `processMessage(updateStops)` icon-key generator (`DeliveryMap.native.tsx:1228`):
