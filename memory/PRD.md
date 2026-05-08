@@ -13,6 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **🎯 ROOT CAUSE FOUND — `mapStops` projection was stripping `original_sequence`** (2026-05-08):
+  - User reported "still stay blue" after multiple reliability OTAs. The bug wasn't in any layer I'd been instrumenting (backend, Zustand, WebView, fingerprint, ripple) — every single one of those was provably correct.
+  - **The actual bug**: in `(tabs)/index.tsx:2632`, the `mapStops` `useMemo` projects each stop into a NEW object that EXPLICITLY lists which fields to copy across to `DeliveryMap`. The list contained `id, latitude, longitude, address, name, order, completed, pending` — **but NOT `original_sequence`**. So no matter how reliably the backend stamped, no matter how many times `confirmRoute` re-merged Zustand state, no matter how aggressively we busted the WebView fingerprint, the field was deleted on its way to MapLibre. The WebView's pin generator saw `original_sequence: undefined` for every stop and correctly painted blue every time.
+  - **Two-line fix**: added `original_sequence: typeof s.original_sequence === 'number' ? s.original_sequence : null` to the projection. Plus a 10-line comment block documenting the bug history so the next dev (or me) can't accidentally drop the field again.
+  - **Lesson learned**: when a projection function uses an explicit field-list rather than spreading, ANY new field on the source type is a silent data loss until someone notices a downstream visual bug. The backend → frontend → WebView pipeline is long enough that "the WebView is wrong" was a tempting hypothesis even when the truth was "the parent component wasn't sending the data."
+  - Shipped as OTA `1e5f32b6-cd9a-497f-9e87-0c5f14e91529` (Android update `019e0731-6088-71cd-8166-30c485826f11`) on `production` channel.
+  - Files: `frontend/app/(tabs)/index.tsx` (`mapStops` `useMemo`).
+
+
 - [x] **Killed the ripple animation — Confirm Route now flips pins INSTANTLY** (2026-05-08):
   - User: "i want the visual fix to work" — pins stayed blue after Confirm despite three reliability layers (force-refresh, defensive fetchStops, fingerprint bust). The remaining suspect was the **setTimeout-based ripple stagger** I'd shipped earlier as polish: it deferred each pin's blue→red swap by 60–100 ms × index. If anything killed those timeouts mid-flight (screen sleep, OS app-backgrounding, JS thread blocked by a heavy MapLibre layer paint), pins got stuck on the BLUE pre-confirm icon_key with no recovery path. The icon_key only ever flipped during the ripple, so a dead ripple = forever-blue pins.
   - **Fix**: deleted the entire ripple logic. `processMessage(updateStops)` now sets `f.properties.icon_key = target` immediately for every stop on every update — no setTimeout, no defer queue, no animation. Every WebView update paints the correct colour instantly, every time.

@@ -2637,6 +2637,15 @@ export default function RouteScreen() {
         name: s.name,
         order: s.order ?? idx,
         completed: s.completed ?? false,
+        // CRITICAL: this field tells the map renderer whether the pin
+        // should paint RED (locked Sharpie) or BLUE (tentative drive
+        // order). Forgetting to include it here strips the locked state
+        // before it reaches the WebView, leaving every pin blue forever
+        // no matter how reliably /api/routes/confirm stamps the DB.
+        // Bug history: this caused user-reported "pins stay blue after
+        // Confirm Route" — every backend/Zustand layer was correct, but
+        // this projection deleted the field on the way to MapLibre.
+        original_sequence: typeof s.original_sequence === 'number' ? s.original_sequence : null,
         // Tiny orange "syncing" dot on the pin while the optimistic action is awaiting server ack.
         pending: pendingSyncIds.has(s.id),
       }));
