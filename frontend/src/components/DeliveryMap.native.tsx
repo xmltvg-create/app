@@ -57,6 +57,12 @@ export interface DeliveryMapRef {
 interface DeliveryMapProps {
   stops: DeliveryStop[];
   routeCoordinates: number[][] | null;
+  /** Render the route polyline as a dashed line — used by the planning
+   *  view to visually distinguish a "current → first-stop" preview hint
+   *  from a road-accurate active-navigation polyline. WebView toggles
+   *  `line-dasharray` on the `route-line` layer accordingly. Defaults
+   *  to false so existing callers (active nav) get a solid line. */
+  routeIsPreview?: boolean;
   driverLocation: DriverLocation | null;
   traveledPath: number[][] | null;
   mapStyle?: string;
@@ -1262,6 +1268,16 @@ function processMessage(d) {
       _routeProgressKm = 0;
       _routeTotalKm = 0;
       map.getSource('route').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:_fullRouteCoords}});
+      // Toggle dashed style when the parent flagged this as a planning
+      // PREVIEW (current to first-stop hint) rather than a road-accurate
+      // active-navigation polyline. setPaintProperty with null resets
+      // to the layer solid default; a [dash, gap] pair (in line-width
+      // multiples) renders the dashed "this is just a hint" look.
+      if (map.getLayer('route-line')) {
+        try {
+          map.setPaintProperty('route-line','line-dasharray', d.dashed ? [2,2] : null);
+        } catch (e) { /* old MapLibre versions choke on null reset; harmless */ }
+      }
       // Restore layer visibility to match _drivingMode. The route-completion
       // celebration hides 'route-line' (and shows 'route-completed-line') even
       // in planning mode; if the driver then starts a new route we need to
@@ -1608,6 +1624,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     followDriver, onStopClick, onCameraIdle, onMapReady,
     onLassoComplete, drawingMode,
     speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord, nextStopColor,
+    routeIsPreview = false,
   } = props;
 
   const webViewRef = useRef<WebView>(null);
@@ -1786,8 +1803,8 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       + (last ? last[0].toFixed(5) + ',' + last[1].toFixed(5) : '_');
     if (fp === routeFingerprintRef.current) return;
     routeFingerprintRef.current = fp;
-    sendMsg({ type: 'updateRoute', coordinates: coords });
-  }, [routeCoordinates, mapReady, sendMsg]);
+    sendMsg({ type: 'updateRoute', coordinates: coords, dashed: routeIsPreview });
+  }, [routeCoordinates, mapReady, sendMsg, routeIsPreview]);
 
   // ── Sync traveled path ────────────────────────────────────────────────────
   // PERF (the big win after 50+ stops): the breadcrumb can grow to

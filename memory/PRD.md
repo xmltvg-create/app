@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Dashed-style preview polyline** (2026-05-08):
+  - Added `routeIsPreview?: boolean` prop to `DeliveryMap` (both `.native.tsx` and `.tsx` variants for type parity). Defaults to `false` so all existing callers keep solid-line behaviour.
+  - **WebView side** (`DeliveryMap.native.tsx`): the `updateRoute` message now carries `dashed` alongside `coordinates`. On receive: `map.setPaintProperty('route-line', 'line-dasharray', dashed ? [2,2] : null)`. Try/catch around the reset because old MapLibre versions choke on `null` — graceful degradation, harmless.
+  - **Parent side** (`(tabs)/index.tsx`): `routeIsPreview` is computed inline at the `<DeliveryMap>` call site as `viewMode !== 'navigating' && coords.length === 2 && !routeGeometry?.coordinates`. So:
+    - Active navigation polyline → solid (heading turn-by-turn).
+    - Optimised planning polyline → solid (this IS the locked plan).
+    - 2-coord straight-line preview hint → **dashed** (this is just a hint).
+  - Drivers instantly distinguish "this is provisional" from "this is committed."
+  - **Caught & fixed during this work**: a backtick inside a JS comment within the WebView template literal terminated the outer TS template string and produced a `TS1005: ';' expected` error. Replaced with plain quotes. Future reminder: NEVER use backticks inside HTML/JS template-literal comments.
+  - TS clean for all touched lines (one pre-existing `onLassoComplete` mismatch on the web variant remains — unrelated).
+
+
 - [x] **Map planning preview: driver dot + current → first-stop polyline** (2026-05-08):
   - Two gaps fixed in `app/(tabs)/index.tsx`:
     1. **`mapDriverLocation` was gated on `viewMode === 'navigating'`** — so the blue driver dot never appeared in planning mode. Drivers expected "I am here, the next stop is THERE" to be visible the moment they opened the map. Dropped the gate so the dot renders whenever `currentLocation` is known. **Camera-follow stays gated** (`mapFollowDriver = viewMode === 'navigating' && isNavigating`) so the map doesn't yank around while planning.

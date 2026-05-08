@@ -2613,8 +2613,7 @@ export default function RouteScreen() {
   //     "disappear" the moment the user came back from the navigation overlay
   //     to plan or tweak the run. Re-enabling it: judges and drivers expect
   //     to see the planned tour as a connected line, not a dot field.
-  const mapRouteCoordinates: number[][] | null = useMemo(() => {
-    if (viewMode === 'navigating') {
+  const mapRouteCoordinates: number[][] | null = useMemo(() => {    if (viewMode === 'navigating') {
       return liveRoute?.geometry?.coordinates ?? null;
     }
     // Planning view: feed the optimised polyline geometry that
@@ -3189,6 +3188,17 @@ export default function RouteScreen() {
           ref={mapRef}
           stops={mapStops}
           routeCoordinates={mapRouteCoordinates}
+          /* Dashed style applied only when the polyline is the planning
+             "current → first-stop" preview (a 2-coord LineString from
+             driver location to next-uncompleted stop). Once an OSRM
+             route is generated or navigation starts, the polyline goes
+             solid. Cheap derivation off the existing memo result. */
+          routeIsPreview={
+            viewMode !== 'navigating' &&
+            Array.isArray(mapRouteCoordinates) &&
+            mapRouteCoordinates.length === 2 &&
+            !((routeGeometry as any)?.coordinates)
+          }
           driverLocation={mapDriverLocation}
           traveledPath={mapTraveledPath}
           followDriver={mapFollowDriver}

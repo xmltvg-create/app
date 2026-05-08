@@ -68,6 +68,11 @@ export interface DeliveryMapRef {
 interface DeliveryMapProps {
   stops: DeliveryStop[];
   routeCoordinates: number[][] | null;
+  /** Render the route polyline as a dashed line — matches the planning-
+   *  preview style on the native variant. The web variant currently
+   *  ignores this flag (kept for API parity); apply the dash if/when
+   *  the web map needs it. */
+  routeIsPreview?: boolean;
   driverLocation: DriverLocation | null;
   traveledPath: number[][] | null;
   mapStyle?: string;
