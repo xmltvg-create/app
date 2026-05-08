@@ -51,6 +51,10 @@ export interface DeliveryMapRef {
   clearAllSectionPolygons: () => void;
   toggleParcels: (enabled: boolean) => void;
   sendMessage: (msg: object) => void;
+  /** Force-clear the cached fingerprint so the next stops-effect tick
+   *  re-ships every feature to the WebView regardless of cache state.
+   *  Use after POST /api/routes/confirm to guarantee blue→red flip. */
+  forceStopsRefresh: () => void;
   getMap: () => null;
 }
 
@@ -1788,6 +1792,17 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       `);
     },
     sendMessage: sendMsg,
+    /** Force-clear the cached fingerprint and re-ship every stop's
+     *  current state to the WebView. Belt-and-suspenders companion to
+     *  POST /api/routes/confirm — Zustand state mutation should already
+     *  fingerprint-bust the standard useEffect, but on slow networks /
+     *  partial JSON we've seen the fingerprint match the pre-confirm
+     *  shape and skip the bridge. Calling this from the Confirm Route
+     *  handler guarantees the pins flip blue→red regardless of cache
+     *  state. */
+    forceStopsRefresh: () => {
+      stopsFingerprintRef.current = '__force_refresh_' + Date.now();
+    },
     toggleParcels: (enabled: boolean) => {
       webViewRef.current?.injectJavaScript(`
         (function(){

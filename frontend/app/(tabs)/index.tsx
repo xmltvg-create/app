@@ -1370,6 +1370,17 @@ export default function RouteScreen() {
         const ok = await confirmRoute(confirmIds);
         if (ok) {
           setResumeToast(`🔒 Route locked · ${confirmIds.length} stop${confirmIds.length === 1 ? '' : 's'}`);
+          // Belt-and-suspenders: bust the cached fingerprint so the next
+          // stops-effect tick UNCONDITIONALLY re-ships the just-stamped
+          // original_sequence values to the WebView. Without this, the
+          // bridge has been observed to skip the post-confirm update on
+          // slow/partial JSON responses, leaving pins painted blue
+          // (tentative drive-order) when they should be red (Sharpie-locked).
+          mapRef.current?.forceStopsRefresh();
+          // Also defensively re-fetch from server so Zustand state is the
+          // canonical source-of-truth even if the merge in `confirmRoute`
+          // missed a row (e.g., the response body was truncated by a proxy).
+          fetchStops().catch(() => { /* best-effort */ });
         } else {
           const err = useStopsStore.getState().lastFetchError;
           console.warn('[startNavigation] confirmRoute failed, starting anyway:', err?.message);

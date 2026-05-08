@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Confirm-Route reliability — bridge-cache bust + defensive re-fetch** (2026-05-08):
+  - User reported "the stop ids are not confirmed when the confirm route button is clicked" — pins staying blue (tentative drive-order) even after a successful POST /api/routes/confirm. Curl confirmed the backend was 100% writing `original_sequence` and the response body included the stamped stops, so the bug was on the device-side bridge layer.
+  - **Root cause**: the `useEffect` that ships stops to the WebView is throttled by a fingerprint hash. When `confirmRoute` returns and Zustand merges the stamped values, if either (a) the response was partial/truncated by a proxy, or (b) the merge produced an array whose fingerprint hash collided with the pre-confirm shape (theoretically possible on slow networks where two updateStops fire in tight succession), the bridge would skip the post-confirm ship and leave the map painted with the previous (blue) sprites.
+  - **Fixes shipped (belt + suspenders)**:
+    1. **`forceStopsRefresh()` imperative method** on `DeliveryMapRef` — sets `stopsFingerprintRef.current` to a unique sentinel, guaranteeing the next stops-effect tick re-ships every feature regardless of cache state.
+    2. **Defensive `fetchStops()` call** after `confirmRoute` success — pulls the canonical state from server so Zustand state is provably DB-aligned, even if the merge in `confirmRoute` missed a row.
+  - Both layers run independently — a transient network glitch on one can't leave the map out of sync with the DB.
+  - **TS interface widened** in both `DeliveryMap.tsx` (web variant) and `DeliveryMap.native.tsx` to advertise `forceStopsRefresh` + `toggleParcels` + `sendMessage` (the web variant was missing the latter two, hidden by `?` optionality).
+  - Shipped as OTA `c5b68786-ab63-4502-9e45-a5ebd7342da0` (Android update `019e0722-4a86-71d2-98a6-982284c59e77`) on `production` channel.
+  - Files: `frontend/src/components/DeliveryMap.native.tsx` (`forceStopsRefresh` impl), `frontend/src/components/DeliveryMap.tsx` (interface widening), `frontend/app/(tabs)/index.tsx` (`startNavigation` handler).
+
+
 - [x] **Sharpie pin glow-up — bigger, bolder, less confusable with housenumber tiles** (2026-05-08):
   - User reported the pin labelled "7" looked like it was at "5 Booyong Street". Tap-test of that pin via marker modal showed `#14` + `5 Booyong Street` — i.e., the data was 100% correct (DB confirmed: `original_sequence=14`). The "7" the user perceived was a **housenumber tile label** on a nearby parcel (the `/api/housenumbers` overlay paints street numbers on every parcel), and at that zoom level it visually overlapped or sat right next to the Sharpie pin labelled 14, creating a perception trap.
   - **No data bug** — every internal layer (Mongo, `/api/stops`, xlsx export, modal label) all agreed.

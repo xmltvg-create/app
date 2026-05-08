@@ -62,6 +62,12 @@ export interface DeliveryMapRef {
   addSectionPolygon?: (id: number, coords: number[][], color: string, label: string) => void;
   removeSectionPolygon?: (id: number) => void;
   clearAllSectionPolygons?: () => void;
+  toggleParcels?: (enabled: boolean) => void;
+  sendMessage?: (msg: object) => void;
+  /** Force-clear the cached fingerprint so the next stops-effect tick
+   *  re-ships every feature to the WebView. Use after POST /api/routes/confirm
+   *  to guarantee the blue→red flip lands even on partial JSON. */
+  forceStopsRefresh?: () => void;
   getMap: () => maplibregl.Map | null;
 }
 
