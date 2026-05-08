@@ -1224,21 +1224,37 @@ function processMessage(d) {
       var _v = ++_stopsVersion;
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
-        // Sharpie-marker contract: only stamp icon_key when the stop has
-        // a locked "original_sequence" (post POST /routes/confirm). NO
-        // FALLBACK to "order" / "order + 1" / list index — pre-confirm
-        // rows render the "stop-unconfirmed" sprite (a dash inside the
-        // pin) so the driver visually sees they must Confirm Route
-        // before any number is committed.
-        if (typeof origSeq !== 'number' || isNaN(origSeq)) return;
-        // Key on original_sequence ONLY — "original_sequence" is locked
-        // for the row's lifetime, so the icon_key never changes once
-        // stamped. Re-optimisation reshuffles drive order but the
-        // painted box number stays welded to the pin.
-        var key = 'stop-os-' + origSeq;
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(origSeq, '#e53e31', 76), {pixelRatio: 2});
-        // Stamp the chosen key into the feature so the symbol layer's
-        // icon-image expression resolves to the correct sprite.
+        var order = f.properties && f.properties.order;
+        // Sharpie-marker contract:
+        //  • Post-confirm: locked "original_sequence" wins (immutable Sharpie
+        //    value the driver writes on the box).
+        //  • Pre-confirm but post-optimize: the optimised "order" field
+        //    (server-stamped 0-indexed drive position) renders as
+        //    "order + 1" so the driver can SEE the optimised sequence
+        //    before locking. This is NOT a transient client-side
+        //    fabrication — it's the server's optimization output.
+        //  • Truly pre-optimize (no order at all): skip; pin shows the
+        //    "stop-unconfirmed" dash sprite via the layer fallback.
+        var label;
+        var ringColor;
+        if (typeof origSeq === 'number' && !isNaN(origSeq)) {
+          label = origSeq;
+          ringColor = '#e53e31';   // red — locked Sharpie
+        } else if (typeof order === 'number' && !isNaN(order)) {
+          label = order + 1;
+          ringColor = '#1d4ed8';   // blue — tentative drive order
+        } else {
+          return;
+        }
+        // Cache key bakes BOTH the label AND the ring colour so a re-optimise
+        // that shifts a stop from order=3 → order=5 picks up a fresh sprite,
+        // and a confirm-route that flips the same stop from blue-5 → red-5
+        // also gets a fresh sprite. Once "original_sequence" is locked the
+        // key never changes again.
+        var key = (typeof origSeq === 'number')
+          ? ('stop-os-' + origSeq)
+          : ('stop-ord-' + label);
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(label, ringColor, 76), {pixelRatio: 2});
         f.properties.icon_key = key;
       });
       // Build a completely fresh FeatureCollection with new object references

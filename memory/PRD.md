@@ -13,6 +13,24 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Pin numbering: tri-state (locked / tentative / unconfirmed)** (2026-05-08):
+  - User screenshot showed the previous "stop-unconfirmed" pass was too aggressive — every pin painted as a grey dash even after they hit Optimize. The desired behaviour: numbers should appear as soon as the optimizer assigns a drive order, then *change colour* (not change number) when the route is confirmed.
+  - **New tri-state contract** in `processMessage(updateStops)` icon-key generator (`DeliveryMap.native.tsx:1228`):
+    1. **Locked Sharpie** — `original_sequence` present → red ring (`#e53e31`), label = `original_sequence`. Welded to the box for the rest of the run.
+    2. **Tentative drive-order** — `original_sequence` null + `order` present → blue ring (`#1d4ed8`), label = `order + 1`. Updates on every re-optimise; visible feedback that the optimizer ran.
+    3. **Truly pre-optimize** — both null → no `icon_key` stamped; the layer expression's `'stop-unconfirmed'` fallback (grey pin + dash) renders. Practically rare: import always sets `order`.
+  - The blue→red colour shift on Confirm is a free UX hint: the driver SEES the locking event ("the pins just turned red — those numbers are now what I write on the boxes").
+  - **Cache key contract**: post-confirm pins keyed `stop-os-${original_sequence}` (immutable); pre-confirm pins keyed `stop-ord-${order+1}` (regenerates on re-optimise but only for the affected positions). No legacy `stop-${order}-${label}` collisions.
+  - Banner copy refreshed to match the new behaviour: `"Tap Start to lock these as your Sharpie numbers"` (no longer says "will lock when you start" since the numbers are already visible — they just aren't locked yet).
+  - Shipped as OTA `e0c977d3-fde8-4a50-a5b6-fd281f6be1e7` on `production` channel (Android update `019e0694-855a-7347-89a2-b09a5092df09`).
+  - Files: `frontend/src/components/DeliveryMap.native.tsx`, `frontend/src/components/UnconfirmedNumbersBanner.tsx`.
+
+
+- [x] **OTA Published — Sharpie eradication batch** (2026-05-08):
+  - Group `f699472e-e7fb-430c-a47c-3710a2fd3c90`, runtime `1.0.0`, Android update `019e068e-286c-7233-9dd1-df67ee86b052`.
+  - Confirmed device successfully picked up the bundle: backend log went from `POST /api/stops 401` to `POST /api/optimize 200`, `POST /api/routes/confirm 200`, `POST /api/optimize/tighten-clusters 200` end-to-end. The previous EAS-baked URL drift problem is resolved (at least until the next preview-URL fork).
+
+
 - [x] **"Confirm Route to lock numbers" planning banner** (2026-05-08):
   - Companion to the new `stop-unconfirmed` dash-pin sprite. The dash on the map *shows* the missing-Sharpie state — this banner *names* it, telling the driver in one line what action will fix the dashes: `"Pin numbers will lock when you start the route"`. Subtle slate styling (no alarm chrome) so it reads as guidance, not warning.
   - **Visibility logic**: shows when `viewMode === 'planning'` AND ≥1 uncompleted stop has `original_sequence == null` AND total uncompleted stops ≥ 2. Hides automatically the instant the user taps Start (which calls `confirmRoute`, populates `original_sequence` for every stop, the Zustand selector re-evaluates, and the banner unmounts on the next render).

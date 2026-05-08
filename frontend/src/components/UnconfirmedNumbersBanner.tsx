@@ -43,7 +43,7 @@ export const UnconfirmedNumbersBanner: React.FC = () => {
     <View style={styles.banner} data-testid="unconfirmed-numbers-banner">
       <Ionicons name="lock-open-outline" size={16} color="#475569" style={styles.icon} />
       <Text style={styles.text} data-testid="unconfirmed-numbers-text">
-        Pin numbers will lock when you start the route
+        Tap Start to lock these as your Sharpie numbers
       </Text>
     </View>
   );
