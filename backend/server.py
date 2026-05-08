@@ -345,267 +345,43 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 # ===================== Models =====================
+#
+# All Pydantic request/response/domain models live in /app/backend/models/
+# now. We re-export them here so legacy imports (`from server import Stop,
+# StopUpdate, ...`) used by routes/stops.py and other modules keep working
+# transparently. Future modules should prefer importing directly from
+# `models` instead of through this re-export layer.
 
-class User(BaseModel):
-    user_id: str
-    email: str
-    name: str
-    picture: Optional[str] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+from models import (  # noqa: F401  (re-exports for backward compat)
+    User,
+    UserSession,
+    TimeWindow,
+    GeocodeCacheEntry,
+    Stop,
+    StopCreate,
+    StopUpdate,
+    RegeocodeStopRequest,
+    RegeocodeStopResponse,
+    CarStopActionRequest,
+    FieldMapping,
+    ImportPreviewResponse,
+    ImportResult,
+    Route,
+    ReorderRequest,
+    AlertType,
+    MapAlert,
+    AlertCreate,
+    AlertResponse,
+    GenerouteLocation,
+    GenerouteRequest,
+    OptimizationHub,
+    RefinementSection,
+    OptimizationRequest,
+    TightenClusterRequest,
+    BenchmarkRequest,
+    VanLayout,
+)
 
-class UserSession(BaseModel):
-    user_id: str
-    session_token: str
-    expires_at: datetime
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class TimeWindow(BaseModel):
-    start: Optional[str] = None  # "09:00"
-    end: Optional[str] = None    # "17:00"
-
-class GeocodeCacheEntry(BaseModel):
-    """Cached geocode result to avoid repeated API calls"""
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    address_query: str  # Normalized query string
-    original_address: str  # Original address as entered
-    latitude: float
-    longitude: float
-    place_name: str
-    metadata: Optional[Dict[str, Any]] = None
-    suburb: Optional[str] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    hit_count: int = 1  # Track how often this cache entry is used
-
-class Stop(BaseModel):
-    id: str  # Immutable — set once at creation, never regenerated
-    user_id: str
-    address: str
-    name: Optional[str] = None
-    mobile_number: Optional[str] = None  # Contact mobile/phone number
-    suburb: Optional[str] = None  # Suburb/area for grouping
-    latitude: float
-    longitude: float
-    priority: str = "medium"  # high, medium, low
-    time_window: Optional[TimeWindow] = None
-    notes: Optional[str] = None
-    weight: Optional[float] = None  # Weight in kg
-    quantity: Optional[int] = None  # Quantity of items
-    # Optional carrier tracking number / barcode — set during import for
-    # compatible CSVs ("Tracking", "Barcode", "Reference" columns). Used by
-    # the Van Loading Assistant to match scanned barcodes against stops.
-    # NOT unique — same parcel may have multiple identical barcodes after
-    # re-imports; the scanner shows ALL matches.
-    tracking_number: Optional[str] = None
-    geocode_metadata: Optional[Dict[str, Any]] = None
-    delivery_status: str = "pending"  # pending, delivered, skipped, failed
-    failure_reason: Optional[str] = None
-    completed: bool = False  # Whether stop has been completed
-    completed_at: Optional[datetime] = None
-    # Phase 0 instrumentation — captured passively so future analytics can
-    # learn (a) realistic per-stop service times = completed_at - arrived_at,
-    # (b) the actual driveway/door side from completion_lat/lng vs the
-    # geocoded centroid. Nullable because old rows + offline marks won't
-    # have them; downstream code must treat absence as "no data yet", not
-    # an error.
-    arrived_at: Optional[datetime] = None
-    arrival_lat: Optional[float] = None
-    arrival_lng: Optional[float] = None
-    arrival_accuracy_m: Optional[float] = None
-    # How `arrived_at` was obtained, so the ML service-time learner can
-    # weight or filter samples:
-    #   "geofence"            — driver crossed the 100 m radius (high quality)
-    #   "fallback_completion" — null at /complete time, stamped to
-    #                           completed_at - 30 s (degraded, last-resort)
-    #   None                  — never set (legacy rows or stop not yet completed)
-    arrival_method: Optional[str] = None
-    # Sharpie-marker number — the 1-indexed badge the driver wrote on the
-    # physical box at start-of-shift. Written ONCE on the first
-    # POST /api/routes/confirm of the route's lifetime and never overwritten,
-    # so subsequent re-optimisations may reshuffle the DRIVING ORDER
-    # (`sequence_number` / `order`) without ever changing the visual badge.
-    # Reset to None only when the row is deleted (delete_all_stops /
-    # archive_route end-of-shift). Pre-confirmation rows have None and
-    # the UI falls back to dynamic `order + 1`.
-    original_sequence: Optional[int] = None
-    completion_lat: Optional[float] = None
-    completion_lng: Optional[float] = None
-    completion_accuracy_m: Optional[float] = None
-    order: int = 0
-    # Immutable execution sequence assigned by POST /api/routes/confirm after
-    # the driver reviews and accepts an optimized plan. `order` stays as the
-    # live drag-and-drop planning position (so drivers can still re-shuffle
-    # before confirming); `sequence_number` is the locked, append-only record
-    # of what they actually committed to drive. Null until a route is
-    # confirmed — such stops sort to the bottom of `/api/stops` so they
-    # appear visually after the locked plan.
-    sequence_number: Optional[int] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StopCreate(BaseModel):
-    address: str
-    name: Optional[str] = None
-    suburb: Optional[str] = None
-    latitude: float
-    longitude: float
-    priority: str = "medium"
-    time_window: Optional[TimeWindow] = None
-    notes: Optional[str] = None
-    weight: Optional[float] = None
-    quantity: Optional[int] = None
-    geocode_metadata: Optional[Dict[str, Any]] = None
-    delivery_status: Optional[str] = "pending"
-    failure_reason: Optional[str] = None
-
-class StopUpdate(BaseModel):
-    address: Optional[str] = None
-    name: Optional[str] = None
-    suburb: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    priority: Optional[str] = None
-    time_window: Optional[TimeWindow] = None
-    notes: Optional[str] = None
-    weight: Optional[float] = None
-    quantity: Optional[int] = None
-    geocode_metadata: Optional[Dict[str, Any]] = None
-    delivery_status: Optional[str] = None
-    failure_reason: Optional[str] = None
-    completed: Optional[bool] = None
-    order: Optional[int] = None
-    # Carrier tracking number / barcode reference. Allowing PATCH means a
-    # driver can manually attach a tracking ID to a stop whose import
-    # didn't carry one (or whose label scanner didn't fire) and have the
-    # van-scan barcode lookup pick it up on the next pass. Pydantic skips
-    # `Optional[None]` defaults from `model_dump(exclude_unset=True)` so
-    # callers that don't touch the field still get the no-op behaviour
-    # they had before this was wired.
-    tracking_number: Optional[str] = None
-
-
-class RegeocodeStopRequest(BaseModel):
-    address: Optional[str] = None
-
-
-class RegeocodeStopResponse(BaseModel):
-    success: bool
-    geocoded: bool
-    message: str
-    stop: Stop
-
-
-class CarStopActionRequest(BaseModel):
-    stop_id: str
-    action: Literal["delivered", "skip", "failed"]
-    reason: Optional[str] = None
-
-class FieldMapping(BaseModel):
-    address: str  # Required - column name for address
-    name: Optional[str] = None
-    mobile_number: Optional[str] = None  # Mobile/phone number field
-    notes: Optional[str] = None
-    weight: Optional[str] = None
-    quantity: Optional[str] = None
-    # Carrier tracking number / barcode column (e.g. "Source Reference",
-    # "Tracking", "Barcode"). Populated for the Van Loading Assistant —
-    # the camera scanner matches against this column.
-    tracking_number: Optional[str] = None
-
-class ImportPreviewResponse(BaseModel):
-    columns: List[str]
-    sample_rows: List[Dict[str, Any]]
-    total_rows: int
-    suggested_mapping: Optional[Dict[str, str]] = None
-
-class ImportResult(BaseModel):
-    success_count: int
-    failed_count: int
-    failed_addresses: List[str]
-    stops: List[Stop]
-    name: Optional[str] = None
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    priority: Optional[str] = None
-    time_window: Optional[TimeWindow] = None
-    notes: Optional[str] = None
-    order: Optional[int] = None
-    # Number of completed stops auto-archived to route_history before the
-    # destructive delete_many. 0 when the previous route had no completes
-    # (or this is the user's first import). The frontend shows a toast
-    # whenever this is > 0 so drivers have visible confirmation that
-    # their morning's data wasn't silently destroyed.
-    auto_archived_count: int = 0
-
-class Route(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    user_id: str
-    name: str
-    stops: List[str]  # List of stop IDs in order
-    total_distance: Optional[float] = None
-    total_duration: Optional[float] = None
-    optimized: bool = False
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class ReorderRequest(BaseModel):
-    stop_ids: List[str]  # Ordered list of stop IDs
-
-# ===================== Map Alerts Models =====================
-
-class AlertType:
-    POLICE = "police"
-    SPEED_CAMERA_FIXED = "speed_camera_fixed"
-    SPEED_CAMERA_MOBILE = "speed_camera_mobile"
-    HAZARD = "hazard"
-    ACCIDENT = "accident"
-    ROAD_WORK = "road_work"
-
-class MapAlert(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    type: str  # police, speed_camera_fixed, speed_camera_mobile, hazard, accident, road_work
-    latitude: float
-    longitude: float
-    reported_by: Optional[str] = None  # user_id who reported
-    description: Optional[str] = None
-    speed_limit: Optional[int] = None  # For speed cameras
-    direction: Optional[str] = None  # Direction of travel (e.g., "northbound")
-    is_permanent: bool = False  # True for fixed cameras, False for user reports
-    confirmations: int = 1  # Number of users who confirmed this alert
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    expires_at: Optional[datetime] = None  # When the alert expires (for non-permanent)
-    last_confirmed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class AlertCreate(BaseModel):
-    type: str
-    latitude: float
-    longitude: float
-    description: Optional[str] = None
-    speed_limit: Optional[int] = None
-    direction: Optional[str] = None
-
-class AlertResponse(BaseModel):
-    id: str
-    type: str
-    latitude: float
-    longitude: float
-    description: Optional[str] = None
-    speed_limit: Optional[int] = None
-    direction: Optional[str] = None
-    is_permanent: bool
-    confirmations: int
-    created_at: datetime
-    distance_meters: Optional[float] = None  # Distance from query location
-
-# ===================== Generoute API Models =====================
-
-class GenerouteLocation(BaseModel):
-    """Location model for Generoute API"""
-    coordinates: List[float]  # [longitude, latitude]
-    title: Optional[str] = ""
-    data: Optional[Dict[str, Any]] = None
-
-class GenerouteRequest(BaseModel):
-    """Request model for Generoute API"""
-    region: str = "AU"  # Country code
-    locations: List[GenerouteLocation]
 
 # ===================== Auth Helpers =====================
 
@@ -4749,30 +4525,6 @@ async def generoute_optimize(stops: List[dict], current_latitude: float = None, 
         raise ValueError(f"Generoute optimization failed: {str(e)}")
 
 
-class OptimizationHub(BaseModel):
-    """A waypoint that the route must pass through"""
-    id: str
-    latitude: float
-    longitude: float
-    order: int  # The order in which hubs should be visited
-
-class RefinementSection(BaseModel):
-    """A section of stops drawn using the lasso tool for route refinement"""
-    id: int
-    stop_ids: List[str]  # IDs of stops in this section
-
-class OptimizationRequest(BaseModel):
-    algorithm: str = "auto"  # auto, alns, ortools, nearest_neighbor, two_opt, simulated_annealing, genetic, clarke_wright, mapbox, generoute
-    current_latitude: Optional[float] = None
-    current_longitude: Optional[float] = None
-    use_current_location: bool = True
-    hubs: Optional[List[OptimizationHub]] = None  # Sequential waypoints for segmented optimization
-    sections: Optional[List[RefinementSection]] = None  # Lasso-drawn sections for route refinement
-    traffic_aware: bool = False  # Apply time-of-day traffic multipliers to duration matrix
-    departure_hour: Optional[int] = None  # 0-23, defaults to current hour if traffic_aware=True
-    start_time: Optional[str] = None  # ISO-8601 string (e.g. `new Date().toISOString()`) used for local school-zone avoidance
-
-
 # Local delivery constraints — school-zone avoidance + Sugar Bag Rd injection.
 from routes._route_constraints import (
     school_penalty_factor,
@@ -6121,10 +5873,6 @@ async def optimize_route(
     return response_body
 
 
-class TightenClusterRequest(BaseModel):
-    suspect_id: str  # the stop's own UUID — the spike to relocate
-
-
 def _haversine_path_km(seq: List[dict]) -> float:
     """Sum of haversine distances along an ordered list of stop dicts."""
     total = 0.0
@@ -6950,13 +6698,6 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
         "quality": quality,
         "error": None,
     }
-
-
-class BenchmarkRequest(BaseModel):
-    current_latitude: Optional[float] = None
-    current_longitude: Optional[float] = None
-    use_current_location: bool = False
-    algorithms: Optional[List[str]] = None  # None = all local algorithms
 
 
 @api_router.post("/benchmark")
@@ -7939,11 +7680,6 @@ async def cache_stats():
 # Allowed shapes are explicitly enumerated to prevent drivers from
 # accidentally configuring a 50×50 van layout that would break the UI.
 ALLOWED_VAN_SHAPES = {(2, 3), (3, 3), (3, 4)}
-
-
-class VanLayout(BaseModel):
-    rows: int  # 2 or 3 — A, B (, C)
-    cols: int  # 3 or 4 — 1, 2, 3 (, 4)
 
 
 @api_router.get("/van-layout")

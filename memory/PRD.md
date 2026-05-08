@@ -13,6 +13,23 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Phase 3 refactor: Pydantic models extracted from `server.py` to `backend/models/`** (2026-05-08):
+  - Created `backend/models/` package with 7 domain-grouped files:
+    - `auth.py` (User, UserSession)
+    - `stops.py` (TimeWindow, GeocodeCacheEntry, Stop, StopCreate, StopUpdate, RegeocodeStopRequest, RegeocodeStopResponse, CarStopActionRequest, FieldMapping, ImportPreviewResponse, ImportResult, ReorderRequest)
+    - `routes.py` (Route)
+    - `alerts.py` (AlertType, MapAlert, AlertCreate, AlertResponse)
+    - `generoute.py` (GenerouteLocation, GenerouteRequest)
+    - `optimize.py` (OptimizationHub, RefinementSection, OptimizationRequest, TightenClusterRequest, BenchmarkRequest)
+    - `van_layout.py` (VanLayout)
+    - `__init__.py` re-exports all 27 symbols flat for `from models import Stop` style imports
+  - **Surgical surgery via Python script** (not 13 sequential `search_replace` calls — too fragile for a 263-line block): used unique markers (`# ===================== Models =====================` and `# ===================== Auth Helpers =====================`) to atomically excise the inline class definitions and prepend a re-export `from models import ...` block in their place. The 6 out-of-band classes (`OptimizationHub` etc. that lived deep inside the file) were removed in a second pass with exact-string `replace()` calls.
+  - **Backwards compat preserved**: `server.py` re-exports every model via `from models import ...` so `routes/stops.py`'s existing `from server import Stop, StopUpdate, ...` calls keep working zero-change. New code should prefer importing from `models` directly.
+  - **server.py shrunk**: 8374 → 8110 lines (-264).
+  - **Regression**: backend cold-started cleanly, `/api/healthz` returns `status=ok`, **22/22 tests pass**.
+  - Files: `backend/server.py` (modified — class defs replaced with re-export imports), `backend/models/__init__.py` + 7 submodules (new).
+
+
 - [x] **`/api/healthz` readiness probe** (2026-05-08):
   - New endpoint at `server.py` next to the existing `/api/health`. Distinct path/contract so we don't break older callers — `/api/health` always returns 200, `/api/healthz` returns **503** when mongo is down so K8s can pull a degraded pod from the load-balancer rotation.
   - Response shape (verified live, mongo ping 0.6 ms, tile cache 5045 rows):
