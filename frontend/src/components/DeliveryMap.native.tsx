@@ -1227,36 +1227,26 @@ function processMessage(d) {
       // On-demand icon generation for any order number not yet in the image catalog
       var _v = ++_stopsVersion;
 
-      // ── Confirm-Route ripple state ──────────────────────────────────────────
-      // Track the previous icon_key per stop ID so we can detect the exact
-      // moment a stop transitions from blue (tentative drive-order) to red
-      // (locked Sharpie). When that happens we DELAY the icon swap by an
-      // amount proportional to the stop's original_sequence — pin #1 flips
-      // first, then #2, then #3, etc. Total ripple budget capped at ~600ms
-      // so the driver sees a clear "I'm walking your route in reading order"
-      // moment without slowing them down.
+      // ── Confirm-Route state tracking ────────────────────────────────────────
+      // Track previous icon_key per stop ID. Used to be a ripple-animation
+      // hook; now just records last-known state for diagnostics. The swap
+      // itself is INSTANT — fancy staggered animations were proving too
+      // fragile (setTimeout dies on screen sleep / backgrounding) and a
+      // failed animation left pins painted blue when they should be red.
+      // Reliability over flair: the user has to be able to TRUST that
+      // tapping Confirm flips the colour, every time, with zero delay.
       window.__pinIconState = window.__pinIconState || {};
-      window.__pinRippleTimeouts = window.__pinRippleTimeouts || [];
       var prevByID = window.__pinIconState;
-      // A new updateStops invalidates any in-flight ripple from a prior call —
-      // otherwise an OTA-fast double-tap on Confirm would cross-fade two
-      // ripple animations into a flicker mess.
-      window.__pinRippleTimeouts.forEach(function(t) { clearTimeout(t); });
-      window.__pinRippleTimeouts = [];
-
-      var rippleStops = [];   // {id, target, origSeq} entries deferred for staggered swap
 
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
         var order = f.properties && f.properties.order;
         // Sharpie-marker contract:
         //  • Post-confirm: locked "original_sequence" wins (immutable Sharpie
-        //    value the driver writes on the box).
+        //    value the driver writes on the box). Painted RED.
         //  • Pre-confirm but post-optimize: the optimised "order" field
         //    (server-stamped 0-indexed drive position) renders as
-        //    "order + 1" so the driver can SEE the optimised sequence
-        //    before locking. This is NOT a transient client-side
-        //    fabrication — it's the server's optimization output.
+        //    "order + 1". Painted BLUE.
         //  • Truly pre-optimize (no order at all): skip; pin shows the
         //    "stop-unconfirmed" dash sprite via the layer fallback.
         var label;
@@ -1270,33 +1260,17 @@ function processMessage(d) {
         } else {
           return;
         }
-        // Cache key bakes BOTH the label AND the ring colour so a re-optimise
-        // that shifts a stop from order=3 → order=5 picks up a fresh sprite,
-        // and a confirm-route that flips the same stop from blue-5 → red-5
-        // also gets a fresh sprite. Once "original_sequence" is locked the
-        // key never changes again.
         var target = (typeof origSeq === 'number')
           ? ('stop-os-' + origSeq)
           : ('stop-ord-' + label);
-        if (!map.hasImage(target)) map.addImage(target, makeStopIcon(label, ringColor, 76), {pixelRatio: 2});
+        if (!map.hasImage(target)) map.addImage(target, makeStopIcon(label, ringColor, 96), {pixelRatio: 2});
 
-        // Detect blue → red transition: previous key was a "stop-ord-*"
-        // (tentative drive order), the new target is a "stop-os-*" (locked
-        // Sharpie). Defer the swap so we can stagger it across all
-        // transitioning pins by original_sequence order.
-        var prev = prevByID[f.properties.id];
-        var isBlueToRed = (typeof prev === 'string'
-                           && prev.indexOf('stop-ord-') === 0
-                           && target.indexOf('stop-os-') === 0);
-        if (isBlueToRed) {
-          // Keep the feature painted blue for now; ripple loop below will
-          // overwrite the icon_key per-stop on a setTimeout cadence.
-          f.properties.icon_key = prev;
-          rippleStops.push({id: f.properties.id, target: target, origSeq: origSeq});
-        } else {
-          f.properties.icon_key = target;
-          prevByID[f.properties.id] = target;
-        }
+        // INSTANT SWAP — no setTimeout, no animation, no defer queue. Whatever
+        // colour the pin should be NOW, paint it now. The previous ripple
+        // implementation could leave pins stuck blue if the setTimeout
+        // never fired (screen off, app background, JS thread blocked).
+        f.properties.icon_key = target;
+        prevByID[f.properties.id] = target;
       });
       // Build a completely fresh FeatureCollection with new object references
       // Inject _v into each feature to guarantee MapLibre sees a property change

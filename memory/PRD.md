@@ -13,6 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Killed the ripple animation — Confirm Route now flips pins INSTANTLY** (2026-05-08):
+  - User: "i want the visual fix to work" — pins stayed blue after Confirm despite three reliability layers (force-refresh, defensive fetchStops, fingerprint bust). The remaining suspect was the **setTimeout-based ripple stagger** I'd shipped earlier as polish: it deferred each pin's blue→red swap by 60–100 ms × index. If anything killed those timeouts mid-flight (screen sleep, OS app-backgrounding, JS thread blocked by a heavy MapLibre layer paint), pins got stuck on the BLUE pre-confirm icon_key with no recovery path. The icon_key only ever flipped during the ripple, so a dead ripple = forever-blue pins.
+  - **Fix**: deleted the entire ripple logic. `processMessage(updateStops)` now sets `f.properties.icon_key = target` immediately for every stop on every update — no setTimeout, no defer queue, no animation. Every WebView update paints the correct colour instantly, every time.
+  - Trade-off accepted: lost the "wave across the map in original_sequence order" delight moment. Worth it. The user has to be able to TRUST that tapping Confirm flips the colour.
+  - `window.__pinIconState` retained as a lightweight diagnostic record (last-known target per stop ID) but no longer drives any branching logic.
+  - Shipped as OTA `23b24de3-607e-4283-9a24-7dbcbaef5f2f` (Android update `019e072b-781d-7951-aa05-1dd8e366e266`) on `production` channel.
+  - Files: `frontend/src/components/DeliveryMap.native.tsx` (`processMessage(updateStops)`).
+
+
 - [x] **Confirm-Route reliability — bridge-cache bust + defensive re-fetch** (2026-05-08):
   - User reported "the stop ids are not confirmed when the confirm route button is clicked" — pins staying blue (tentative drive-order) even after a successful POST /api/routes/confirm. Curl confirmed the backend was 100% writing `original_sequence` and the response body included the stamped stops, so the bug was on the device-side bridge layer.
   - **Root cause**: the `useEffect` that ships stops to the WebView is throttled by a fingerprint hash. When `confirmRoute` returns and Zustand merges the stamped values, if either (a) the response was partial/truncated by a proxy, or (b) the merge produced an array whose fingerprint hash collided with the pre-confirm shape (theoretically possible on slow networks where two updateStops fire in tight succession), the bridge would skip the post-confirm ship and leave the map painted with the previous (blue) sprites.
