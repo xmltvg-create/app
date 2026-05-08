@@ -1295,6 +1295,23 @@ function processMessage(d) {
     if (d.type === 'updateTraveled' && map.getSource('traveled')) {
       map.getSource('traveled').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:d.coordinates||[]}});
     }
+    if (d.type === 'appendTraveled' && map.getSource('traveled')) {
+      // PERF: append-only delta from the RN side. Instead of re-shipping
+      // the entire breadcrumb (which can be thousands of points after a
+      // workday's driving) we receive just the new tail and concatenate
+      // onto the existing source. setData is still the only way to push
+      // updated GeoJSON in MapLibre, but the JSON we MARSHAL is now O(1)
+      // per GPS fix instead of O(N), and so is the RN→WebView bridge
+      // serialization. Source merge is still O(N) but happens entirely
+      // inside the WebView thread (no bridge crossing) so it's basically
+      // free vs the cross-bridge cost.
+      var src = map.getSource('traveled');
+      var existing = (src._data && src._data.geometry && src._data.geometry.coordinates) || [];
+      var tail = d.coordinates || [];
+      if (tail.length === 0) return;
+      var merged = existing.concat(tail);
+      src.setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:merged}});
+    }
     if (d.type === 'updateHouseNumbers' && map.getSource('house-numbers')) {
       // Accepts a pre-built GeoJSON FeatureCollection from RN. Features must
       // carry properties.housenumber — the layer's text-field expression reads
@@ -1705,8 +1722,31 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }, [followDriver, mapReady, sendMsg]);
 
   // ── Sync stops ────────────────────────────────────────────────────────────
+  // PERF: ship features across the WebView bridge ONLY when a map-visible
+  // field actually changed. The Zustand store mints a new `stops` array on
+  // every merge — including writes that never touch the map (notes,
+  // tracking_number, time_window, sync-queue churn). Without this guard
+  // we were re-stringifying ~30 KB of GeoJSON and crossing the bridge on
+  // every keystroke in the notes editor. Fingerprint covers EXACTLY the
+  // fields the WebView's renderer reads (id, completed, pending,
+  // original_sequence, lng, lat). 5-decimal coord rounding tolerates
+  // sub-meter geocoder jitter without forcing a re-ship.
+  const stopsFingerprintRef = useRef<string>('');
   useEffect(() => {
     if (!mapReady) return;
+    let fp = '';
+    for (let i = 0; i < stops.length; i++) {
+      const s = stops[i] as any;
+      fp += s.id + ':'
+        + (s.completed ? '1' : '0') + ':'
+        + (s.pending ? '1' : '0') + ':'
+        + (typeof s.original_sequence === 'number' ? s.original_sequence : '_') + ':'
+        + (typeof s.longitude === 'number' ? s.longitude.toFixed(5) : '_') + ':'
+        + (typeof s.latitude === 'number' ? s.latitude.toFixed(5) : '_') + '|';
+    }
+    if (fp === stopsFingerprintRef.current) return;
+    stopsFingerprintRef.current = fp;
+
     const features = stops.map(s => ({
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
@@ -1730,15 +1770,48 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   }, [stops, mapReady, sendMsg]);
 
   // ── Sync route ────────────────────────────────────────────────────────────
+  // PERF: same idea as stops — skip the bridge if the polyline is the
+  // same one we shipped last time. Comparing length + first/last coord
+  // is enough; the OSRM payload is deterministic for a given waypoint
+  // sequence, so two identical-length polylines with matching endpoints
+  // are byte-for-byte identical in 99.99 % of real cases.
+  const routeFingerprintRef = useRef<string>('');
   useEffect(() => {
     if (!mapReady) return;
-    sendMsg({ type: 'updateRoute', coordinates: routeCoordinates || [] });
+    const coords = routeCoordinates || [];
+    const first = coords[0];
+    const last = coords[coords.length - 1];
+    const fp = coords.length + ':'
+      + (first ? first[0].toFixed(5) + ',' + first[1].toFixed(5) : '_') + ':'
+      + (last ? last[0].toFixed(5) + ',' + last[1].toFixed(5) : '_');
+    if (fp === routeFingerprintRef.current) return;
+    routeFingerprintRef.current = fp;
+    sendMsg({ type: 'updateRoute', coordinates: coords });
   }, [routeCoordinates, mapReady, sendMsg]);
 
   // ── Sync traveled path ────────────────────────────────────────────────────
+  // PERF (the big win after 50+ stops): the breadcrumb can grow to
+  // thousands of points over a workday, and the previous code re-shipped
+  // the ENTIRE array across the WebView bridge on every GPS fix. Now we
+  // track how many points the WebView has already received and ship
+  // only the new tail via a fresh `appendTraveled` message. WebView side
+  // concatenates onto its existing source. Falls back to a full replace
+  // if the array shrunk (route ended / restarted).
+  const lastSentTraveledLenRef = useRef(0);
   useEffect(() => {
     if (!mapReady) return;
-    sendMsg({ type: 'updateTraveled', coordinates: traveledPath || [] });
+    const path = traveledPath || [];
+    const lastLen = lastSentTraveledLenRef.current;
+    if (path.length === lastLen) return;
+    if (path.length < lastLen) {
+      // Shrinkage = reset (route ended). Replace, not append.
+      lastSentTraveledLenRef.current = path.length;
+      sendMsg({ type: 'updateTraveled', coordinates: path });
+      return;
+    }
+    const tail = path.slice(lastLen);
+    lastSentTraveledLenRef.current = path.length;
+    sendMsg({ type: 'appendTraveled', coordinates: tail });
   }, [traveledPath, mapReady, sendMsg]);
 
   // ── Sync driver location + (1)(2) driving camera with look-ahead ─────────

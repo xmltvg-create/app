@@ -13,6 +13,21 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Map render performance — eliminated WebView bridge flooding after 50+ completions** (2026-05-08):
+  - Audit found three real bottlenecks (the user's prompt assumed Mapbox-native markers + ShapeSource, but our map is a MapLibre WebView — different surfaces entirely):
+    1. **Stops sync was re-stringifying ~30 KB of GeoJSON** across the WebView bridge on every Zustand merge — including writes that never touch the map (notes edits, tracking_number sets, sync-queue churn). Fix: per-stop fingerprint of the EXACT fields the WebView renderer reads (`id|completed|pending|original_sequence|lng|lat`); bail out of the `useEffect` when fingerprint matches the last shipped value. Result: zero bridge crossings for non-map writes.
+    2. **`traveledPath` was full-replacing on every GPS fix** — after a workday's driving the breadcrumb is 3000+ points and the entire array was being JSON-serialized + bridge-crossed every ~10 m of movement. Fix: track `lastSentTraveledLenRef`, ship only the new tail via a new `appendTraveled` message; WebView concatenates onto its existing `traveled` source. Bridge cost drops from O(N) per fix to O(1).
+    3. **Route polyline was re-shipping** on every parent re-render even when the line was identical. Fix: length + first/last-coord fingerprint, same skip pattern as stops.
+  - **What did NOT need fixing** (verified):
+    - `React.memo` on markers — N/A in this codebase. Markers are MapLibre layers inside the WebView, not native RN components. The parent `DeliveryMap` is already `React.memo`-wrapped (`DeliveryMap.native.tsx:1957`).
+    - VRP / polyline recompute on completion — confirmed not happening. `setLiveRoute` only fires on actual route fetches, not completions.
+    - Listener leaks — `setInterval`s at `index.tsx:2238, 2437` are properly cleared on unmount.
+    - Growing arrays in state — `traveledPath` was the only growing array and it has a 10 m gate before appending (line 1451), capping growth to ~100 m/min.
+  - Files: `src/components/DeliveryMap.native.tsx` (RN-side fingerprint refs + delta send + WebView `appendTraveled` handler).
+  - Net effect at 200 stops / 50 completed / 3000-point breadcrumb: bridge JSON serialization per GPS fix drops from ~120 KB → ~60 bytes; per-completion bridge cost drops from constant ~30 KB to "shipped once on first render of that completion state".
+  - TS clean for all touched lines. Bundler healthy.
+
+
 - [x] **Drive-order shift flash — amber pulse on stop-detail LEFT badge** (2026-05-07):
   - New reusable hook `src/utils/useDriveOrderFlash.ts`. Returns an `Animated.Value` that ramps to 1 → holds → ramps back to 0 (~2 s total) when the supplied `driveOrder` changes between renders. Sentinel-skips mount, `null↔number` (confirm/clear, not a re-shuffle), and same-value renders so the badge doesn't fire on every list refresh.
   - Wired into `app/stop-detail.tsx`. The LEFT badge `<View>` was promoted to `<Animated.View>` with a `backgroundColor` interpolation that flashes amber `#f59e0b` on shift. Idle colour: blue (or green when completed) — same as before.
