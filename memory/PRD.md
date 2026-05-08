@@ -13,6 +13,13 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Breadcrumb decimation — bounded memory over multi-day routes** (2026-05-08):
+  - New `src/utils/decimateBreadcrumb.ts` exports `decimateBreadcrumb(points)` + `BREADCRUMB_DECIMATE_THRESHOLD = 5000`. Strategy: keep the most recent 60 % at full ~10 m fidelity (the part the driver pans around now) and halve the older 40 % by dropping every other point. O(N), zero-config, preserves shape so the ghost trail still reads at low zoom.
+  - Wired into `setTraveledPath` reducer (`(tabs)/index.tsx:1457`). Triggers when the breadcrumb crosses 5000 points (~50 km of driving). Returning a SHORTER array trips the existing shrink-detection branch in `DeliveryMap.native.tsx`'s `lastSentTraveledLenRef`, which falls back from `appendTraveled` to a full `updateTraveled` re-ship — so the WebView's `traveled` source stays in lock-step with JS state without any extra plumbing.
+  - Why not Ramer-Douglas-Peucker: tighter line for same point budget, but O(N log N) and needs a per-zoom tolerance. The "drop every other in old half" pass is good enough for a confirmation breadcrumb and keeps the call site dead-simple. Function signature stays stable so RDP can swap in later if needed.
+  - TS clean for all touched lines. Bundler healthy.
+
+
 - [x] **Map render performance — eliminated WebView bridge flooding after 50+ completions** (2026-05-08):
   - Audit found three real bottlenecks (the user's prompt assumed Mapbox-native markers + ShapeSource, but our map is a MapLibre WebView — different surfaces entirely):
     1. **Stops sync was re-stringifying ~30 KB of GeoJSON** across the WebView bridge on every Zustand merge — including writes that never touch the map (notes edits, tracking_number sets, sync-queue churn). Fix: per-stop fingerprint of the EXACT fields the WebView renderer reads (`id|completed|pending|original_sequence|lng|lat`); bail out of the `useEffect` when fingerprint matches the last shipped value. Result: zero bridge crossings for non-map writes.

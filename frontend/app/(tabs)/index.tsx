@@ -35,6 +35,7 @@ import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { stopPinNumber } from '../../src/utils/stopPinNumber';
+import { decimateBreadcrumb, BREADCRUMB_DECIMATE_THRESHOLD } from '../../src/utils/decimateBreadcrumb';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -1450,6 +1451,18 @@ export default function RouteScreen() {
             const dist = calculateDistance(lastPoint.lat, lastPoint.lng, newPoint.lat, newPoint.lng);
             if (dist > 10) {
               const updated = [...prev, newPoint];
+              // Decimate when the breadcrumb crosses ~5000 points (≈50 km
+              // of driving). Keeps memory bounded over multi-day routes
+              // and stops the WebView's `traveled` source from accumulating
+              // unbounded history. Decimation halves the older 40 % of the
+              // tail; recent driving stays at full ~10 m fidelity.
+              // Returning a SHORTER array trips the shrink-detection branch
+              // in DeliveryMap.native.tsx's `lastSentTraveledLenRef`, which
+              // falls back to a full `updateTraveled` re-ship — exactly
+              // what we want so the WebView's source mirrors JS state.
+              if (updated.length > BREADCRUMB_DECIMATE_THRESHOLD) {
+                return decimateBreadcrumb(updated);
+              }
               return updated;
             }
             return prev;
