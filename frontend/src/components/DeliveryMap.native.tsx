@@ -780,15 +780,15 @@ function initLayers() {
   _layersReady = true;
   post({type:'log',msg:'initLayers — adding sources and layers'});
 
-  // Pre-generate common stop icons (0–9) at init; rest created on-demand.
-  // Image key stays 'stop-{order}' (0-indexed) so the layer's icon-image expression still matches,
-  // but the visible label shows order+1 so stops are numbered 1,2,3… for the driver.
-  // Defensive removeImage first to bust any persistent WebView/GPU cache from prior sessions.
-  for (var i = 0; i <= 9; i++) {
-    var stopKey = 'stop-' + i;
-    if (map.hasImage(stopKey)) map.removeImage(stopKey);
-    map.addImage(stopKey, makeStopIcon(i + 1, '#e53e31', 76), {pixelRatio: 2});
-  }
+  // Pre-bake the "unconfirmed" pin — painted on any stop whose route has
+  // not been Confirmed yet (no original_sequence). Renders a dash inside
+  // the pin head so the driver SEES they need to Confirm Route before any
+  // box number is committed. We deliberately do NOT pre-bake "stop-N"
+  // sprites for transient drive-order numbers — see the icon-image layer
+  // expression and processMessage(updateStops) for the strict
+  // original_sequence-only contract.
+  if (map.hasImage('stop-unconfirmed')) map.removeImage('stop-unconfirmed');
+  map.addImage('stop-unconfirmed', makeStopIcon('—', '#94a3b8', 76), {pixelRatio: 2});
   // Single completed icon (grey pin + green checkmark) for ALL completed stops
   map.addImage('stop-done', makeCompletedIcon(64), {pixelRatio: 2});
   // (4) Navigation puck icon
@@ -1019,16 +1019,20 @@ function initLayers() {
     id: 'stops-icon', type: 'symbol', source: 'stops',
     layout: {
       // Sprite key uses the explicit icon_key we stamped onto each
-      // feature in processMessage(updateStops) — that key bakes both
-      // order AND the resolved label (original_sequence or order+1)
-      // so the painted box number stays welded to the pin even after
-      // a re-optimise reshuffles order. Falls back to the legacy
-      // stop-order shape for any feature that pre-dates this contract
-      // (e.g. mid-flight upgrade between OTA pulls).
+      // feature in processMessage(updateStops). icon_key is ONLY set when
+      // 'original_sequence' is present (Sharpie-locked post-confirm) — its
+      // value is "stop-os-N". Pre-confirm rows have NO icon_key and fall
+      // back to a single "stop-unconfirmed" sprite that paints a dash
+      // inside the pin head — visually forces the driver to confirm the
+      // route before any number is committed. We deliberately DO NOT fall
+      // back to "order" / "order + 1" / list index here — the pin must
+      // never display a transient drive-order value that could later
+      // disagree with the locked Sharpie value the driver wrote on
+      // the box.
       'icon-image': ['case',
         ['==',['get','completed'],true],'stop-done',
         ['has','icon_key'],['get','icon_key'],
-        ['concat','stop-',['to-string',['get','order']],'-',['to-string',['+',['get','order'],1]]]
+        'stop-unconfirmed'
       ],
       // Pin tip (y = h-3 in canvas, pixelRatio:2 -> ~1.5 screen-px above bottom edge) must sit on the coord,
       // otherwise the constant pixel offset becomes a visible geographic drift when zooming.
@@ -1219,19 +1223,20 @@ function processMessage(d) {
       // On-demand icon generation for any order number not yet in the image catalog
       var _v = ++_stopsVersion;
       (d.features||[]).forEach(function(f) {
-        var order = f.properties && f.properties.order;
-        if (order == null) return;
-        // Sharpie-marker badge — prefer original_sequence (1-indexed,
-        // immutable post first /routes/confirm) so the painted box
-        // number stays welded to the map pin even when re-optimisation
-        // reshuffles order. Fall back to order+1 for pre-confirm rows.
         var origSeq = f.properties && f.properties.original_sequence;
-        var label = (typeof origSeq === 'number') ? origSeq : (order + 1);
-        // Keep the sprite cache keyed by (order, label) so a re-optimise
-        // that changes order regenerates icons but a row that gains
-        // its original_sequence locks the same icon thereafter.
-        var key = 'stop-' + order + '-' + label;
-        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(label, '#e53e31', 76), {pixelRatio: 2});
+        // Sharpie-marker contract: only stamp icon_key when the stop has
+        // a locked "original_sequence" (post POST /routes/confirm). NO
+        // FALLBACK to "order" / "order + 1" / list index — pre-confirm
+        // rows render the "stop-unconfirmed" sprite (a dash inside the
+        // pin) so the driver visually sees they must Confirm Route
+        // before any number is committed.
+        if (typeof origSeq !== 'number' || isNaN(origSeq)) return;
+        // Key on original_sequence ONLY — "original_sequence" is locked
+        // for the row's lifetime, so the icon_key never changes once
+        // stamped. Re-optimisation reshuffles drive order but the
+        // painted box number stays welded to the pin.
+        var key = 'stop-os-' + origSeq;
+        if (!map.hasImage(key)) map.addImage(key, makeStopIcon(origSeq, '#e53e31', 76), {pixelRatio: 2});
         // Stamp the chosen key into the feature so the symbol layer's
         // icon-image expression resolves to the correct sprite.
         f.properties.icon_key = key;
@@ -1771,10 +1776,13 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         id: s.id,
         order: s.order,
         // Sharpie-marker badge — written ONCE on first /routes/confirm,
-        // never overwritten. The WebView sprite generator below prefers
-        // this when present so the painted box number stays welded to
-        // the map pin even after a mid-route re-optimise reshuffles
-        // `order`. Null/undefined → fall back to order+1 (pre-confirm).
+        // never overwritten. The WebView sprite generator (see
+        // processMessage(updateStops) above) renders this value as the
+        // pin number when present and renders the `stop-unconfirmed`
+        // sprite (a dash) when absent. NO FALLBACK to `order` / `order+1`
+        // / list index — the painted pin must never display a transient
+        // drive-order value that could later disagree with the locked
+        // Sharpie value the driver wrote on the box.
         original_sequence: typeof (s as { original_sequence?: number | null }).original_sequence === 'number'
           ? (s as { original_sequence?: number | null }).original_sequence ?? null
           : null,

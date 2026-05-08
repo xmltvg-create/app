@@ -13,6 +13,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Map-pin Sharpie eradication — final pass** (2026-05-08):
+  - User's audit caught two real `order + 1` fallbacks that were still alive in the WebView map layer (the *only* surface that paints the pin number on the actual map):
+    1. **`processMessage(updateStops)` icon-key generator** at `DeliveryMap.native.tsx:1228` was computing `var label = (typeof origSeq === 'number') ? origSeq : (order + 1);` — pre-confirm rows were getting a fabricated drive-order-derived badge baked into their sprite (`stop-${order}-${order+1}`). This is exactly what the Sharpie-marker contract forbids.
+    2. **`'icon-image'` MapLibre layer expression** at `:1031` had a fallback `['concat','stop-',['to-string',['get','order']],'-',['to-string',['+',['get','order'],1]]]` that would paint a transient drive-order pin if `icon_key` was ever absent.
+  - **Both eradicated**:
+    - `processMessage` now `return`s early when `original_sequence` is missing; no `icon_key` is stamped, so the layer expression's fallback path is the only one that fires for pre-confirm rows. Cache key changed from `stop-${order}-${label}` → `stop-os-${original_sequence}` (drops `order` from the key entirely — `original_sequence` is locked, so the key never needs to change).
+    - `'icon-image'` layer expression's fallback is now the constant string `'stop-unconfirmed'` — a single pre-baked sprite (grey pin, dash inside) that visually forces the driver to hit Confirm Route before any number is committed. No `order` reference anywhere in the expression.
+  - **Pre-baked icons cleaned up**: removed the legacy `stop-0..9` pre-bake (those keys are no longer referenced by anything) and replaced with the single `stop-unconfirmed` pre-bake.
+  - **`stopPinNumber.ts` audited** — confirmed already clean (returns `null` on missing `original_sequence`; no fallback to `order` / index / sequence_number). Type already correct: `original_sequence?: number | null` on the `Stop` interface in `stopsStore.ts:53`. All 14 callers correctly handle the null case via `?? '—'` or null-checks.
+  - **One stale comment** at `(tabs)/index.tsx:1316` still claimed pin labels equal `order + 1` — fixed.
+  - TS clean for all touched lines (the only remaining error in the file is the pre-existing P2 `onLassoComplete` mismatch documented as Issue 3 in the handoff). Bundler healthy.
+  - Files: `frontend/src/components/DeliveryMap.native.tsx`, `frontend/app/(tabs)/index.tsx`.
+
+
 - [x] **Deploy-log hygiene — recoverable upstream failures pinned at INFO** (2026-05-08):
   - User reported the production deploy log "looked broken" because three lines were emitting at WARNING when they're actually fully-handled fallback paths:
     1. `Overpass circuit-breaker tripped for ...` — we have ArcGIS primary + disk cache + negative-TTL, so this is recovery, not failure.

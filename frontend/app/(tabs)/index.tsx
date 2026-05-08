@@ -1312,13 +1312,10 @@ export default function RouteScreen() {
       // aligned.
       const matchedStop = freshLegs[matchIdx]?.to_stop;
       if (matchedStop && matchedStop.id === lastNavActiveStopIdRef.current) {
-        // Pin number on the map sprite is `stop-${order}`, so the label
-        // painted on the pin equals `order + 1`. Using the stop's own DB
-        // `order` field keeps the toast + overlay in lock-step with the
-        // actual pin the driver is looking at (not its position in the
-        // freshLegs array — that array sometimes has a `current_location`
-        // prefix leg which would make matchIdx=0 for a pin the user reads
-        // as "#6").
+        // Pin number on the map sprite is locked to `original_sequence`
+        // (Sharpie-marker contract). `stopPinNumber` returns null when
+        // the stop hasn't been confirmed yet, which we surface as a
+        // generic "Resumed" toast — never a fabricated index.
         const pinNumber = stopPinNumber(matchedStop);
         if (pinNumber != null) {
           setResumeToast(`Resumed at stop #${pinNumber}`);
