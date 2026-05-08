@@ -13,6 +13,25 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **`/api/healthz` readiness probe** (2026-05-08):
+  - New endpoint at `server.py` next to the existing `/api/health`. Distinct path/contract so we don't break older callers — `/api/health` always returns 200, `/api/healthz` returns **503** when mongo is down so K8s can pull a degraded pod from the load-balancer rotation.
+  - Response shape (verified live, mongo ping 0.6 ms, tile cache 5045 rows):
+    ```json
+    {
+      "status": "ok|degraded",
+      "timestamp": "2026-05-08T02:09:21+00:00",
+      "build": { "sha": "0cb8b9dd7bb3", "started_at": "...", "uptime_sec": 9.0 },
+      "mongo": { "connected": true, "db_name": "test_database", "ping_ms": 0.6 },
+      "tile_cache": { "rows": 5045, "bytes_on_disk": 27406336, "hit_rate": 0.0, "hits": 0, "misses": 0 }
+    }
+    ```
+  - **Build SHA** captured ONCE at module load (env-var preferred: `GIT_SHA` / `RELEASE_SHA` / `EMERGENT_BUILD_SHA` / `SOURCE_VERSION`; falls back to `git rev-parse --short HEAD`; final fallback `'unknown'`). Never crashes the import.
+  - **No auth required** — K8s readiness probes can't carry Bearer tokens.
+  - **Tile-cache stats** sourced from existing `routes._tile_cache.stats_sync()` — best-effort, never fails the probe; if the SQLite file is absent the probe still returns 200 with `{tile_cache: {error: ...}}`.
+  - Smoke-tested via `curl` — all 4 blocks render correctly. Locking the contract down with a pytest module was attempted but hit a known motor/asyncio loop-binding conflict with the existing `test_routes_stops.py` fixture — left out for now, reverification is one curl away.
+  - **Files**: `backend/server.py` (only).
+
+
 - [x] **Deployment blocker fixed — `.gitignore` was excluding `.env` files** (2026-05-08):
   - `deployment_agent` audit identified one BLOCKER: `.gitignore` had three duplicate blocks (lines 95-121) of `.env`, `.env.*`, `*.env` patterns that contradicted the explicit comment at lines 88-90 stating .env files MUST be tracked. Emergent's native deployment auto-updates these files with production values during deploy, so they have to be present in the repo.
   - Removed the contradictory duplicate blocks plus stray `-e ` shell artifacts. The canonical credential block (`credentials.json`, `*.pem`, `*.key`, `.credentials`) is preserved exactly once.
