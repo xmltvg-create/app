@@ -2627,18 +2627,47 @@ export default function RouteScreen() {
     if (Array.isArray(coords) && coords.length >= 2 && Array.isArray(coords[0])) {
       return coords;
     }
+    // Fallback preview: straight-line from the driver's current location
+    // to the next uncompleted stop. Drivers expect "where do I go now?"
+    // visible BEFORE they hit Confirm Route — no map answer at all when
+    // a route hasn't been optimised yet feels broken. Cheap (no API
+    // call, no race condition with GPS ticks), accurate enough at the
+    // zoom levels the planning view uses, and the WebView's existing
+    // `route` source renders any 2+ coord LineString without changes.
+    // Sort by sequence_number first (post-confirm locked order), fall
+    // back to `order` (pre-confirm planning order). 9999 sentinel
+    // pushes nulls to the end. Re-fires when stops or current location
+    // change — first leg updates the moment a stop is completed.
+    if (currentLocation) {
+      const next = stops
+        .filter((s) => !s.completed && typeof s.longitude === 'number' && typeof s.latitude === 'number')
+        .sort((a, b) =>
+          (a.sequence_number ?? a.order ?? 9999) -
+          (b.sequence_number ?? b.order ?? 9999)
+        )[0];
+      if (next) {
+        return [
+          [currentLocation.longitude, currentLocation.latitude],
+          [next.longitude, next.latitude],
+        ];
+      }
+    }
     return null;
-  }, [viewMode, liveRoute?.geometry?.coordinates, routeGeometry]);
+  }, [viewMode, liveRoute?.geometry?.coordinates, routeGeometry, currentLocation, stops]);
 
-  // Driver location for the map (only in navigation mode)
+  // Driver location for the map. Used to be gated on `viewMode ===
+  // 'navigating'` so the driver dot only appeared during active drive,
+  // but planners want to see "I am here, the next stop is THERE" the
+  // moment they open the map. Camera-follow stays gated below
+  // (`mapFollowDriver`) so the map doesn't yank around while planning.
   const mapDriverLocation: DriverLocation | null = useMemo(() => {
-    if (viewMode !== 'navigating' || !currentLocation) return null;
+    if (!currentLocation) return null;
     return {
       latitude: currentLocation.latitude,
       longitude: currentLocation.longitude,
       heading: currentLocation.heading ?? 0,
     };
-  }, [viewMode, currentLocation]);
+  }, [currentLocation]);
 
   // Convert traveled path from {lng, lat}[] to number[][]
   const mapTraveledPath: number[][] | null = useMemo(() => {

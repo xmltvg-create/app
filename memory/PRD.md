@@ -13,6 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Map planning preview: driver dot + current → first-stop polyline** (2026-05-08):
+  - Two gaps fixed in `app/(tabs)/index.tsx`:
+    1. **`mapDriverLocation` was gated on `viewMode === 'navigating'`** — so the blue driver dot never appeared in planning mode. Drivers expected "I am here, the next stop is THERE" to be visible the moment they opened the map. Dropped the gate so the dot renders whenever `currentLocation` is known. **Camera-follow stays gated** (`mapFollowDriver = viewMode === 'navigating' && isNavigating`) so the map doesn't yank around while planning.
+    2. **No "current → first-stop" preview line in planning mode** — `mapRouteCoordinates` only fed the FULL optimised polyline (which starts at stop 1, not at the driver). Added a fallback inside the same `useMemo`: when `routeGeometry` is null but a `currentLocation` + at least one uncompleted stop exist, return a 2-coord LineString from current location → next-uncompleted-stop. The WebView's existing `route` source renders any 2+ coord LineString without changes.
+  - **"First stop" resolution**: filter `stops` by `!completed`, sort by `sequence_number ?? order ?? 9999` so a confirmed (Sharpie-locked) route uses its locked order, otherwise the live drag-and-drop planning order, with a sentinel for missing values. Re-runs whenever `stops` or `currentLocation` change — the preview line updates instantly when a stop is completed (next-up shifts to the new stop 1).
+  - **Why straight-line not OSRM**: zero API cost, zero race condition with GPS ticks, accurate enough at planning-view zoom levels. Once the driver hits Confirm Route + Start, the in-app cockpit fetches the road-accurate OSRM polyline via `startSingleStopNavigation` (already wired).
+  - TS clean. Bundler healthy.
+
+
 - [x] **Phase 3 refactor: Pydantic models extracted from `server.py` to `backend/models/`** (2026-05-08):
   - Created `backend/models/` package with 7 domain-grouped files:
     - `auth.py` (User, UserSession)
