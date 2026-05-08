@@ -119,7 +119,9 @@ async def _fetch_housenumbers_overpass(
                 any_succeeded = True
                 _OVERPASS_LAST_OK = url
         except Exception as e:
-            logger.warning("Overpass endpoint %s failed: %s", url, e)
+            # Per-mirror failure is normal — we try the next mirror and only
+            # warn once if ALL mirrors fail (handled below via the breaker).
+            logger.info("Overpass endpoint %s failed: %s — trying next mirror", url, e)
             continue
 
         features = []
@@ -142,7 +144,10 @@ async def _fetch_housenumbers_overpass(
 
     if any_attempted and not any_succeeded:
         _OVERPASS_FAIL_UNTIL = time.monotonic() + _UPSTREAM_COOLDOWN_S
-        logger.warning("Overpass circuit-breaker tripped for %.0fs", _UPSTREAM_COOLDOWN_S)
+        # INFO not WARNING — we have ArcGIS primary, disk cache, and a
+        # negative-TTL fallback. Tripping the breaker is a planned, recoverable
+        # state, not an alarm. See routes/housenumbers.py for the fallback chain.
+        logger.info("Overpass circuit-breaker tripped for %.0fs (using ArcGIS + disk cache fallback)", _UPSTREAM_COOLDOWN_S)
     return None
 
 
@@ -217,7 +222,10 @@ async def get_housenumbers_bbox(bbox: str, limit: int = 400):
                                 resp.status_code, _UPSTREAM_COOLDOWN_S)
         except Exception as e:
             _ARCGIS_FAIL_UNTIL = time.monotonic() + _UPSTREAM_COOLDOWN_S
-            logger.warning("housenumbers ArcGIS fetch failed %s: %s — breaker tripped", cache_key, e)
+            # INFO not WARNING — Overpass + disk cache cover the gap. ArcGIS
+            # outages are routine (QLD MapServer reboots, transient TLS), and
+            # tripping the breaker is the planned recovery path.
+            logger.info("housenumbers ArcGIS fetch failed %s: %s — breaker tripped (Overpass fallback active)", cache_key, e)
 
     if not payload or not payload.get("features"):
         payload = await _fetch_housenumbers_overpass(

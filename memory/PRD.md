@@ -13,6 +13,19 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Deploy-log hygiene — recoverable upstream failures pinned at INFO** (2026-05-08):
+  - User reported the production deploy log "looked broken" because three lines were emitting at WARNING when they're actually fully-handled fallback paths:
+    1. `Overpass circuit-breaker tripped for ...` — we have ArcGIS primary + disk cache + negative-TTL, so this is recovery, not failure.
+    2. `housenumbers ArcGIS fetch failed ... — breaker tripped` — Overpass + disk cache cover the gap; ArcGIS outages are routine (QLD MapServer reboots, transient TLS).
+    3. `[timefold-installer] timefold_solver unavailable after JDK install: [Errno 0] JVM DLL not found: ...` — Timefold is one of 12+ solvers; the JVM-DLL-not-found case is the planned graceful-degradation path on Emergent's prod image (JDK tarball lands but isn't process-resolvable). Already at INFO when matched, but the log line was dumping the full JPype error string with the JVM path — visually alarming. Replaced with a short one-liner: `[timefold-installer] Timefold disabled (JVM not available in this container) — using OR-Tools/VROOM/PyVRP/etc. instead`.
+  - Same treatment for the per-Overpass-mirror failure inside the loop (was WARNING per mirror — now INFO since we always try the next mirror; the only WARNING-worthy event would be all mirrors down, which is the breaker line above and is now also INFO).
+  - **No code-behavior change** — only `logger.warning` → `logger.info` swaps and one error-string cleanup. The breakers still trip, the fallbacks still fire, the disk cache still serves.
+  - **New test file `tests/test_log_levels.py`** — 3 regression tests pin the contract: each of the three paths above asserts `r.levelno <= logging.INFO` so a future fork can't silently re-promote them to WARNING. Tests mock the upstream HTTP layer and the JPype import to fire each branch deterministically.
+  - **Files**: `backend/routes/housenumbers.py` (3 log-level downgrades + comment), `backend/install_native_solvers.py` (timefold one-liner), `backend/tests/test_log_levels.py` (new).
+  - **Backend tests still pass 38/38** (35 prior + 3 new).
+  - **Caveat for the user**: the mobile APK is still hitting `401 Unauthorized` against this fork's backend (visible in `backend.out.log` — `POST /api/stops 401`, `POST /api/optimize 401`, `POST /api/stops/clear 401` from `10.79.131.92` and `.93`). That's the well-known stale-EAS-baked-URL problem (Issue 2 in the handoff). The deploy-log cleanup above does NOT fix that — only an APK rebuild against the current backend URL will, which the user has to trigger from their Expo account. Once that's done, the new clean logs become visible to any future ops.
+
+
 - [x] **Dashed-style preview polyline** (2026-05-08):
   - Added `routeIsPreview?: boolean` prop to `DeliveryMap` (both `.native.tsx` and `.tsx` variants for type parity). Defaults to `false` so all existing callers keep solid-line behaviour.
   - **WebView side** (`DeliveryMap.native.tsx`): the `updateRoute` message now carries `dashed` alongside `coordinates`. On receive: `map.setPaintProperty('route-line', 'line-dasharray', dashed ? [2,2] : null)`. Try/catch around the reset because old MapLibre versions choke on `null` — graceful degradation, harmless.

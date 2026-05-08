@@ -264,16 +264,15 @@ def _load_timefold_sync() -> bool:
         logger.info("[timefold-installer] OK — timefold_solver importable with JDK %s", java_home)
         return True
     except Exception as e:
-        # In production (no persistent JDK volume), the JDK install step
-        # succeeds but the fresh JVM DLL isn't resolvable from this
-        # process — a known limitation, not a crash. Timefold is just one
-        # of 12+ solvers; the others work fine. Downgrade the severity to
-        # INFO so it doesn't surface as alarming red in the deploy logs.
-        msg = "[timefold-installer] timefold_solver unavailable after JDK install: %s"
+        # Timefold is one of 12+ available solvers — its absence is a planned
+        # graceful-degradation path, not an error. The JVM-DLL-not-found case
+        # in particular is expected on Emergent's prod image where the JDK
+        # tarball lands but isn't process-resolvable. Keep the log line short
+        # and uncluttered so deploy logs read clean.
         if "JVM DLL not found" in str(e) or "JVM is not running" in str(e):
-            logger.info(msg, e)
+            logger.info("[timefold-installer] Timefold disabled (JVM not available in this container) — using OR-Tools/VROOM/PyVRP/etc. instead")
         else:
-            logger.warning(msg, e)
+            logger.warning("[timefold-installer] timefold_solver unavailable after JDK install: %s", e)
         return False
 
 
