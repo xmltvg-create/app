@@ -6193,6 +6193,24 @@ async def tighten_all_clusters(
         rolled_back = False
 
     final_km = _haversine_path_km(current)
+    # Observability — one line per tighten call so we can answer "is this
+    # actually doing anything?" from the prod log without instrumenting
+    # the silent rolled-back path. Includes everything that decides the
+    # user-visible outcome: move count, OSRM verdict, and km/seconds
+    # delta.
+    logger.info(
+        "[tighten-clusters] user=%s pending=%d moves=%d rolled_back=%s "
+        "haversine_before=%.2fkm haversine_after=%.2fkm "
+        "osrm_before=%ss osrm_after=%ss",
+        current_user.user_id,
+        len(pending),
+        len(moves),
+        rolled_back,
+        initial_km,
+        final_km,
+        before_s if before_s is not None else "n/a",
+        after_s if after_s is not None else "n/a",
+    )
     return {
         "message": (
             "Visual fix declined: OSRM says driving time would increase"

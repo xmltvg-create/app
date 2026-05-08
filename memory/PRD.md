@@ -13,6 +13,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Cluster corrector — observability + regression tests** (2026-05-08):
+  - User asked "are the cluster corrector actually working?" — fair question, because the rolled-back path is silent on the frontend AND the backend was logging nothing about whether moves landed or got vetoed by OSRM. Every `POST /api/optimize/tighten-clusters` was a 200 OK with zero detail in prod logs.
+  - **Verified the geometric pipeline is sound** via new `tests/test_cluster_tightener.py` (6 tests, all green):
+    1. `detect_cluster_spikes` flags zigzag triplets (ratio < 0.5)
+    2. `detect_cluster_spikes` ignores clean straight routes
+    3. `_relocate_stop_haversine` actually moves the spike
+    4. `_iterative_haversine_tighten` strictly decreases path km over passes
+    5. No-op on already-clean routes (zero moves)
+    6. Post-tighten warnings count is strictly less than before
+  - **Added prod observability**: one INFO log line per tighten call recording `pending`, `moves`, `rolled_back`, haversine before/after km, and OSRM before/after seconds. Now `tail -f /var/log/supervisor/backend.err.log | grep tighten-clusters` answers the "did it work?" question without instrumentation gymnastics.
+  - **Backend-only**: no OTA needed, fires on next tap from the device.
+  - Files: `backend/server.py` (single `logger.info` call before the response dict in `tighten_all_clusters`), `backend/tests/test_cluster_tightener.py` (new).
+
+
 - [x] **Cluster warnings banner no longer hides sidebar collapse handle** (2026-05-08):
   - User screenshot showed the amber `24 detour stops · Tighten All` banner sitting flush across the top of the screen, completely obscuring the sidebar's chevron-back collapse button + time/profile icons. Banner had `left: 0, right: 0` so it spanned the full width regardless of sidebar state.
   - **Fix**: changed the wrapper from a plain `<View>` to `<Animated.View>` and bound its `left` to the existing `sidebarWidth` interpolation (`COLLAPSED_WIDTH=56` → `SIDEBAR_WIDTH=320`). Banner now floats over the MAP only, never the sidebar header. As the sidebar expand/collapse animation plays, the banner slides with it (`left:` is natively animatable). Added `paddingLeft: 8` for an 8 px breathing gap between sidebar edge and banner.
