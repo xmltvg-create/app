@@ -13,6 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Removed "Visual fix declined" alert popup** (2026-05-08):
+  - User screenshot showed a modal appearing with title "Visual fix declined" + body "Straightening these stops would actually add driving time on the real road network — leaving the route as-is" after tapping Tighten All. Asked to remove it.
+  - Replaced the alert with a silent early-return: when `tightenAll()` returns `rolled_back: true`, the function just exits cleanly. The cluster banner remains visible if the warnings still apply, no interruption.
+  - Behavioral comment block left at the call site so the next dev knows the silent path is intentional, not a missing alert.
+  - **Infra fix while we were here**: the qemu-x86_64-static binary went missing from the container (needed by the postinstall `patch-hermesc-arm64.js` to run the x86 hermesc binary on this aarch64 host). Reinstalled `qemu-user-static binfmt-support` via apt and re-ran the patch script. EAS update is unblocked again — without this, no further OTAs would have shipped.
+  - Shipped as OTA `c46411ee-72f3-44e6-96ec-95d76bfc715e` (Android update `019e0791-799b-7176-9cd4-1abcb12f0162`) on `production` channel.
+  - Files: `frontend/src/components/ClusterWarningsBanner.tsx` (`handleTighten`).
+
+
 - [x] **Drag-to-reorder live in the sidebar** (2026-05-08):
   - User: "need the option to be able to move the order of the stops". The store had `reorderStops` and the Sidebar had an `isDragMode` toggle, but the actual drag list was a stub showing "Drag mode temporarily unavailable" (no library installed).
   - **Wired the real drag list**: installed `react-native-draggable-flatlist`, replaced the stub FlatList with `DraggableFlatList` + `ScaleDecorator`, added `onReorder` prop to Sidebar's interface, threaded it from the parent in `(tabs)/index.tsx` to call `reorderStops(newIds)`.

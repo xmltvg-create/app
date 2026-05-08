@@ -29,10 +29,12 @@ export const ClusterWarningsBanner: React.FC = () => {
       return;
     }
     if (res.rolled_back) {
-      Alert.alert(
-        'Visual fix declined',
-        'Straightening these stops would actually add driving time on the real road network — leaving the route as-is.',
-      );
+      // Silently leave the route as-is — the user already saw the
+      // "Tighten All" CTA and pressing it implied "try to fix this".
+      // If the road network would actually punish the straightening
+      // (rolled_back === true), we just don't apply the change. No
+      // alert, no interruption — the cluster banner stays visible if
+      // the warnings still apply, and the user can keep planning.
       return;
     }
     const km = res.saved_km?.toFixed(1) ?? '0';
