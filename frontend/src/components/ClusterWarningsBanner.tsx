@@ -13,7 +13,15 @@ import { useStopsStore } from '../store/stopsStore';
  *
  * The banner self-hides when there are no warnings or `< 3` pending stops.
  */
-export const ClusterWarningsBanner: React.FC = () => {
+interface Props {
+  /** Optional success-toast callback. When tightening saves at least
+   *  some km/time, the parent gets a short string like
+   *  "Tightened · -2.4 km · -3 min" to surface as a 2-second toast.
+   *  Without this prop we fall back to an Alert (legacy path). */
+  onSuccess?: (msg: string) => void;
+}
+
+export const ClusterWarningsBanner: React.FC<Props> = ({ onSuccess }) => {
   const warnings = useStopsStore((s) => s.clusterWarnings);
   const tightening = useStopsStore((s) => s.tighteningClusters);
   const tightenAll = useStopsStore((s) => s.tightenAllClusters);
@@ -42,8 +50,18 @@ export const ClusterWarningsBanner: React.FC = () => {
       res.driving_seconds_saved != null
         ? Math.round(res.driving_seconds_saved / 60)
         : null;
-    const minPart = min != null && min > 0 ? ` and ~${min} min of driving` : '';
-    Alert.alert('Tightened', `Saved ${km} km on the map${minPart}.`);
+    // Build a compact toast string. The Alert was a hard interruption —
+    // we now lean on a 2-second toast in the same UX register as the
+    // silent rolled_back path (both outcomes feel ambient, not modal).
+    const minPart = min != null && min > 0 ? ` · -${min} min` : '';
+    const msg = `Tightened · -${km} km${minPart}`;
+    if (onSuccess) {
+      onSuccess(msg);
+    } else {
+      // Legacy fallback if no parent toast wiring — still informative,
+      // just modal. Used by tests and any future reuse without index.tsx.
+      Alert.alert('Tightened', `Saved ${km} km on the map${min != null && min > 0 ? ` and ~${min} min of driving` : ''}.`);
+    }
   };
 
   return (
