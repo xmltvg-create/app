@@ -6248,7 +6248,7 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
         top=Side(style="thin"), bottom=Side(style="thin"),
     )
 
-    headers = ["#", "Name", "Address", "Status", "Latitude", "Longitude", "Notes"]
+    headers = ["#", "Name", "Address", "Status", "Weight (kg)", "Latitude", "Longitude", "Notes"]
     for col, header in enumerate(headers, 1):
         cell = ws.cell(row=1, column=col, value=header)
         cell.font = header_font
@@ -6258,14 +6258,24 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
 
     # Data rows
     completed_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
+    total_weight = 0.0
     for row_idx, stop in enumerate(all_stops, 2):
         order_num = stop.get("order", row_idx - 2)
         is_completed = stop.get("completed", False)
+        # Weight is optional — empty string when missing so the column reads
+        # cleanly in Excel (vs `None` which renders literally as "None").
+        # Sum only the populated values so the total row reflects ACTUAL
+        # known load, not under-counted phantom zeros.
+        raw_w = stop.get("weight")
+        weight_val = round(float(raw_w), 2) if isinstance(raw_w, (int, float)) else ""
+        if isinstance(weight_val, float):
+            total_weight += weight_val
         values = [
             order_num + 1,
             stop.get("name", ""),
             stop.get("address", ""),
             "Completed" if is_completed else "Pending",
+            weight_val,
             round(stop.get("latitude", 0), 6),
             round(stop.get("longitude", 0), 6),
             stop.get("notes", ""),
@@ -6275,6 +6285,34 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
             cell.border = thin_border
             if is_completed:
                 cell.fill = completed_fill
+        # Right-align the Weight column for readability — numbers sit
+        # cleanly under the header when right-aligned.
+        ws.cell(row=row_idx, column=5).alignment = Alignment(horizontal="right")
+
+    # Summary footer — total weight across all populated rows. Helps the
+    # driver / dispatch sanity-check vehicle load capacity in one glance.
+    if all_stops:
+        footer_row = len(all_stops) + 2
+        footer_font = Font(name="Calibri", bold=True, size=11)
+        footer_fill = PatternFill(start_color="DDEBF7", end_color="DDEBF7", fill_type="solid")
+        for col in (1, 2, 3, 4):
+            cell = ws.cell(row=footer_row, column=col,
+                           value="Total Weight" if col == 4 else "")
+            cell.font = footer_font
+            cell.fill = footer_fill
+            cell.border = thin_border
+            cell.alignment = Alignment(horizontal="right" if col == 4 else "left")
+        total_cell = ws.cell(row=footer_row, column=5, value=round(total_weight, 2))
+        total_cell.font = footer_font
+        total_cell.fill = footer_fill
+        total_cell.border = thin_border
+        total_cell.alignment = Alignment(horizontal="right")
+        # Trailing blank cells get the same fill so the row reads as a
+        # single banded footer.
+        for col in (6, 7, 8):
+            cell = ws.cell(row=footer_row, column=col, value="")
+            cell.fill = footer_fill
+            cell.border = thin_border
 
     # Auto-width columns
     for col in ws.columns:

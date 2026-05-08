@@ -13,6 +13,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Export xlsx — Weight column + total footer** (2026-05-08):
+  - User asked for weight in the xlsx export. Field already on Stop model (`weight: Optional[float]`, kg) and ~57% of the live DB has it populated (327/572 stops in the active dataset).
+  - **Added** in `export_stops_xlsx`:
+    - New `Weight (kg)` column inserted between `Status` and `Latitude` (table now 8 cols).
+    - Per-cell handling: numeric → rounded to 2dp + right-aligned; missing → empty string (NOT `None`, which renders literally as "None" in Excel).
+    - **Summary footer row** below the data with banded blue-grey fill (`DDEBF7`) showing `Total Weight | <sum> ` — sums only populated values so the total reflects ACTUAL known load, not under-counted phantom zeros. Bordered consistently with the rest of the table.
+  - Verified via curl against live data: 14 KB → 15 KB, 164 stops + 1 footer row, 8 cols. Header reads `[#, Name, Address, Status, Weight (kg), Latitude, Longitude, Notes]`, footer reads `[..., Total Weight, 258.5, ...]`. Excel viewer opens cleanly.
+  - **Backend-only change** — frontend Export button passes through unchanged. No OTA needed; the next time the driver hits Export, the new format lands.
+  - Files: `backend/server.py` (`export_stops_xlsx`).
+
+
 - [x] **Export xlsx — Android shareability fix** (2026-05-08):
   - User reported "the export xls isn't working". Backend confirmed working: `curl /api/stops/export/xlsx` returns 14 KB valid xlsx with 164 stops, 7 columns, correct headers. The bug was 100% client-side.
   - **Root cause**: the handler wrote the file to `FileSystem.documentDirectory`, which on Android 7+ requires an explicit `<provider>/<paths>` entry in the FileProvider config to be shareable via `Sharing.shareAsync`. `cacheDirectory` is the directory that Expo's bundled FileProvider config exposes by default — files there share without ceremony. Combined with no `Sharing.isAvailableAsync()` gate (which silently no-ops on Android if the share-sheet handler is missing) and no file-size validation (a 0-byte download would still pass `result.status === 200` and produce an empty xlsx that Excel viewers crash on), the user saw "tap → nothing happens / generic alert" with no diagnostic.
