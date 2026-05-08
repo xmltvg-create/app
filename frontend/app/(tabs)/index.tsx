@@ -3225,7 +3225,7 @@ export default function RouteScreen() {
           pointerEvents="box-none"
           style={[styles.clusterWarningsWrap, { top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8) }]}
         >
-          <ClusterWarningsBanner />
+          <ClusterWarningsBanner onSuccess={setResumeToast} />
           <UnconfirmedNumbersBanner />
         </View>
       )}

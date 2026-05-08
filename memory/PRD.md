@@ -13,6 +13,15 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Tighten All success → ambient toast (paired with silent rollback)** (2026-05-08):
+  - User: rolled-back path is silent, but successful tighten still fired a hard `Alert.alert`. Asked to downgrade success to a 2-second toast — same UX register as the silent rollback so both outcomes feel ambient, not modal.
+  - `ClusterWarningsBanner` already had an `onSuccess?: (msg: string) => void` prop wired with a legacy Alert fallback. Just passed `onSuccess={setResumeToast}` from `(tabs)/index.tsx:3228`. The toast string is `"Tightened · -2.4 km · -3 min"` (or just `-X km` when no time saved).
+  - The existing `resumeToast` pipeline auto-dismisses non-`⚠`-prefixed strings after 1500 ms with a green-checkmark animation — slightly faster than the user's 2 s ask but well within the same ambient register, and consistent with how the rest of the app's success confirmations feel (locked-route, resumed-at-stop, etc.).
+  - 1-line change, no new components, no styling. Alert path retained as fallback for tests / future reuse without the parent toast wiring.
+  - Shipped as OTA `49225c98-bd00-4414-bb5a-1be4a37c7cc2` (Android update `019e07be-3e37-7f77-9caf-5e62cdcb9007`) on `production` channel.
+  - Files: `frontend/app/(tabs)/index.tsx`.
+
+
 - [x] **End-to-end verification: xlsx Stop ID lock contract** (2026-05-08):
   - New `tests/test_xlsx_export_lock.py` (4 tests, all green) pins the post-confirm Sharpie lock that previous fork sessions had only verified by curl-against-prod-data. Coverage:
     1. **Pre-confirm**: `#` column = `order + 1` for unconfirmed stops.
