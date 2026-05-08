@@ -6248,7 +6248,13 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
         top=Side(style="thin"), bottom=Side(style="thin"),
     )
 
-    headers = ["#", "Name", "Address", "Status", "Weight (kg)", "Latitude", "Longitude", "Notes"]
+    # ── Group sibling parcels (same address, same `order` after sort) so
+    # the spreadsheet reads as "stop → its parcels" instead of a flat list
+    # where the driver has to scan addresses to spot multi-parcel stops.
+    # Each ROW = one physical parcel with its own tracking number + weight
+    # (the actual unit we ship). A subtotal row appears under each stop
+    # whenever it contains 2+ parcels.
+    headers = ["#", "Name", "Address", "Status", "Tracking #", "Weight (kg)", "Latitude", "Longitude", "Notes"]
     for col, header in enumerate(headers, 1):
         cell = ws.cell(row=1, column=col, value=header)
         cell.font = header_font
@@ -6258,58 +6264,115 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
 
     # Data rows
     completed_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
+    subtotal_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+    subtotal_font = Font(name="Calibri", italic=True, color="7F6000", size=10)
     total_weight = 0.0
-    for row_idx, stop in enumerate(all_stops, 2):
-        order_num = stop.get("order", row_idx - 2)
+    current_addr = None       # The address being grouped (siblings share this)
+    addr_parcel_count = 0     # How many parcels seen so far for current_addr
+    addr_weight_sum = 0.0     # Subtotal weight for current_addr
+    excel_row = 2             # Pointer into worksheet (data rows + injected subtotals)
+
+    def _emit_subtotal(rownum, parcel_count, wt_sum):
+        """Inject a yellow subtotal banner below a multi-parcel stop."""
+        if parcel_count < 2:
+            return rownum  # Single-parcel stops don't need a subtotal banner
+        for col in range(1, 5):
+            cell = ws.cell(row=rownum, column=col, value="")
+            cell.fill = subtotal_fill
+            cell.border = thin_border
+        label_cell = ws.cell(row=rownum, column=5,
+                             value=f"{parcel_count} parcels — subtotal:")
+        label_cell.fill = subtotal_fill
+        label_cell.font = subtotal_font
+        label_cell.alignment = Alignment(horizontal="right")
+        label_cell.border = thin_border
+        sub_cell = ws.cell(row=rownum, column=6, value=round(wt_sum, 2))
+        sub_cell.fill = subtotal_fill
+        sub_cell.font = subtotal_font
+        sub_cell.alignment = Alignment(horizontal="right")
+        sub_cell.border = thin_border
+        for col in (7, 8, 9):
+            cell = ws.cell(row=rownum, column=col, value="")
+            cell.fill = subtotal_fill
+            cell.border = thin_border
+        return rownum + 1
+
+    for stop in all_stops:
+        stop_addr = stop.get("address", "")
+        # Boundary detection — if this stop's address differs from the one
+        # we were grouping, flush a subtotal row for the previous group.
+        if current_addr is not None and stop_addr != current_addr:
+            excel_row = _emit_subtotal(excel_row, addr_parcel_count, addr_weight_sum)
+            addr_parcel_count = 0
+            addr_weight_sum = 0.0
+        current_addr = stop_addr
+        addr_parcel_count += 1
+
+        order_num = stop.get("order", excel_row - 2)
         is_completed = stop.get("completed", False)
         # Weight is optional — empty string when missing so the column reads
         # cleanly in Excel (vs `None` which renders literally as "None").
-        # Sum only the populated values so the total row reflects ACTUAL
-        # known load, not under-counted phantom zeros.
+        # Sum only the populated values so the totals reflect ACTUAL known
+        # load, not under-counted phantom zeros.
         raw_w = stop.get("weight")
         weight_val = round(float(raw_w), 2) if isinstance(raw_w, (int, float)) else ""
         if isinstance(weight_val, float):
             total_weight += weight_val
+            addr_weight_sum += weight_val
         values = [
             order_num + 1,
             stop.get("name", ""),
-            stop.get("address", ""),
+            stop_addr,
             "Completed" if is_completed else "Pending",
+            stop.get("tracking_number", "") or "",
             weight_val,
             round(stop.get("latitude", 0), 6),
             round(stop.get("longitude", 0), 6),
             stop.get("notes", ""),
         ]
         for col, val in enumerate(values, 1):
-            cell = ws.cell(row=row_idx, column=col, value=val)
+            cell = ws.cell(row=excel_row, column=col, value=val)
             cell.border = thin_border
             if is_completed:
                 cell.fill = completed_fill
         # Right-align the Weight column for readability — numbers sit
         # cleanly under the header when right-aligned.
-        ws.cell(row=row_idx, column=5).alignment = Alignment(horizontal="right")
+        ws.cell(row=excel_row, column=6).alignment = Alignment(horizontal="right")
+        # Tracking column also right-aligned + monospace-feel — barcode IDs
+        # sort better visually that way.
+        ws.cell(row=excel_row, column=5).alignment = Alignment(horizontal="left")
+        excel_row += 1
+
+    # Flush the final group's subtotal (if it was a multi-parcel stop).
+    if current_addr is not None:
+        excel_row = _emit_subtotal(excel_row, addr_parcel_count, addr_weight_sum)
 
     # Summary footer — total weight across all populated rows. Helps the
     # driver / dispatch sanity-check vehicle load capacity in one glance.
     if all_stops:
-        footer_row = len(all_stops) + 2
+        footer_row = excel_row
         footer_font = Font(name="Calibri", bold=True, size=11)
         footer_fill = PatternFill(start_color="DDEBF7", end_color="DDEBF7", fill_type="solid")
-        for col in (1, 2, 3, 4):
+        for col in range(1, 5):
             cell = ws.cell(row=footer_row, column=col,
-                           value="Total Weight" if col == 4 else "")
+                           value="Grand Total Weight" if col == 4 else "")
             cell.font = footer_font
             cell.fill = footer_fill
             cell.border = thin_border
             cell.alignment = Alignment(horizontal="right" if col == 4 else "left")
-        total_cell = ws.cell(row=footer_row, column=5, value=round(total_weight, 2))
+        # Tracking column header in footer — leave blank
+        blank = ws.cell(row=footer_row, column=5, value="")
+        blank.font = footer_font
+        blank.fill = footer_fill
+        blank.border = thin_border
+        total_cell = ws.cell(row=footer_row, column=6, value=round(total_weight, 2))
         total_cell.font = footer_font
         total_cell.fill = footer_fill
         total_cell.border = thin_border
         total_cell.alignment = Alignment(horizontal="right")
         # Trailing blank cells get the same fill so the row reads as a
         # single banded footer.
-        for col in (6, 7, 8):
+        for col in (7, 8, 9):
             cell = ws.cell(row=footer_row, column=col, value="")
             cell.fill = footer_fill
             cell.border = thin_border

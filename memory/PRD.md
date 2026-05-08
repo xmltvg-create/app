@@ -13,6 +13,19 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Export xlsx — Per-parcel weights with sibling subtotals** (2026-05-08):
+  - User clarified weight should be **individual per item** — and confirmed (option c) that the import file carries per-parcel weight in its own Weight column. Existing data model already matches this: each row in the import file = one Stop record = one physical parcel. Multiple parcels at the same address = "sibling" Stops sharing address+lat+lng.
+  - **Verified the data shape**: a real address `20 Bayonne Close` in the live DB has 2 sibling parcels (5.39 kg and 6.7 kg). `89 Little Mountain Drive` has 3 parcels (2.169, 0.61, 0.17). Each parcel is its own DB row with its own `weight` and `tracking_number`.
+  - **Export now reads as "stop → its parcels"**:
+    - New `Tracking #` column inserted between `Status` and `Weight (kg)` (table now 9 cols). Each row uniquely identifies WHICH parcel each weight belongs to.
+    - **Sibling subtotal banner** (banded yellow `FFF2CC`, italic) auto-injects under any address with 2+ parcels, reading `"N parcels — subtotal: X.XX kg"`. Single-parcel stops get no banner (no clutter).
+    - **Grand Total Weight** footer (banded blue-grey) sums every populated weight across all stops + parcels.
+    - Address-boundary detection via comparison against the previous row's `address` field; flushes the subtotal when the address changes.
+  - **Verified** against live data via curl: 16.96 KB, 188 rows, 9 cols. Sample subtotal row 20: `"2 parcels — subtotal: 12.09"` directly under the two `20 Bayonne Close` rows (5.39 + 6.70 = 12.09 ✓). Grand total: 258.5 kg.
+  - **Tracking column will populate empty for stops imported before the user mapped a Tracking column** — by design (no fabricated values). New imports with the Source Reference column mapped will fill it in automatically.
+  - Backend-only — no OTA needed. Files: `backend/server.py` (`export_stops_xlsx`).
+
+
 - [x] **Export xlsx — Weight column + total footer** (2026-05-08):
   - User asked for weight in the xlsx export. Field already on Stop model (`weight: Optional[float]`, kg) and ~57% of the live DB has it populated (327/572 stops in the active dataset).
   - **Added** in `export_stops_xlsx`:
