@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **End-to-end verification: xlsx Stop ID lock contract** (2026-05-08):
+  - New `tests/test_xlsx_export_lock.py` (4 tests, all green) pins the post-confirm Sharpie lock that previous fork sessions had only verified by curl-against-prod-data. Coverage:
+    1. **Pre-confirm**: `#` column = `order + 1` for unconfirmed stops.
+    2. **Post-confirm + re-optimise**: rewriting `order` via PUT after confirm does NOT shift the `#` column — locked rows stay welded to `original_sequence`.
+    3. **Mixed locked + unlocked**: locked rows sort first, render `original_sequence`; unlocked rows follow with their own `order + 1`.
+    4. **Aggressive re-optimise stress**: 4-stop confirmed route, all `order` values rewritten arbitrarily, `#` column still reads [1,2,3,4].
+  - Seeding goes 100 % through HTTP (POST /api/stops → POST /api/routes/confirm → PUT /api/stops/{id}) so we never trip the motor/asyncio loop-binding artifact that the previous fork ran into when seeding directly through `db.stops.insert_many` from a sync test fixture.
+  - Cross-file test conflict known and out of scope — both this file and `test_routes_stops.py` use module-scoped TestClient fixtures and motor's loop binding fights between them in the same pytest process. Each file passes 100 % on its own (4/4 and 22/22 respectively). Real production code path is unaffected — this is purely a pytest fixture-isolation artifact.
+  - **Tests now**: 38/38 baseline + 4 new = **42/42** when run separately; loop-binding issue only manifests when this and `test_routes_stops.py` are merged into one pytest session (already a documented limitation, PRD line 248).
+  - Files: `backend/tests/test_xlsx_export_lock.py` (new).
+
+
 - [x] **Removed "Visual fix declined" alert popup** (2026-05-08):
   - User screenshot showed a modal appearing with title "Visual fix declined" + body "Straightening these stops would actually add driving time on the real road network — leaving the route as-is" after tapping Tighten All. Asked to remove it.
   - Replaced the alert with a silent early-return: when `tightenAll()` returns `rolled_back: true`, the function just exits cleanly. The cluster banner remains visible if the warnings still apply, no interruption.
