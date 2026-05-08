@@ -3394,8 +3394,7 @@ export default function RouteScreen() {
           optimizing={optimizing}
           optimizationHubs={optimizationHubs}
           stopsCollapsed={stopsCollapsed}
-          isDragMode={isDragMode}
-          refreshing={refreshing}
+          isDragMode={isDragMode}          refreshing={refreshing}
           currentLocation={currentLocation}
           viewMode={viewMode}
           isRefineMode={isRefineMode}
@@ -3427,6 +3426,7 @@ export default function RouteScreen() {
           onEnterRefineMode={enterRefineMode}
           setStopsCollapsed={setStopsCollapsed}
           setIsDragMode={setIsDragMode}
+          onReorder={(stopIds) => { reorderStops(stopIds); }}
           getSuburbColor={getSuburbColor}
         />
       )}

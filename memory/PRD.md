@@ -13,6 +13,18 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Drag-to-reorder live in the sidebar** (2026-05-08):
+  - User: "need the option to be able to move the order of the stops". The store had `reorderStops` and the Sidebar had an `isDragMode` toggle, but the actual drag list was a stub showing "Drag mode temporarily unavailable" (no library installed).
+  - **Wired the real drag list**: installed `react-native-draggable-flatlist`, replaced the stub FlatList with `DraggableFlatList` + `ScaleDecorator`, added `onReorder` prop to Sidebar's interface, threaded it from the parent in `(tabs)/index.tsx` to call `reorderStops(newIds)`.
+  - **Interaction**: tap the reorder pill (top right of the stops list) to enter drag mode → long-press any row (~150 ms) → drag → release. The row gets a slight lift (1.02 scale + blue tint border) while moving. Drag handle icon (`reorder-three`) appears on the right edge as visual affordance.
+  - **Optimistic local update + best-effort persistence**: store applies the new order to local Zustand state immediately so the UI never lags the gesture; then POSTs to `/api/stops/reorder`. On network failure the action auto-reverts.
+  - **Sharpie-lock interaction (the important bit)**:
+    - Pre-confirm: drag freely; new drive order persists; pin labels (blue tentative numbers) follow `order + 1`.
+    - Post-confirm: drag still works, but `original_sequence` is immutable. The drive ORDER changes (you visit stops in your custom sequence), but the pin LABELS stay welded to whatever Sharpie number was stamped on the box. So pin "5" still says #5 even if you drag it to position 2 in the route.
+  - Shipped as OTA `dfed4be5-fd38-4472-8eac-8819b4d67b85` (Android update `019e0739-0376-7d36-ac90-0e616657125a`) on `production` channel.
+  - Files: `frontend/src/components/route/Sidebar.tsx` (DraggableFlatList wiring), `frontend/app/(tabs)/index.tsx` (`onReorder` prop wiring), `frontend/package.json` (added `react-native-draggable-flatlist`).
+
+
 - [x] **🎯 ROOT CAUSE FOUND — `mapStops` projection was stripping `original_sequence`** (2026-05-08):
   - User reported "still stay blue" after multiple reliability OTAs. The bug wasn't in any layer I'd been instrumenting (backend, Zustand, WebView, fingerprint, ripple) — every single one of those was provably correct.
   - **The actual bug**: in `(tabs)/index.tsx:2632`, the `mapStops` `useMemo` projects each stop into a NEW object that EXPLICITLY lists which fields to copy across to `DeliveryMap`. The list contained `id, latitude, longitude, address, name, order, completed, pending` — **but NOT `original_sequence`**. So no matter how reliably the backend stamped, no matter how many times `confirmRoute` re-merged Zustand state, no matter how aggressively we busted the WebView fingerprint, the field was deleted on its way to MapLibre. The WebView's pin generator saw `original_sequence: undefined` for every stop and correctly painted blue every time.

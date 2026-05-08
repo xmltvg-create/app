@@ -10,8 +10,8 @@ import {
   Pressable,
   RefreshControl,
   Animated,
-  FlatList,
 } from 'react-native';
+import DraggableFlatList, { RenderItemParams, ScaleDecorator } from 'react-native-draggable-flatlist';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stop } from '../../store/stopsStore';
@@ -76,6 +76,13 @@ interface SidebarProps {
   onEnterRefineMode: () => void;
   setStopsCollapsed: (collapsed: boolean) => void;
   setIsDragMode: (mode: boolean) => void;
+  /** Called when the driver finishes a drag-to-reorder gesture. Receives
+   *  the new ordering as an array of stop IDs in the desired drive order.
+   *  Parent should POST to /api/stops/reorder via stopsStore.reorderStops.
+   *  Reordering pre-confirm shifts the optimised drive order; reordering
+   *  post-confirm shifts drive order WITHOUT touching original_sequence
+   *  (Sharpie pin labels stay locked, just visited in a new sequence). */
+  onReorder?: (stopIds: string[]) => void;
   getSuburbColor: (suburb?: string) => string;
 }
 
@@ -257,6 +264,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onEnterRefineMode,
   setStopsCollapsed,
   setIsDragMode,
+  onReorder,
   getSuburbColor,
 }) => {
   return (
@@ -563,44 +571,66 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </View>
               ) : isDragMode ? (
                 <View style={styles.dragListContainer}>
-                  <Text style={styles.dragHint}>Drag mode temporarily unavailable</Text>
-                  <FlatList
+                  <Text style={styles.dragHint}>Long-press a row · drag to reorder</Text>
+                  <DraggableFlatList
                     data={stops}
                     keyExtractor={(item) => item.id}
-                    renderItem={({ item, index }) => (
-                      <Pressable
-                        style={[styles.stopItem, item.completed && styles.stopItemCompleted]}
-                        onPress={() => onStopPress(item)}
-                      >
-                        <View style={[styles.stopIndex, item.completed && styles.stopIndexCompleted]}>
-                          {item.completed ? (
-                            <Ionicons name="checkmark" size={14} color="#fff" />
-                          ) : (
-                            <Text style={styles.stopIndexText}>{stopPinNumber(item) ?? '—'}</Text>
-                          )}
-                        </View>
-                        <View style={styles.stopInfo}>
-                          <Text style={[styles.stopName, item.completed && styles.stopNameCompleted]} numberOfLines={2}>
-                            {item.address}
-                          </Text>
-                          {item.geocode_metadata?.geocode_needs_fix ? (
-                            <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${item.id}`}>
-                              <Ionicons name="warning-outline" size={12} color="#f59e0b" />
-                              <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
-                            </View>
-                          ) : null}
-                          {item.notes && item.notes.trim() ? (
-                            <View style={styles.stopNoteBadge} testID={`stop-note-badge-${item.id}`}>
-                              <Ionicons name="document-text" size={11} color="#b45309" />
-                              <Text style={styles.stopNoteBadgeText} numberOfLines={1}>
-                                {item.notes.trim()}
-                              </Text>
-                            </View>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    )}
+                    onDragEnd={({ data }) => {
+                      // Fire the parent callback with the new order. The
+                      // store's reorderStops action optimistically updates
+                      // local state then POSTs /api/stops/reorder; on
+                      // network failure it auto-reverts. UI feedback is
+                      // immediate; persistence is best-effort.
+                      if (onReorder) onReorder(data.map((s) => s.id));
+                    }}
+                    activationDistance={8}
                     contentContainerStyle={styles.stopsList}
+                    renderItem={({ item, drag, isActive }: RenderItemParams<Stop>) => (
+                      <ScaleDecorator>
+                        <Pressable
+                          onLongPress={drag}
+                          disabled={isActive}
+                          delayLongPress={150}
+                          style={[
+                            styles.stopItem,
+                            item.completed && styles.stopItemCompleted,
+                            isActive && styles.stopItemDragging,
+                          ]}
+                          onPress={() => onStopPress(item)}
+                          testID={`drag-stop-row-${item.id}`}
+                        >
+                          <View style={[styles.stopIndex, item.completed && styles.stopIndexCompleted]}>
+                            {item.completed ? (
+                              <Ionicons name="checkmark" size={14} color="#fff" />
+                            ) : (
+                              <Text style={styles.stopIndexText}>{stopPinNumber(item) ?? '—'}</Text>
+                            )}
+                          </View>
+                          <View style={styles.stopInfo}>
+                            <Text style={[styles.stopName, item.completed && styles.stopNameCompleted]} numberOfLines={2}>
+                              {item.address}
+                            </Text>
+                            {item.geocode_metadata?.geocode_needs_fix ? (
+                              <View style={styles.stopNeedsFixBadge} testID={`stop-needs-geocode-fix-badge-${item.id}`}>
+                                <Ionicons name="warning-outline" size={12} color="#f59e0b" />
+                                <Text style={styles.stopNeedsFixBadgeText}>Needs fix</Text>
+                              </View>
+                            ) : null}
+                            {item.notes && item.notes.trim() ? (
+                              <View style={styles.stopNoteBadge} testID={`stop-note-badge-${item.id}`}>
+                                <Ionicons name="document-text" size={11} color="#b45309" />
+                                <Text style={styles.stopNoteBadgeText} numberOfLines={1}>
+                                  {item.notes.trim()}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={styles.dragHandle}>
+                            <Ionicons name="reorder-three" size={22} color="#94a3b8" />
+                          </View>
+                        </Pressable>
+                      </ScaleDecorator>
+                    )}
                   />
                 </View>
               ) : (
@@ -1138,6 +1168,21 @@ const styles = StyleSheet.create({
   reorderToggleActive: {
     backgroundColor: '#d1fae5',
     borderColor: '#10b981',
+  },
+  // Active drag-row styling — slight tint + subtle elevation so the row
+  // feels lifted off the list while the user moves it.
+  stopItemDragging: {
+    backgroundColor: '#eff6ff',  // blue-50
+    borderColor: '#1d4ed8',
+    borderWidth: 1.5,
+    transform: [{ scale: 1.02 }],
+  },
+  // Visible grip handle on the right edge — affordance that this row
+  // can be dragged. Only shown in drag mode.
+  dragHandle: {
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   collapsedActions: {
     flex: 1,
