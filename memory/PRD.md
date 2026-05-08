@@ -13,6 +13,21 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Export xlsx — Android shareability fix** (2026-05-08):
+  - User reported "the export xls isn't working". Backend confirmed working: `curl /api/stops/export/xlsx` returns 14 KB valid xlsx with 164 stops, 7 columns, correct headers. The bug was 100% client-side.
+  - **Root cause**: the handler wrote the file to `FileSystem.documentDirectory`, which on Android 7+ requires an explicit `<provider>/<paths>` entry in the FileProvider config to be shareable via `Sharing.shareAsync`. `cacheDirectory` is the directory that Expo's bundled FileProvider config exposes by default — files there share without ceremony. Combined with no `Sharing.isAvailableAsync()` gate (which silently no-ops on Android if the share-sheet handler is missing) and no file-size validation (a 0-byte download would still pass `result.status === 200` and produce an empty xlsx that Excel viewers crash on), the user saw "tap → nothing happens / generic alert" with no diagnostic.
+  - **Fixes shipped**:
+    - Switched download target from `FileSystem.documentDirectory` → `FileSystem.cacheDirectory` (with `Date.now()` suffix to dodge stale-cache reads).
+    - Added `await Sharing.isAvailableAsync()` gate; if false, surfaces the file URI in an alert so the user can manually share.
+    - Validated `info.exists && info.size >= 200` (xlsx headers alone are >200 B; a real spreadsheet is many KB) before invoking shareAsync.
+    - Added explicit auth check up-front (`!API || !sessionToken`) with a clear "Not signed in" message instead of silently failing.
+    - Added iOS UTI hint (`org.openxmlformats.spreadsheetml.sheet`) for cross-platform parity.
+    - Replaced the generic `"Something went wrong"` toast with the actual error message (truncated to 240 chars for Alert width).
+  - **Backend untouched** — already returns valid xlsx in <100 ms for 164-stop routes.
+  - **Shipped as OTA** `9fdbb5eb-07ff-4a4e-92d7-ce68b24be08f` (Android update `019e06e1-b0bd-71cb-8d7a-0323f153a552`) on `production` channel.
+  - Files: `frontend/app/(tabs)/index.tsx` (`handleExportXlsx`).
+
+
 - [x] **Confirm-Route blue→red ripple** (2026-05-08):
   - On the moment the user taps Start, pins now flip from tentative-blue to locked-red ONE BY ONE in `original_sequence` order across ~600ms (60ms per step, capped). Pin #1 turns red first, then #2, #3, etc. — wordless visual proof the map is walking the driver's reading order.
   - **Implementation** (inside the WebView in `DeliveryMap.native.tsx:processMessage(updateStops)`):

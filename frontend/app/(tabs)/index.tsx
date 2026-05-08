@@ -609,23 +609,53 @@ export default function RouteScreen() {
     try {
       const API = process.env.EXPO_PUBLIC_BACKEND_URL;
       const sessionToken = await AsyncStorage.getItem('session_token');
-      const fileUri = FileSystem.documentDirectory + 'route_stops.xlsx';
+      if (!API || !sessionToken) {
+        Alert.alert('Export Failed', 'Not signed in. Please re-authenticate via the Profile tab.');
+        return;
+      }
+      // Use cacheDirectory (not documentDirectory) — Expo's expo-sharing
+      // FileProvider config exposes cacheDirectory as a shareable URI on
+      // Android 7+, while documentDirectory needs an explicit
+      // <provider>/<paths> entry. cacheDirectory works out of the box.
+      const fileUri = `${FileSystem.cacheDirectory}route_stops_${Date.now()}.xlsx`;
       const result = await FileSystem.downloadAsync(
         `${API}/api/stops/export/xlsx`,
         fileUri,
-        { headers: { Authorization: `Bearer ${sessionToken}` } }
+        { headers: { Authorization: `Bearer ${sessionToken}` } },
       );
-      if (result.status === 200) {
-        await Sharing.shareAsync(result.uri, {
-          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          dialogTitle: 'Export Route Stops',
-        });
-      } else {
-        Alert.alert('Export Failed', 'Could not generate the Excel file.');
+      if (result.status !== 200) {
+        Alert.alert('Export Failed', `Server returned HTTP ${result.status}. Try again or sign out/in.`);
+        return;
       }
+      // Validate the file actually has bytes — a 0-byte download is the
+      // single most common cause of "shareAsync opens then nothing
+      // happens" on Android (Excel viewer crashes silently on empty
+      // spreadsheets).
+      const info = await FileSystem.getInfoAsync(result.uri);
+      const sz = (info as { size?: number }).size ?? 0;
+      if (!info.exists || sz < 200) {
+        Alert.alert('Export Failed', 'Downloaded file is empty. Check your connection and try again.');
+        return;
+      }
+      // Required gate on Android: shareAsync silently no-ops if the OS
+      // share-sheet provider isn't installed/available.
+      const shareAvailable = await Sharing.isAvailableAsync();
+      if (!shareAvailable) {
+        Alert.alert(
+          'Sharing Unavailable',
+          'No app available to share the Excel file. The file was saved to:\n\n' + result.uri,
+        );
+        return;
+      }
+      await Sharing.shareAsync(result.uri, {
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        UTI: 'org.openxmlformats.spreadsheetml.sheet',  // iOS UTI
+        dialogTitle: 'Export Route Stops',
+      });
     } catch (error) {
-      console.error('Export error:', error);
-      Alert.alert('Export Error', 'Something went wrong while exporting.');
+      const msg = (error as Error)?.message || String(error);
+      console.error('Export error:', msg, error);
+      Alert.alert('Export Error', msg.slice(0, 240));
     }
   };
 
