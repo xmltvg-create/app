@@ -38,6 +38,7 @@ import { stopPinNumber } from '../../src/utils/stopPinNumber';
 import { decimateBreadcrumb, BREADCRUMB_DECIMATE_THRESHOLD } from '../../src/utils/decimateBreadcrumb';
 import { saveBreadcrumb, loadBreadcrumb, clearBreadcrumb } from '../../src/utils/breadcrumbStorage';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
+import { UnconfirmedNumbersBanner } from '../../src/components/UnconfirmedNumbersBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
 import { DrawingOverlay } from '../../src/components/DrawingOverlay';
@@ -3175,6 +3176,7 @@ export default function RouteScreen() {
           style={[styles.clusterWarningsWrap, { top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8) }]}
         >
           <ClusterWarningsBanner />
+          <UnconfirmedNumbersBanner />
         </View>
       )}
       {/* DeliveryMap — react-map-gl WebGL component (replaces legacy WebView) */}

@@ -13,6 +13,14 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **"Confirm Route to lock numbers" planning banner** (2026-05-08):
+  - Companion to the new `stop-unconfirmed` dash-pin sprite. The dash on the map *shows* the missing-Sharpie state — this banner *names* it, telling the driver in one line what action will fix the dashes: `"Pin numbers will lock when you start the route"`. Subtle slate styling (no alarm chrome) so it reads as guidance, not warning.
+  - **Visibility logic**: shows when `viewMode === 'planning'` AND ≥1 uncompleted stop has `original_sequence == null` AND total uncompleted stops ≥ 2. Hides automatically the instant the user taps Start (which calls `confirmRoute`, populates `original_sequence` for every stop, the Zustand selector re-evaluates, and the banner unmounts on the next render).
+  - **Read-only by design** — no buttons. The fix is the existing green Start CTA; adding a second confirm button would be a redundant tap and a teach-moment regression. Two-line addition consistent with the user's spec.
+  - Stacked under `ClusterWarningsBanner` in the existing `clusterWarningsWrap` overlay so it inherits the offline / queued-count-aware top inset.
+  - **Files**: `frontend/src/components/UnconfirmedNumbersBanner.tsx` (new, 78 lines), `frontend/app/(tabs)/index.tsx` (+1 import, +1 JSX line). TS clean. Bundler healthy. Splash renders cleanly post-bundle.
+
+
 - [x] **Map-pin Sharpie eradication — final pass** (2026-05-08):
   - User's audit caught two real `order + 1` fallbacks that were still alive in the WebView map layer (the *only* surface that paints the pin number on the actual map):
     1. **`processMessage(updateStops)` icon-key generator** at `DeliveryMap.native.tsx:1228` was computing `var label = (typeof origSeq === 'number') ? origSeq : (order + 1);` — pre-confirm rows were getting a fabricated drive-order-derived badge baked into their sprite (`stop-${order}-${order+1}`). This is exactly what the Sharpie-marker contract forbids.
