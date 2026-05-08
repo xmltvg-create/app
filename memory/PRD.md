@@ -13,6 +13,16 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Export xlsx — `#` column locks to Sharpie sequence on confirm** (2026-05-08):
+  - User: "the stop ids need to lock in once the route is confirmed". Same Sharpie-marker contract as the map pins, applied to the spreadsheet `#` column.
+  - **Behaviour now**:
+    - Post-confirm rows: `#` = `original_sequence` (immutable from the moment of first `/routes/confirm`). A re-optimise after confirm leaves these numbers untouched, even if the underlying drive `order` shifts.
+    - Pre-confirm rows: `#` = `order + 1` (server-stamped optimised drive position). Updates on re-optimise — same contract as the blue map-pin label.
+  - **Sort key matches the display**: rows are sorted by `(original_sequence ?? order)` so the spreadsheet's row order ALWAYS matches the `#` column. Locked rows always come first (regardless of their post-confirm `order` value), then unlocked rows follow in current drive order. No more "row 5 has # 12 because someone re-optimised" surprises.
+  - **Verified** via curl after the user's last confirm-route hit: rows 1–5 show consecutive locked sequences (1, 2, 3, 4, 5) in `original_sequence` order, sibling subtotals still fire correctly (`40 Cullen Drive` rows 4-5 → subtotal 1.33 kg ✓), grand total still 258.5 kg.
+  - Backend-only — no OTA needed. Files: `backend/server.py` (`export_stops_xlsx`).
+
+
 - [x] **Export xlsx — Per-parcel weights with sibling subtotals** (2026-05-08):
   - User clarified weight should be **individual per item** — and confirmed (option c) that the import file carries per-parcel weight in its own Weight column. Existing data model already matches this: each row in the import file = one Stop record = one physical parcel. Multiple parcels at the same address = "sibling" Stops sharing address+lat+lng.
   - **Verified the data shape**: a real address `20 Bayonne Close` in the live DB has 2 sibling parcels (5.39 kg and 6.7 kg). `89 Little Mountain Drive` has 3 parcels (2.169, 0.61, 0.17). Each parcel is its own DB row with its own `weight` and `tracking_number`.

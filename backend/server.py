@@ -6229,11 +6229,30 @@ async def tighten_all_clusters(
 
 @api_router.get("/stops/export/xlsx")
 async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
-    """Export all stops as an Excel (.xlsx) file, ordered by route sequence."""
+    """Export all stops as an Excel (.xlsx) file, ordered by route sequence.
+
+    The `#` column reflects the Sharpie-locked `original_sequence` whenever
+    the route has been confirmed — that's the value the driver wrote on the
+    physical box, so it's what the spreadsheet must show. Pre-confirm rows
+    fall back to the live drive `order` (which may still re-shuffle on the
+    next optimise). Sort key follows the same rule so the spreadsheet's
+    row order ALWAYS matches the displayed `#` column, never the other
+    way around.
+    """
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
-    all_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(2000)
+    raw_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).to_list(2000)
+    # Sort by (locked-sequence ?? live-order). Once original_sequence is
+    # written by /api/routes/confirm it never moves, so the export stays
+    # stable across re-optimisations of partially-confirmed routes.
+    def _sort_key(s):
+        seq = s.get("original_sequence")
+        if isinstance(seq, int) and seq > 0:
+            return (0, seq)
+        ordr = s.get("order")
+        return (1, ordr if isinstance(ordr, int) else 999_999)
+    all_stops = sorted(raw_stops, key=_sort_key)
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -6310,6 +6329,19 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
 
         order_num = stop.get("order", excel_row - 2)
         is_completed = stop.get("completed", False)
+        # Pin number rendered in the # column follows the same Sharpie-marker
+        # contract as the map pins:
+        #  • Locked: original_sequence (immutable post first /routes/confirm)
+        #  • Tentative: order + 1 (server-stamped optimised drive position)
+        # The driver cannot get a different number on the box vs the
+        # spreadsheet vs the map — they are all bound to original_sequence
+        # the moment the route is confirmed, never to the live `order`
+        # which can shift on re-optimise.
+        seq = stop.get("original_sequence")
+        if isinstance(seq, int) and seq > 0:
+            display_num = seq
+        else:
+            display_num = (order_num + 1) if isinstance(order_num, int) else (excel_row - 1)
         # Weight is optional — empty string when missing so the column reads
         # cleanly in Excel (vs `None` which renders literally as "None").
         # Sum only the populated values so the totals reflect ACTUAL known
@@ -6320,7 +6352,7 @@ async def export_stops_xlsx(current_user: User = Depends(get_current_user)):
             total_weight += weight_val
             addr_weight_sum += weight_val
         values = [
-            order_num + 1,
+            display_num,
             stop.get("name", ""),
             stop_addr,
             "Completed" if is_completed else "Pending",
