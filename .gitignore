@@ -80,41 +80,13 @@ agenthub/agents/youtube/db
 android-sdk/
 
 model.patch
--e 
 queensland.osm.pbf
 queensland.osrm*
 osrm-backend/
--e 
+
 # Environment and credential files
 # (.env files are intentionally tracked — Emergent deployment auto-updates
 #  them with production values during deploy; they must be present in the repo)
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
 credentials.json
 *.pem
 *.key

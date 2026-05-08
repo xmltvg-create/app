@@ -13,6 +13,23 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Deployment blocker fixed — `.gitignore` was excluding `.env` files** (2026-05-08):
+  - `deployment_agent` audit identified one BLOCKER: `.gitignore` had three duplicate blocks (lines 95-121) of `.env`, `.env.*`, `*.env` patterns that contradicted the explicit comment at lines 88-90 stating .env files MUST be tracked. Emergent's native deployment auto-updates these files with production values during deploy, so they have to be present in the repo.
+  - Removed the contradictory duplicate blocks plus stray `-e ` shell artifacts. The canonical credential block (`credentials.json`, `*.pem`, `*.key`, `.credentials`) is preserved exactly once.
+  - Verified post-fix: `git check-ignore` returns empty for both `backend/.env` and `frontend/.env`; both files are tracked in `git ls-files`. Deploy can now bake production env values cleanly.
+  - **Other deploy-readiness checks all PASSED** per agent audit:
+    - All backend URLs use `os.environ.get(...)`; no hardcoded MONGO_URL / DB_NAME / API keys
+    - All frontend URLs use `process.env.EXPO_PUBLIC_BACKEND_URL`; no hardcoded URLs
+    - CORS = `*` (allows all origins)
+    - Auth redirect uses `window.location.origin` with no fallbacks
+    - Port config correct (backend 8001, frontend 3000)
+    - `load_dotenv` uses default `override=False` (no env-leak issues)
+    - DB queries optimised with limits/projections/indexes
+  - **Caveats user should be aware of in production**:
+    - SQLite-based `tile_cache` (~27 MB) writes to local disk inside the container — won't persist across pod restarts in K8s. Tile cache will rebuild on cold start; logs show this is benign hourly maintenance, not a blocker.
+    - OSRM is currently hosted at `pathpilot-osrm.fly.dev` (external service) so the in-pod OSRM binary + Boost-libs supervisor config does NOT need to migrate. Fallback to Mapbox is the primary safety net (logs already show this working when OSRM has hiccups).
+
+
 - [x] **Breadcrumb persistence — survive cold-starts mid-shift** (2026-05-08):
   - New `src/utils/breadcrumbStorage.ts` — `saveBreadcrumb(userId, points)`, `loadBreadcrumb(userId)`, `clearBreadcrumb(userId)`. Per-user keying (`breadcrumb:<user_id>`) so a depot device shared between drivers keeps trails isolated.
   - Wired into `(tabs)/index.tsx`:
