@@ -13,6 +13,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Sharpie pin glow-up — bigger, bolder, less confusable with housenumber tiles** (2026-05-08):
+  - User reported the pin labelled "7" looked like it was at "5 Booyong Street". Tap-test of that pin via marker modal showed `#14` + `5 Booyong Street` — i.e., the data was 100% correct (DB confirmed: `original_sequence=14`). The "7" the user perceived was a **housenumber tile label** on a nearby parcel (the `/api/housenumbers` overlay paints street numbers on every parcel), and at that zoom level it visually overlapped or sat right next to the Sharpie pin labelled 14, creating a perception trap.
+  - **No data bug** — every internal layer (Mongo, `/api/stops`, xlsx export, modal label) all agreed.
+  - **Visual fix shipped**:
+    - Sprite size 76 → **96 px** so the pin head is unmistakably "above" the housenumber layer.
+    - White inner circle widened (innerR 0.62→0.66 of pin radius) — number sits on a clean field.
+    - Coloured ring border thickened (0.08→0.10) — sells the "Sharpie circled it" feel.
+    - Drop shadow heavier (blur 5→8, opacity 0.30→0.45, offset 3→4) so the pin reads as a physical sticker pressed onto the map.
+    - Number font weight bumped from `bold` (700) to `900` (true black weight).
+  - Same `makeStopIcon` is used for red (locked Sharpie) and blue (tentative drive-order) variants — both gain the upgrade.
+  - Shipped as OTA `dc960ac8-bfc3-40bf-aad6-32d66b51a182` (Android update `019e070a-ffc0-7d08-a960-9a148b65bb1f`) on `production` channel.
+  - Files: `frontend/src/components/DeliveryMap.native.tsx` (`makeStopIcon`).
+
+
 - [x] **Export xlsx — `#` column locks to Sharpie sequence on confirm** (2026-05-08):
   - User: "the stop ids need to lock in once the route is confirmed". Same Sharpie-marker contract as the map pins, applied to the spreadsheet `#` column.
   - **Behaviour now**:

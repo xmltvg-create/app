@@ -223,7 +223,7 @@ function makeCompletedIcon(size) {
 }
 
 function makeStopIcon(label, color, size) {
-  size = size || 76;
+  size = size || 96;  // bumped 76→96 so the Sharpie label can never be confused with a housenumber tile label sitting underneath
   var w = size;
   var h = Math.round(size * 1.35);
   var c = document.createElement('canvas');
@@ -233,18 +233,18 @@ function makeStopIcon(label, color, size) {
   var r = w * 0.44;
   var tipY = h - 3;
 
-  // Drop shadow
+  // Heavier drop shadow so the pin reads as "above" the housenumber layer
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 3;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 4;
   ctx.beginPath();
   ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
   ctx.quadraticCurveTo(cx, tipY + 2, cx, tipY);
   ctx.quadraticCurveTo(cx, tipY + 2, cx + r * Math.cos(Math.PI * 0.15), r + 2 + r * Math.sin(Math.PI * 0.15));
   ctx.closePath();
-  ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.20)'; ctx.fill();
   ctx.restore();
 
-  // Outer red pin body
+  // Outer pin body
   ctx.beginPath();
   ctx.arc(cx, r + 2, r, Math.PI * 0.15, Math.PI * 0.85, true);
   ctx.quadraticCurveTo(cx, tipY, cx, tipY - 1);
@@ -252,21 +252,21 @@ function makeStopIcon(label, color, size) {
   ctx.closePath();
   ctx.fillStyle = color; ctx.fill();
 
-  // White inner circle — large, takes up most of the pin head
-  var innerR = r * 0.62;
+  // White inner circle — wider so the number sits on a clean field
+  var innerR = r * 0.66;
   ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
 
-  // Red ring border inside white circle
+  // Coloured ring border inside white circle (thicker — sells the "Sharpie" feel)
   ctx.beginPath(); ctx.arc(cx, r + 2, innerR, 0, Math.PI * 2);
-  ctx.strokeStyle = color; ctx.lineWidth = r * 0.08;
+  ctx.strokeStyle = color; ctx.lineWidth = r * 0.10;
   ctx.stroke();
 
-  // Number label — large, bold, colored to match pin
+  // Number label — heavier weight, slightly larger, painted in the pin colour
   var labelStr = String(label);
-  var fontSize = labelStr.length <= 1 ? innerR * 1.4 : labelStr.length === 2 ? innerR * 1.1 : innerR * 0.85;
+  var fontSize = labelStr.length <= 1 ? innerR * 1.45 : labelStr.length === 2 ? innerR * 1.15 : innerR * 0.9;
   ctx.fillStyle = color;
-  ctx.font = 'bold ' + Math.round(fontSize) + 'px -apple-system, system-ui, sans-serif';
+  ctx.font = '900 ' + Math.round(fontSize) + 'px -apple-system, system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(labelStr, cx, r + 3);
 
