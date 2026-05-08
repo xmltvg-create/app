@@ -36,6 +36,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { stopPinNumber } from '../../src/utils/stopPinNumber';
 import { decimateBreadcrumb, BREADCRUMB_DECIMATE_THRESHOLD } from '../../src/utils/decimateBreadcrumb';
+import { saveBreadcrumb, loadBreadcrumb, clearBreadcrumb } from '../../src/utils/breadcrumbStorage';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -150,6 +151,31 @@ export default function RouteScreen() {
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [isRerouting, setIsRerouting] = useState(false);
   const [traveledPath, setTraveledPath] = useState<Array<{lng: number; lat: number}>>([]);
+
+  // Persist breadcrumb across cold-starts. The driver may force-quit (battery,
+  // OS reaper, system update) mid-shift — coming back to a blank trail wipes
+  // out their sense of "where I've been". We:
+  //   1. Hydrate from AsyncStorage on mount (one-shot, before any GPS fix).
+  //   2. Save a debounced snapshot ~every 30 s while driving (counted in GPS
+  //      fixes, so a stationary van doesn't burn writes).
+  //   3. Clear on `stopLiveTracking()` so a fresh route starts blank.
+  // Per-user keying isolates trails on shared depot devices.
+  const breadcrumbHydratedRef = useRef(false);
+  const breadcrumbSaveCounterRef = useRef(0);
+  useEffect(() => {
+    if (breadcrumbHydratedRef.current) return;
+    breadcrumbHydratedRef.current = true;
+    let cancelled = false;
+    (async () => {
+      const restored = await loadBreadcrumb(user?.user_id);
+      if (cancelled) return;
+      if (restored.length > 0) {
+        setTraveledPath(restored);
+        if (__DEV__) console.log(`[breadcrumb] restored ${restored.length} points from storage`);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.user_id]);
   const [undoHistory, setUndoHistory] = useState<Array<{type: string; legIndex: number; stopId?: string}>>([]);
   const [isDragMode, setIsDragMode] = useState(false);
   const [nightMode, setNightMode] = useState(false);
@@ -1460,10 +1486,23 @@ export default function RouteScreen() {
               // in DeliveryMap.native.tsx's `lastSentTraveledLenRef`, which
               // falls back to a full `updateTraveled` re-ship — exactly
               // what we want so the WebView's source mirrors JS state.
-              if (updated.length > BREADCRUMB_DECIMATE_THRESHOLD) {
-                return decimateBreadcrumb(updated);
+              const final = updated.length > BREADCRUMB_DECIMATE_THRESHOLD
+                ? decimateBreadcrumb(updated)
+                : updated;
+              // Debounced disk persistence: write every ~30 GPS fixes
+              // (≈30 × 10 m = 300 m driven). Fire-and-forget so the
+              // hot location-update path never awaits AsyncStorage.
+              // 30 was picked because at typical urban speeds (40 km/h)
+              // it lands a save roughly every ~30 s — frequent enough
+              // that a battery-killed app loses < 30 s of trail, rare
+              // enough that disk I/O is invisible. Counter is a ref so
+              // it survives renders without becoming a state-dep cycle.
+              breadcrumbSaveCounterRef.current += 1;
+              if (breadcrumbSaveCounterRef.current >= 30) {
+                breadcrumbSaveCounterRef.current = 0;
+                saveBreadcrumb(user?.user_id, final);
               }
-              return updated;
+              return final;
             }
             return prev;
           });
@@ -1491,6 +1530,11 @@ export default function RouteScreen() {
       locationSubscription.current = null;
     }
     Speech.stop();
+    // Clear persisted breadcrumb so a fresh route starts blank instead
+    // of resuming from yesterday's tail. Reset the debounce counter so
+    // the first save in the next session lands at the expected ~30 fixes.
+    breadcrumbSaveCounterRef.current = 0;
+    clearBreadcrumb(user?.user_id);
   };
 
   // Snap a GPS point to the nearest position on the active route polyline.

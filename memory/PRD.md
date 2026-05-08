@@ -13,6 +13,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Breadcrumb persistence — survive cold-starts mid-shift** (2026-05-08):
+  - New `src/utils/breadcrumbStorage.ts` — `saveBreadcrumb(userId, points)`, `loadBreadcrumb(userId)`, `clearBreadcrumb(userId)`. Per-user keying (`breadcrumb:<user_id>`) so a depot device shared between drivers keeps trails isolated.
+  - Wired into `(tabs)/index.tsx`:
+    1. **Hydrate** on mount — `useEffect` reads stored points and seeds `traveledPath`. Idempotency guarded by `breadcrumbHydratedRef` so a re-render from `user?.user_id` settling doesn't overwrite live driving.
+    2. **Save** debounced inside the `setTraveledPath` reducer — write every 30 GPS fixes (≈300 m driven, ≈30 s at urban speeds). Counter is a `useRef` so it survives renders without spawning a deps cycle. Fire-and-forget; the hot location-update path never awaits AsyncStorage.
+    3. **Clear** in `stopLiveTracking()` — fresh route starts blank. Counter reset to 0.
+  - Disk-full / quota-exceeded errors are swallowed (warn in dev, silent in prod) — losing the trail is degraded behaviour, but a crashed cockpit on a write fault would be unforgivable.
+  - Format: single JSON-serialised array under one key. Decimation already caps the breadcrumb at ~5000 points (~50 km), so the payload stays under ~200 KB even on the longest single-user-day routes.
+  - TS clean for all touched lines. Bundler healthy.
+
+
 - [x] **Breadcrumb decimation — bounded memory over multi-day routes** (2026-05-08):
   - New `src/utils/decimateBreadcrumb.ts` exports `decimateBreadcrumb(points)` + `BREADCRUMB_DECIMATE_THRESHOLD = 5000`. Strategy: keep the most recent 60 % at full ~10 m fidelity (the part the driver pans around now) and halve the older 40 % by dropping every other point. O(N), zero-config, preserves shape so the ghost trail still reads at low zoom.
   - Wired into `setTraveledPath` reducer (`(tabs)/index.tsx:1457`). Triggers when the breadcrumb crosses 5000 points (~50 km of driving). Returning a SHORTER array trips the existing shrink-detection branch in `DeliveryMap.native.tsx`'s `lastSentTraveledLenRef`, which falls back from `appendTraveled` to a full `updateTraveled` re-ship — so the WebView's `traveled` source stays in lock-step with JS state without any extra plumbing.
