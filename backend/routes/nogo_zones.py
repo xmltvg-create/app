@@ -45,14 +45,15 @@ logger = logging.getLogger("server")
 router = APIRouter()
 
 
-_NOGO_PENALTY = 2_000_000  # cost addend so optimiser avoids
-# Why 2_000_000 (≈ 23 days)?
-#   • Real legs are <3600 s. 2 M is 555× the worst real leg — strong deterrent.
+_NOGO_PENALTY = 100_000  # cost addend so optimiser avoids
+# Why 100_000 (≈ 27 hours)?
+#   • Real legs are <2,500 s. 100k is 40× the worst real leg — strong deterrent.
 #   • VROOM uses uint32 internally and rejects cost matrices with cells above
 #     ~UINT32_MAX/16 (~268 M). At 1e9 the matrix overflowed VROOM with
 #     "Too high cost values, stopping to avoid overflowing" and forced a
-#     fallback to slower solvers. 2 M leaves ~134× headroom even when
-#     several penalised cells stack into a tour cost.
+#     fallback to slower solvers. 100k leaves massive headroom — even 100
+#     stacked penalised legs in a tour cost only sums to 10 M, ~430× under
+#     the VROOM ceiling.
 
 
 async def _current_user(request: Request):

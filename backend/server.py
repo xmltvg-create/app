@@ -5766,11 +5766,18 @@ async def optimize_route(
             reasoning = f"VROOM+LKH+3-opt pipeline ({len(stops)} stops, 3-opt saved {saved:.1f}%)"
         except Exception as e:
             logger.warning("VROOM+LKH+3opt failed: %s", e)
-            nn_result = nearest_neighbor_optimize(stops, distance_matrix, start_index)
+            # Use the OSRM duration matrix for the fallback so the route
+            # is still road-quality. Haversine fallback would produce
+            # crow-fly orderings that look like spaghetti once rendered
+            # against real one-way streets. If OSRM duration is missing
+            # (build env without OSRM) we fall back to a haversine-based
+            # *duration* matrix — still seconds-shaped, just less precise.
+            fallback_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+            nn_result = nearest_neighbor_optimize(stops, fallback_matrix, start_index)
             route_indices = _indices_by_identity(stops, nn_result)
-            improved_indices = two_opt_improve(route_indices, distance_matrix)
+            improved_indices = two_opt_improve(route_indices, fallback_matrix)
             optimized_stops = [stops[i] for i in improved_indices]
-            reasoning = "VROOM+LKH+3opt failed, 2-Opt fallback"
+            reasoning = "VROOM+LKH+3opt failed, OSRM 2-Opt fallback"
 
     elif algorithm_used == "timefold":
         try:
