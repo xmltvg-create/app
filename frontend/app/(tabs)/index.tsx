@@ -242,7 +242,9 @@ export default function RouteScreen() {
       const r = await fetch(`${BACKEND_URL}/api/nogo-zones`, { headers });
       if (!r.ok) return;
       const data = await r.json();
-      const zones = Array.isArray(data?.zones) ? data.zones : [];
+      // GET /api/nogo-zones returns a plain List[NoGoZoneOut].
+      // Defensive: also accept {zones: [...]} for forward-compat.
+      const zones = Array.isArray(data) ? data : (Array.isArray(data?.zones) ? data.zones : []);
       setNogoZones(zones);
       mapRef.current?.setNogoZones(zones);
     } catch (e) { console.warn('[nogo] loadNogoZones failed', e); }

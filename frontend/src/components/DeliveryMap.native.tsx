@@ -1190,6 +1190,21 @@ function initLayers() {
   // ── Lasso drawing via HTML overlay (reliable on Android WebView) ──────────
   var _overlay = document.getElementById('draw-overlay');
   _overlay.addEventListener('touchstart', function(e) {
+    // ── Block-road mode: single-tap to create a no-go zone ────────────
+    // Mirrors the lasso pattern (HTML overlay > map.on('click') on
+    // Android WebView). Single-shot — RN re-arms after the server
+    // confirms the new zone.
+    if (_blockRoadActive) {
+      e.preventDefault(); e.stopPropagation();
+      var bt = e.touches[0];
+      var brect = map.getContainer().getBoundingClientRect();
+      var bpt = map.unproject([bt.clientX - brect.left, bt.clientY - brect.top]);
+      _blockRoadActive = false;
+      _overlay.style.display = 'none';
+      try { var bcnv = map.getCanvas(); if (bcnv) bcnv.style.filter = ''; } catch(_be){}
+      post({type:'blockRoadTap', lat: bpt.lat, lng: bpt.lng});
+      return;
+    }
     if (!_drawActive) return;
     e.preventDefault(); e.stopPropagation();
     var t = e.touches[0];
@@ -1696,6 +1711,15 @@ function processMessage(d) {
         var cnv = map.getCanvas();
         if (cnv) cnv.style.filter = _blockRoadActive ? 'sepia(0.4) hue-rotate(310deg)' : '';
       } catch(_e){}
+      // Show the same HTML overlay used by lasso so the touchstart
+      // listener actually receives the tap (map.on('click') is unreliable
+      // on Android WebView). Only show if lasso isn't already using it.
+      try {
+        var brmOverlay = document.getElementById('draw-overlay');
+        if (brmOverlay && !_drawActive) {
+          brmOverlay.style.display = _blockRoadActive ? 'block' : 'none';
+        }
+      } catch(_e2){}
       post({type:'log',msg:'setBlockRoadMode: '+_blockRoadActive});
     }
     if (d.type === 'setNogoZones') setNogoZones(d.zones || []);
