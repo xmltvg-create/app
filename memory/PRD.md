@@ -13,6 +13,31 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **2-opt edge-swap pass + Honest cluster-warning banner** (2026-05-09):
+  - **Trigger**: After the Outlier Guardrail removed the Mt-Isa rogue, the user re-optimised and got a route with 15 cluster-spike warnings the existing tighten loop couldn't fix. Dry-run on the live DB proved `_relocate_stop_haversine` produced **0 improving moves** — every flagged spike was already at its haversine-optimal slot under single-stop relocation. The bottleneck wasn't `max_passes`; it was the move-generator being too weak for *interleaved* spikes (e.g. stop 21 visited mid-cluster of 119-124).
+  - **Backend** (`/app/backend/server.py`):
+    - New `_two_opt_pass(seq) -> (new_seq, swaps)`: O(n²) edge-swap sweep with greedy first-improvement + restart. Strict `1e-9` epsilon to prevent floating-point oscillation. Caps at `50 * n` swaps as a runaway guard. Inlined for the 168×168 case to ~1.5 ms per scan.
+    - New `_filter_actionable_warnings(cleaned, warnings)`: drops warnings whose `suspect_id` cannot be `_relocate_stop_haversine`-improved on the cleaned sequence. Prevents the UI from lying about "15 detour stops" when Tighten All would be a no-op.
+    - Refactored `_iterative_haversine_tighten` to alternate **relocate ↔ 2-opt** rounds until both move-generators are stuck. Each accepted improvement is recorded in `moves` with `kind: "relocate" | "two_opt"` for audit-log clarity. `max_passes` bumped from 10 → 50 (ceiling, not target).
+    - `/api/optimize` auto-tighten path now wraps `cluster_warnings` in `_filter_actionable_warnings`.
+    - `/api/optimize/tighten-clusters` (manual "Tighten All" button) now delegates to the shared upgraded tightener — manual tap and auto-tighten produce the same final state.
+  - **Live data validation** (DB read on 167-stop user_2a7d88cbb419 route):
+    - Path haversine: 35.49 km → **29.31 km (−6.18 km / −17 %)**
+    - Cluster spikes raw: 15 → 6
+    - **Banner-visible (actionable) warnings: 15 → 1**
+    - 2-opt edge-swaps applied in a single sweep: **67**
+  - **Tests** (`test_two_opt_tightener.py`, 7 cases, all green):
+    - 2-opt no-op on a straight line (already optimal)
+    - 2-opt fixes an interleaved 5-node A→B→C→D→E pattern
+    - Iterative tightener strictly reduces haversine on a 10-node parallel-line interleave
+    - Standalone 2-opt strictly reduces a 12-node interleave
+    - `_filter_actionable_warnings` drops stuck warnings, keeps real ones
+    - `_filter_actionable_warnings` empty-input contract
+    - Tightener idempotent on already-clean route
+  - **No OTA required** — pure backend change, hot-reloads on save. User just taps Optimise or Tighten All.
+  - Files: `backend/server.py`, `backend/tests/test_two_opt_tightener.py` (new).
+
+
 - [x] **Outlier Guardrail — flag mis-geocoded stops before they poison the optimiser** (2026-05-09):
   - **Trigger**: User reported "patchy / zig-zag" optimised route. 5-layer audit logging proved PyVRP, super-node clustering, and the polyline render were all correct. Smoking gun in OSRM logs: every optimise call ended with `139.50882,-20.712065` — Mount Isa, **1537 km** from the Sunshine Coast cluster of 167 stops. Address: `5 Heritage Lane (New estate Directly off sunset drive, little mountain) LITTLE MOUNTAIN QLD 4551` — Mapbox latched onto "little mountain" in the parenthetical instead of the suburb on the next line.
   - **Backend** (`/app/backend/routes/stops.py`):

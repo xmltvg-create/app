@@ -5933,9 +5933,17 @@ async def optimize_route(
                 if not rolled_back:
                     optimized_stops = chosen
                     cluster_warnings = detect_cluster_spikes(optimized_stops)
+                    # Honest banner: hide warnings the algorithm cannot
+                    # actually fix on a follow-up tighten. Without this
+                    # filter the UI lies — it shows "15 detour stops" even
+                    # when Tighten All would be a no-op because every
+                    # remaining spike is at its haversine-optimal position.
+                    cluster_warnings = _filter_actionable_warnings(
+                        optimized_stops, cluster_warnings
+                    )
                     logger.info(
-                        "Auto-tightened %d spike(s) during /api/optimize "
-                        "(remaining warnings: %d)",
+                        "Auto-tightened %d move(s) during /api/optimize "
+                        "(remaining actionable warnings: %d)",
                         len(auto_moves), len(cluster_warnings),
                     )
         except Exception as auto_err:
@@ -5987,6 +5995,122 @@ async def optimize_route(
     return response_body
 
 
+def _two_opt_pass(seq: List[dict]) -> Tuple[List[dict], int]:
+    """Single 2-opt sweep: try every pair of non-adjacent edges
+    `(seq[i], seq[i+1])` and `(seq[j], seq[j+1])`, and reverse the
+    interior segment `seq[i+1..j]` whenever the swap shortens the
+    haversine path. Greedy first-improvement with restart — i.e. as
+    soon as one improving swap is found we restart the outer scan, so
+    interleaved spikes that single-stop relocation cannot reach get
+    untangled in a single call.
+
+    Returns `(new_seq, swaps_applied)`. The original list is not mutated.
+
+    Why 2-opt fixes things `_relocate_stop_haversine` cannot:
+      Single-stop relocate moves *one* node to its best insertion point.
+      But a route like `...A B C D E F G...` where the visually-spiky
+      stop is B, and the only improvement is the *swap* of edge `A→B`
+      with edge `F→G` (giving `...A F E D C B G...` reversed), is
+      invisible to single-stop search — moving B alone yields no gain
+      because B's best insertion is exactly its current spot. 2-opt
+      sees the edge pair and reverses the run.
+
+    Cost: O(n²) per scan, restart on improvement. For n=167 a single
+    sweep is ~28k pair checks × ~50 ns each = ~1.5 ms. Even with 50
+    restarts that's <100 ms — fits under the auto-tighten budget.
+    """
+    n = len(seq)
+    if n < 4:
+        return list(seq), 0
+    current = list(seq)
+    swaps = 0
+    improved = True
+    # Cap scans defensively — pathological data could otherwise loop
+    # near-forever. Real routes converge in 1-3 scans.
+    max_scans = 50
+    while improved and swaps < max_scans * n:
+        improved = False
+        cur_len = _haversine_path_km(current)
+        # Outer i goes up to n-3 so j has room. Inner j starts at i+2 to
+        # avoid adjacent edges (whose swap is a no-op).
+        for i in range(n - 3):
+            ai = current[i]
+            bi = current[i + 1]
+            d_ab = haversine(
+                (ai["latitude"], ai["longitude"]),
+                (bi["latitude"], bi["longitude"]),
+                unit=Unit.KILOMETERS,
+            )
+            for j in range(i + 2, n - 1):
+                cj = current[j]
+                dj = current[j + 1]
+                # Existing edges: ai→bi and cj→dj
+                # Swap to: ai→cj and bi→dj  (reverses the bi..cj segment)
+                d_cd = haversine(
+                    (cj["latitude"], cj["longitude"]),
+                    (dj["latitude"], dj["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                d_ac = haversine(
+                    (ai["latitude"], ai["longitude"]),
+                    (cj["latitude"], cj["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                d_bd = haversine(
+                    (bi["latitude"], bi["longitude"]),
+                    (dj["latitude"], dj["longitude"]),
+                    unit=Unit.KILOMETERS,
+                )
+                # Strict 1e-9 epsilon to dodge floating-point oscillation
+                # that would otherwise let two equivalent tours flip back
+                # and forth forever.
+                if d_ac + d_bd + 1e-9 < d_ab + d_cd:
+                    current = current[: i + 1] + current[i + 1 : j + 1][::-1] + current[j + 1 :]
+                    swaps += 1
+                    improved = True
+                    break  # restart outer scan from i=0
+            if improved:
+                break
+        # Defensive: if the path didn't actually shrink despite improved=True,
+        # bail. (Shouldn't trigger; the strict epsilon makes it monotonic.)
+        if improved and _haversine_path_km(current) >= cur_len - 1e-9:
+            break
+    return current, swaps
+
+
+def _filter_actionable_warnings(
+    cleaned: List[dict], warnings: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Drop warnings whose `suspect_id` cannot be improved by *any* further
+    single-stop relocation on the already-tightened sequence.
+
+    Without this filter the banner lies: it shows "15 detour stops" even
+    when Tighten All would do nothing because every flagged stop is at
+    its haversine-optimal position. Filtering down to only the warnings
+    the relocator can actually address keeps the UX honest — if 0
+    warnings remain, the banner hides entirely.
+
+    We only check single-stop relocation here (not 2-opt) because the
+    callers already run `_two_opt_pass` upstream as part of the cleaning
+    pipeline. Anything 2-opt can fix has been fixed; what's left is
+    only what relocate can address. If relocate can't either, it's a
+    permanent geometric quirk (e.g. a peninsula stop with truly no
+    better neighbour) — silently informational, not actionable.
+    """
+    if not warnings:
+        return []
+    id_to_idx = {s["id"]: i for i, s in enumerate(cleaned) if "id" in s}
+    out: List[Dict[str, Any]] = []
+    for w in warnings:
+        idx = id_to_idx.get(w.get("suspect_id"))
+        if idx is None:
+            continue
+        _, _, before, after = _relocate_stop_haversine(cleaned, idx)
+        if after < before - 1e-6:
+            out.append(w)
+    return out
+
+
 def _haversine_path_km(seq: List[dict]) -> float:
     """Sum of haversine distances along an ordered list of stop dicts."""
     total = 0.0
@@ -6031,49 +6155,83 @@ def _iterative_haversine_tighten(
     seq: List[dict], max_passes: int = 50
 ) -> Tuple[List[dict], List[Dict[str, Any]]]:
     """Repeatedly relocate the worst cluster spike (largest `extra_km`) on
-    `seq` until `detect_cluster_spikes` returns empty (route is visually
-    clean) or no further haversine improvement is possible.
+    `seq`, then run a 2-opt edge-swap sweep, alternating until both
+    converge (no further haversine improvement is possible).
 
     Returns `(new_seq, moves)`. `moves` is empty when the input was
     already clean. The original list is not mutated. Use this for the
     pure-geometric pass; pair with `_osrm_verify_relocation` to make sure
     the cleaned route also wins on driving time.
 
-    `max_passes=50` is a *ceiling*, not a target — the loop's natural exit
-    is the no-improvement break at line ~`after_km >= before_km` below.
-    Earlier the cap was 10, but a 168-stop dense urban manifest can
-    legitimately produce 20–30 spikes (different micro-clusters spike
-    independently), so the auto-tighten was leaving visible zig-zags on
-    the screen even though the algorithm could keep going. 50 is well
-    above any realistic spike count and still bounds runtime
-    pathologically (each pass is O(n²) on the 168×168 reroute, ~28 k ops,
-    ×50 = 1.4 M ops — still <100 ms on the prod box).
+    Why both relocate AND 2-opt: relocate moves a single stop to its
+    haversine-best insertion point; 2-opt reverses an edge pair. Each
+    can fix things the other cannot — interleaved spikes (stop 21
+    visited mid-cluster of 119-124) are 2-opt-improvable but often
+    relocate-stuck, while isolated detours (one stop far from the line
+    A→C) are relocate-improvable but often 2-opt-stuck. Alternating
+    catches both. We attribute every improvement to a recorded `move`
+    so the audit log stays informative even when 2-opt does the heavy
+    lifting.
+
+    `max_passes=50` is a *ceiling*, not a target — natural exit is the
+    no-improvement break inside each inner loop. 50 is well above any
+    realistic spike count for a 200-stop manifest and still bounds
+    runtime pathologically.
     """
     moves: List[Dict[str, Any]] = []
     current = list(seq)
+
+    def _relocate_loop():
+        """One full single-stop-relocate sweep. Mutates `current` and
+        appends to `moves`. Returns count of moves applied this sweep."""
+        nonlocal current
+        applied = 0
+        for _ in range(max_passes):
+            warnings = detect_cluster_spikes(current)
+            if not warnings:
+                break
+            worst = max(warnings, key=lambda w: w["extra_km"])
+            suspect_idx = next(
+                (i for i, s in enumerate(current) if s.get("id") == worst["suspect_id"]),
+                None,
+            )
+            if suspect_idx is None:
+                break
+            new_seq, new_pos, before_km, after_km = _relocate_stop_haversine(
+                current, suspect_idx
+            )
+            if after_km >= before_km - 1e-6:
+                break
+            moves.append({
+                "moved_stop_id": worst["suspect_id"],
+                "from_position": suspect_idx,
+                "to_position": new_pos,
+                "saved_km": round(before_km - after_km, 3),
+                "kind": "relocate",
+            })
+            current = new_seq
+            applied += 1
+        return applied
+
+    # Alternate relocate ↔ 2-opt up to `max_passes` rounds. Each round
+    # accepts only strict haversine improvements, so the loop is monotone
+    # and terminates when both move generators are stuck.
     for _ in range(max_passes):
-        warnings = detect_cluster_spikes(current)
-        if not warnings:
+        relocated = _relocate_loop()
+        before_two_opt_km = _haversine_path_km(current)
+        new_seq, swaps = _two_opt_pass(current)
+        if swaps:
+            current = new_seq
+            moves.append({
+                "moved_stop_id": None,
+                "from_position": None,
+                "to_position": None,
+                "saved_km": round(before_two_opt_km - _haversine_path_km(current), 3),
+                "kind": "two_opt",
+                "swaps": swaps,
+            })
+        if relocated == 0 and swaps == 0:
             break
-        worst = max(warnings, key=lambda w: w["extra_km"])
-        suspect_idx = next(
-            (i for i, s in enumerate(current) if s.get("id") == worst["suspect_id"]),
-            None,
-        )
-        if suspect_idx is None:
-            break
-        new_seq, new_pos, before_km, after_km = _relocate_stop_haversine(
-            current, suspect_idx
-        )
-        if after_km >= before_km - 1e-6:
-            break
-        moves.append({
-            "moved_stop_id": worst["suspect_id"],
-            "from_position": suspect_idx,
-            "to_position": new_pos,
-            "saved_km": round(before_km - after_km, 3),
-        })
-        current = new_seq
     return current, moves
 
 
@@ -6235,7 +6393,9 @@ async def tighten_cluster(
         ),
         "stops": chosen,
         "optimized_sequence": [s["id"] for s in chosen],
-        "cluster_warnings": detect_cluster_spikes(chosen),
+        "cluster_warnings": _filter_actionable_warnings(
+            chosen, detect_cluster_spikes(chosen)
+        ),
     }
 
 
@@ -6273,36 +6433,13 @@ async def tighten_all_clusters(
             "cluster_warnings": [],
         }
 
-    MAX_PASSES = 10
     initial_km = _haversine_path_km(pending)
-    moves: List[Dict[str, Any]] = []
-    current = pending
 
-    for _ in range(MAX_PASSES):
-        warnings = detect_cluster_spikes(current)
-        if not warnings:
-            break
-        # Pick the worst spike — the one whose detour costs the most extra km.
-        worst = max(warnings, key=lambda w: w["extra_km"])
-        suspect_idx = next(
-            (i for i, s in enumerate(current) if s.get("id") == worst["suspect_id"]),
-            None,
-        )
-        if suspect_idx is None:
-            break  # defensive — shouldn't happen
-        new_seq, new_pos, before_km, after_km = _relocate_stop_haversine(
-            current, suspect_idx
-        )
-        if after_km >= before_km - 1e-6:
-            # No improvement possible — stop, don't loop forever.
-            break
-        moves.append({
-            "moved_stop_id": worst["suspect_id"],
-            "from_position": suspect_idx,
-            "to_position": new_pos,
-            "saved_km": round(before_km - after_km, 3),
-        })
-        current = new_seq
+    # Delegate to the shared tightener: alternates relocate + 2-opt until
+    # both move generators are stuck. This is the same engine the auto-
+    # tighten path inside /api/optimize uses, so a manual tap and an
+    # automatic pass produce the same final state.
+    current, moves = _iterative_haversine_tighten(pending)
 
     if moves:
         # Apply the haversine-best chain BEFORE the OSRM verification.
@@ -6365,7 +6502,9 @@ async def tighten_all_clusters(
         ),
         "stops": current,
         "optimized_sequence": [s["id"] for s in current],
-        "cluster_warnings": detect_cluster_spikes(current),
+        "cluster_warnings": _filter_actionable_warnings(
+            current, detect_cluster_spikes(current)
+        ),
     }
 
 
