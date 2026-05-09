@@ -228,6 +228,57 @@ export default function RouteScreen() {
 
   // Map Layer Toggles
   const [showParcels, setShowParcels] = useState(false);
+
+  // ── No-Go Zones (driver-marked impassable spots) ─────────────────────
+  // One-tap creation: toggle `blockRoadMode`, tap the road on the map, the
+  // backend snaps to the nearest road via OSRM /nearest and saves a 30 m
+  // polygon. The optimiser penalises any matrix leg that crosses it.
+  const [blockRoadMode, setBlockRoadMode] = useState(false);
+  const [nogoZones, setNogoZones] = useState<Array<{ id: string; name?: string; polygon: number[][] }>>([]);
+
+  const loadNogoZones = useCallback(async () => {
+    try {
+      const headers = await getAuthHeaders();
+      const r = await fetch(`${BACKEND_URL}/api/nogo-zones`, { headers });
+      if (!r.ok) return;
+      const data = await r.json();
+      const zones = Array.isArray(data?.zones) ? data.zones : [];
+      setNogoZones(zones);
+      mapRef.current?.setNogoZones(zones);
+    } catch (e) { console.warn('[nogo] loadNogoZones failed', e); }
+  }, []);
+
+  const handleBlockRoadTap = useCallback(async (lat: number, lng: number) => {
+    // Single-shot: WebView already cleared its own flag. Mirror that here.
+    setBlockRoadMode(false);
+    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+    try {
+      const headers = await getAuthHeaders();
+      const r = await fetch(`${BACKEND_URL}/api/nogo-zones/from-point`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat, lng, radius_m: 30 }),
+      });
+      if (!r.ok) {
+        Alert.alert('Block Road', `Could not save zone (HTTP ${r.status})`);
+        return;
+      }
+      await loadNogoZones();
+    } catch (e: any) {
+      Alert.alert('Block Road', e?.message || 'Network error');
+    }
+  }, [loadNogoZones]);
+
+  const toggleBlockRoadMode = useCallback(() => {
+    setBlockRoadMode(prev => {
+      const next = !prev;
+      mapRef.current?.setBlockRoadMode(next);
+      try { Haptics.selectionAsync(); } catch {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => { void loadNogoZones(); }, [loadNogoZones]);
   const lastAlertFetch = useRef<number>(0);
   const alertCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   
@@ -3305,7 +3356,8 @@ export default function RouteScreen() {
           traveledPath={mapTraveledPath}
           followDriver={mapFollowDriver}
           onStopClick={handleMapStopClick}
-          onMapReady={() => setIsMapReady(true)}
+          onMapReady={() => { setIsMapReady(true); mapRef.current?.setNogoZones(nogoZones); }}
+          onBlockRoadTap={handleBlockRoadTap}
           onLassoComplete={(stopIds: string[], polygon: number[][]) => {
             if (stopIds.length > 0) {
               const alreadySelectedIds = new Set(drawnSections.flatMap(s => s.stopIds));
@@ -3371,6 +3423,30 @@ export default function RouteScreen() {
             return '#f59e0b';                              // amber: tight
           })()}
         />
+        {/* No-Go Zone toggle: tap → "block road" mode → next map tap creates a
+            30 m red zone snapped to the nearest road. Active state = solid red. */}
+        <TouchableOpacity
+          data-testid="block-road-toggle-btn"
+          testID="block-road-toggle-btn"
+          onPress={toggleBlockRoadMode}
+          activeOpacity={0.85}
+          style={{
+            position: 'absolute',
+            right: 12, bottom: 92,
+            paddingVertical: 10, paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: blockRoadMode ? '#dc2626' : 'rgba(17,24,39,0.85)',
+            borderWidth: 1, borderColor: blockRoadMode ? '#7f1d1d' : 'rgba(255,255,255,0.18)',
+            flexDirection: 'row', alignItems: 'center',
+            shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+            elevation: 4,
+          }}
+        >
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>
+            {blockRoadMode ? 'Tap road to block' : `Block road${nogoZones.length ? ' · ' + nogoZones.length : ''}`}
+          </Text>
+        </TouchableOpacity>
+
       </View>
 
       {/* IMMERSIVE Full-Screen Navigation UI */}

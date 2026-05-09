@@ -50,6 +50,13 @@ export interface DeliveryMapRef {
   removeSectionPolygon: (id: number) => void;
   clearAllSectionPolygons: () => void;
   toggleParcels: (enabled: boolean) => void;
+  /** Enter "block road" mode — the next map tap creates a no-go zone
+   *  centred on the tap. The WebView dim-tints to hint the mode is on
+   *  and auto-clears after a single tap (single-shot). */
+  setBlockRoadMode: (enabled: boolean) => void;
+  /** Replace the rendered no-go-zone overlay. Pass an empty array to
+   *  clear. Each zone is `{id, name, polygon: [[lng,lat],…]}`. */
+  setNogoZones: (zones: Array<{ id: string; name?: string; polygon: number[][] }>) => void;
   sendMessage: (msg: object) => void;
   /** Force-clear the cached fingerprint so the next stops-effect tick
    *  re-ships every feature to the WebView regardless of cache state.
@@ -77,6 +84,10 @@ interface DeliveryMapProps {
   onCameraIdle?: (center: { lng: number; lat: number }, zoom: number) => void;
   onMapReady?: () => void;
   onLassoComplete?: (stopIds: string[]) => void;
+  /** Fired when the driver taps the map while in "block road" mode.
+   *  Parent should POST /api/nogo-zones/from-point with the lat/lng,
+   *  refresh the zone list, and call `setNogoZones(...)` on the ref. */
+  onBlockRoadTap?: (lat: number, lng: number) => void;
   drawingMode?: boolean;
   speed?: number | null;
   etaMinutes?: number | null;
@@ -462,6 +473,34 @@ function clearAllSectionPolys(){
   _sectionIds=[];
   post({type:'log',msg:'clearAllSectionPolys'});
 }
+
+// ── No-Go zones (driver-marked impassable polygons) ──────────────────
+// Rendered as a single GeoJSON FeatureCollection layer (red translucent
+// fill + dashed outline). Tap-to-block: when _blockRoadActive is true,
+// the next map click is treated as the centre of a new zone — we post
+// the lat/lng up to RN, which calls /api/nogo-zones/from-point and
+// re-syncs the zone list back down.
+var _blockRoadActive = false;
+function setNogoZones(zones){
+  var fc = {type:'FeatureCollection', features:(zones||[]).map(function(z){
+    return {type:'Feature', properties:{id:z.id, name:z.name||''}, geometry:{type:'Polygon', coordinates:[z.polygon]}};
+  })};
+  if(!map.getSource('nogo-zones')){
+    map.addSource('nogo-zones',{type:'geojson',data:fc});
+    map.addLayer({id:'nogo-zones-fill',type:'fill',source:'nogo-zones',paint:{'fill-color':'#dc2626','fill-opacity':0.28}});
+    map.addLayer({id:'nogo-zones-line',type:'line',source:'nogo-zones',paint:{'line-color':'#dc2626','line-width':2,'line-dasharray':[3,2],'line-opacity':0.95}});
+  } else {
+    map.getSource('nogo-zones').setData(fc);
+  }
+  post({type:'log',msg:'setNogoZones: '+(zones||[]).length+' zone(s)'});
+}
+map.on('click', function(e){
+  if(!_blockRoadActive) return;
+  // Don't fire while lasso draw is active.
+  if(_drawActive) return;
+  _blockRoadActive = false;  // single-shot — RN re-arms after server confirms
+  post({type:'blockRoadTap', lat:e.lngLat.lat, lng:e.lngLat.lng});
+});
 
 // ── (5) Route Ghosting — Turf.js line-slice with monotonic progress ───────
 // Splits the full route into completed (gray) and upcoming (primary blue)
@@ -1640,6 +1679,17 @@ function processMessage(d) {
     if (d.type === 'addSectionPolygon') addSectionPoly(d.id, d.coords, d.color, d.label);
     if (d.type === 'removeSectionPolygon') removeSectionPoly(d.id);
     if (d.type === 'clearAllSectionPolygons') clearAllSectionPolys();
+    if (d.type === 'setBlockRoadMode') {
+      _blockRoadActive = !!d.enabled;
+      // Toggle a soft visual hint (cursor/canvas tinting) so the driver
+      // realises the next tap will create a zone.
+      try {
+        var cnv = map.getCanvas();
+        if (cnv) cnv.style.filter = _blockRoadActive ? 'sepia(0.4) hue-rotate(310deg)' : '';
+      } catch(_e){}
+      post({type:'log',msg:'setBlockRoadMode: '+_blockRoadActive});
+    }
+    if (d.type === 'setNogoZones') setNogoZones(d.zones || []);
     if (d.type === 'toggleParcels') {
       _parcelsVisible = !!d.enabled;
       var vis = _parcelsVisible ? 'visible' : 'none';
@@ -1691,6 +1741,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     initialCenter = [153.0251, -27.4698], initialZoom = 12,
     followDriver, onStopClick, onCameraIdle, onMapReady,
     onLassoComplete, drawingMode,
+    onBlockRoadTap,
     speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord, nextStopColor,
     routeIsPreview = false,
   } = props;
@@ -1766,6 +1817,12 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       `);
     },
     sendMessage: sendMsg,
+    setBlockRoadMode: (enabled: boolean) => {
+      sendMsg({ type: 'setBlockRoadMode', enabled: !!enabled });
+    },
+    setNogoZones: (zones) => {
+      sendMsg({ type: 'setNogoZones', zones: zones || [] });
+    },
     /** Force-clear the cached fingerprint and re-ship every stop's
      *  current state to the WebView. Belt-and-suspenders companion to
      *  POST /api/routes/confirm — Zustand state mutation should already
@@ -2026,6 +2083,11 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
         case 'lassoComplete':
           onLassoComplete?.(msg.stopIds || [], msg.polygon || []);
           break;
+        case 'blockRoadTap':
+          if (typeof msg.lat === 'number' && typeof msg.lng === 'number') {
+            onBlockRoadTap?.(msg.lat, msg.lng);
+          }
+          break;
         case 'cameraIdle':
           onCameraIdle?.({ lng: msg.lng, lat: msg.lat }, msg.zoom);
           // Piggy-back on the same idle event to refresh house numbers.
@@ -2039,7 +2101,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           break;
       }
     } catch {}
-  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete, fetchHouseNumbersForCamera]);
+  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete, onBlockRoadTap, fetchHouseNumbersForCamera]);
 
   // RN-level touch capture for lasso drawing (bypasses WebView touch blocking)
   const drawingActiveRef = useRef(false);

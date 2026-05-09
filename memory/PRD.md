@@ -1,5 +1,24 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-09 (afternoon, second push) — Tap-to-block road UX
+
+- [x] **Backend `POST /api/nogo-zones/from-point`** (`/app/backend/routes/nogo_zones.py`):
+  - Body: `{lat, lng, radius_m=30, name?}`. Snaps to nearest road via OSRM `/nearest` (2.5 s timeout, falls back to raw tap on failure), builds a 16-sided regular polygon, persists. Returns the new zone (no `_id`).
+  - Curl smoke: `POST /api/nogo-zones/from-point` → 401 unauthenticated as expected; route registered.
+
+- [x] **WebView tap mode** (`/app/frontend/src/components/DeliveryMap.native.tsx`):
+  - New imperative ref methods `setBlockRoadMode(enabled)` and `setNogoZones(zones)`. New prop `onBlockRoadTap(lat, lng)`.
+  - WebView side: `_blockRoadActive` flag, single-shot map click handler that posts back to RN, plus a `nogo-zones` GeoJSON source/layer (red translucent fill + dashed outline). Active mode dim-tints the canvas (sepia + hue-rotate) so the driver knows the next tap will create a zone.
+
+- [x] **Map screen integration** (`/app/frontend/app/(tabs)/index.tsx`):
+  - Floating bottom-right pill button `testID="block-road-toggle-btn"`. Idle: shows `Block road · N` (count); active: solid red `Tap road to block`.
+  - On tap → `POST /api/nogo-zones/from-point` → re-fetch list → push to map. `Haptics.notificationAsync(Success)` on save. Zones loaded on mount, also re-pushed in `onMapReady`.
+
+- [x] **OTA published** to production channel:
+  - Update group: `22d950f6-05fa-4575-8a62-848a5d50a746`
+  - Android update ID: `019e0cdb-4b1f-7a68-8eab-e2718afd3b24`
+  - Existing APK pulls automatically on next launch.
+
 ## 2026-05-09 (afternoon) — Production push: OTA + VROOM-overflow fix
 
 - [x] **VROOM overflow regression fixed** (`/app/backend/routes/nogo_zones.py`):

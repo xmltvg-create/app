@@ -124,6 +124,100 @@ async def create_nogo_zone(
     return out
 
 
+class NoGoZoneFromPoint(BaseModel):
+    """One-tap zone creation: pick a point, OSRM snaps it to the nearest
+    drivable road, then we buffer the snapped point by `radius_m` (default
+    30 m — roughly a single carriageway width)."""
+    lat: float
+    lng: float
+    radius_m: float = Field(30.0, ge=5.0, le=500.0)
+    name: str = Field("", max_length=80)
+
+    @field_validator("lat")
+    @classmethod
+    def _lat_ok(cls, v: float) -> float:
+        if not (-90.0 <= v <= 90.0):
+            raise ValueError("lat out of range")
+        return v
+
+    @field_validator("lng")
+    @classmethod
+    def _lng_ok(cls, v: float) -> float:
+        if not (-180.0 <= v <= 180.0):
+            raise ValueError("lng out of range")
+        return v
+
+
+@router.post("/nogo-zones/from-point", response_model=NoGoZoneOut)
+async def create_nogo_zone_from_point(
+    payload: NoGoZoneFromPoint,
+    current_user=Depends(_current_user),
+):
+    """Create a no-go zone from a single tap.
+
+    Pipeline:
+      1. OSRM `/nearest` snap-to-road (so users don't have to land the tap
+         exactly on the carriageway). Falls back to the raw tap point if
+         OSRM is unreachable — the buffer is wide enough to forgive a
+         couple metres of tap inaccuracy.
+      2. Build a 16-sided regular polygon of `radius_m` around the snap.
+         Cheaper and more predictable than `shapely.buffer` and avoids the
+         ImportError fallback path during tests.
+    """
+    import math
+    import os
+
+    snap_lat, snap_lng = float(payload.lat), float(payload.lng)
+    osrm_url = os.environ.get("OSRM_URL", "http://localhost:5000")
+    try:
+        import httpx  # noqa: WPS433
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            r = await client.get(
+                f"{osrm_url.rstrip('/')}/nearest/v1/driving/"
+                f"{snap_lng},{snap_lat}?number=1"
+            )
+            if r.status_code == 200:
+                data = r.json()
+                wpts = data.get("waypoints") or []
+                if wpts and isinstance(wpts[0].get("location"), list):
+                    snap_lng, snap_lat = (
+                        float(wpts[0]["location"][0]),
+                        float(wpts[0]["location"][1]),
+                    )
+    except Exception as e:  # noqa: BLE001
+        # Snap failure is non-fatal: a tap on a real road is good enough.
+        logger.info("[nogo-zones] OSRM snap failed (%s) — using raw tap", e)
+
+    # 16-sided regular polygon centred on the (possibly snapped) point.
+    radius_deg_lat = payload.radius_m / 111_000.0
+    radius_deg_lng = payload.radius_m / (
+        111_000.0 * max(0.01, math.cos(math.radians(snap_lat)))
+    )
+    n_sides = 16
+    polygon = [
+        [
+            snap_lng + radius_deg_lng * math.cos(2 * math.pi * i / n_sides),
+            snap_lat + radius_deg_lat * math.sin(2 * math.pi * i / n_sides),
+        ]
+        for i in range(n_sides)
+    ]
+
+    from server import db  # noqa: WPS433
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": current_user.user_id,
+        "name": payload.name or f"Road @ {snap_lat:.4f},{snap_lng:.4f}",
+        "polygon": polygon,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.nogo_zones.insert_one(doc)
+    logger.info(
+        "[nogo-zones] user=%s tap-created zone=%s @ %.5f,%.5f r=%.0fm",
+        current_user.user_id, doc["id"][:8], snap_lat, snap_lng, payload.radius_m,
+    )
+    return {k: v for k, v in doc.items() if k != "user_id"}
+
+
 @router.delete("/nogo-zones/{zone_id}")
 async def delete_nogo_zone(
     zone_id: str,
