@@ -4957,21 +4957,38 @@ async def optimize_route(
 
     # ── No-Go Zone penalty ───────────────────────────────────────────────
     # User-defined polygons (real road closures, mistagged footbridges,
-    # private roads). Any (A, B) leg whose great-circle line crosses any
-    # zone gets +1e9 seconds added to its duration cell — large enough
-    # that the solver will only pick a zone-crossing leg when the route
-    # has no alternative (eg. a stop is inside the zone). We DON'T touch
-    # the distance matrix: distance-based solvers like NN are rarer, and
-    # double-penalising risks integer overflow on int matrices.
+    # private roads). Two-stage check:
+    #   Stage 1 — straight-line: any (A, B) leg whose great-circle line
+    #   crosses any zone gets +1e9 seconds. Cheap and catches the
+    #   majority of cases.
+    #   Stage 2 — OSRM-geometry-aware: for cells whose straight line is
+    #   *near* a zone but doesn't intersect it, fetch the actual OSRM
+    #   road path and check the LineString against each polygon. Catches
+    #   cases where the road bends through the closed area while the
+    #   straight line skirts past (Meridan Way × Rainforest Drive
+    #   diagonal report 2026-05-09). Pre-filter to bbox+1.5 km so we
+    #   only do a few hundred OSRM calls instead of 28 k.
+    # We DON'T touch the distance matrix: distance-based solvers like NN
+    # are rarer, and double-penalising risks integer overflow on int
+    # matrices.
     try:
-        from routes.nogo_zones import fetch_user_zone_polygons, apply_nogo_penalty
+        from routes.nogo_zones import (
+            fetch_user_zone_polygons,
+            apply_nogo_penalty,
+            apply_nogo_penalty_osrm_aware,
+        )
         _nogo_polygons = await fetch_user_zone_polygons(db, current_user.user_id)
         if _nogo_polygons and duration_matrix is not None:
-            penalised = apply_nogo_penalty(duration_matrix, stops, _nogo_polygons)
-            if penalised:
+            _straight = apply_nogo_penalty(duration_matrix, stops, _nogo_polygons)
+            _osrm_extra = await apply_nogo_penalty_osrm_aware(
+                duration_matrix, stops, _nogo_polygons,
+                osrm_url="http://localhost:5000",
+            )
+            if _straight or _osrm_extra:
                 logger.info(
-                    "[nogo-zones] penalised %d cells across %d zone(s) for user=%s",
-                    penalised, len(_nogo_polygons), current_user.user_id,
+                    "[nogo-zones] penalised %d cells (straight=%d, osrm-aware=%d) across %d zone(s) for user=%s",
+                    _straight + _osrm_extra, _straight, _osrm_extra,
+                    len(_nogo_polygons), current_user.user_id,
                 )
     except Exception as nogo_err:
         # Non-fatal: never let a zone bug block optimisation.

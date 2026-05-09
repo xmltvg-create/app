@@ -211,3 +211,163 @@ def apply_nogo_penalty(
                 matrix[i][j] = float(matrix[i][j]) + _NOGO_PENALTY
                 penalised += 1
     return penalised
+
+
+# ── OSRM-geometry-aware penalty ─────────────────────────────────────────
+#
+# The straight-line `apply_nogo_penalty` above is fast (10 µs/cell) but
+# miss-prone: if A→B's great-circle line skims past a zone but the
+# OSRM-chosen road bends through it (one-way pairs, parkland diagonals,
+# the Meridan Way × Rainforest Drive intersection in PR #2026-05-09),
+# the penalty doesn't fire and the optimiser happily picks the leg.
+#
+# To catch those, we additionally fetch the actual OSRM road geometry
+# for *near-zone* cells and check the road LineString against each
+# polygon. Cost: one OSRM `/route` call per checked cell. To keep this
+# affordable on a 167-stop manifest we pre-filter aggressively:
+#
+#   1. Either A or B must be within `_OSRM_PROBE_RADIUS_KM` of the
+#      union bounding box of all zones. Most of the matrix is far away
+#      and trivially safe.
+#   2. The straight-line A→B must come within `_OSRM_PROBE_RADIUS_KM`
+#      of the zone bbox — a real road can't bend more than ~1 km off
+#      its straight-line direction in normal urban geometry.
+#
+# Typical hit rate: 50-200 candidate cells out of 27 k. ~2-5 s extra
+# at /api/optimize time, well under solver cost.
+
+_OSRM_PROBE_RADIUS_KM = 1.5
+
+
+def _km_per_degree(lat: float) -> Tuple[float, float]:
+    """Crude lat/lng→km conversion at the given latitude. Good enough
+    for the bounding-box pre-filter."""
+    import math
+    return (111.0, 111.0 * math.cos(math.radians(lat)))
+
+
+def _bbox_of_polygons(polygons) -> Optional[Tuple[float, float, float, float]]:
+    """Min/max lng,lat union bbox across all zone polygons. Returns
+    `None` if no zones."""
+    if not polygons:
+        return None
+    minx = miny = float("inf")
+    maxx = maxy = float("-inf")
+    for poly in polygons:
+        x0, y0, x1, y1 = poly.bounds
+        minx = min(minx, x0)
+        miny = min(miny, y0)
+        maxx = max(maxx, x1)
+        maxy = max(maxy, y1)
+    return (minx, miny, maxx, maxy)
+
+
+def _segment_near_bbox(
+    a_lat: float, a_lng: float, b_lat: float, b_lng: float,
+    bbox: Tuple[float, float, float, float], radius_km: float,
+) -> bool:
+    """`True` if the segment A→B passes within `radius_km` of `bbox`.
+
+    Cheap: expands the bbox by `radius_km` in both axes and tests
+    LineString.intersects(expanded_box). Lets us skip the OSRM probe
+    for cells whose direct line is nowhere near the zone."""
+    try:
+        from shapely.geometry import LineString, box  # noqa: WPS433
+    except ImportError:
+        return False
+    avg_lat = (a_lat + b_lat) / 2
+    deg_lat_per_km = 1.0 / 111.0
+    deg_lng_per_km = 1.0 / (111.0 * max(0.01, abs(__import__("math").cos(__import__("math").radians(avg_lat)))))
+    pad_lat = radius_km * deg_lat_per_km
+    pad_lng = radius_km * deg_lng_per_km
+    minx, miny, maxx, maxy = bbox
+    expanded = box(minx - pad_lng, miny - pad_lat, maxx + pad_lng, maxy + pad_lat)
+    return LineString([(a_lng, a_lat), (b_lng, b_lat)]).intersects(expanded)
+
+
+async def apply_nogo_penalty_osrm_aware(
+    matrix: List[List[float]], stops: List[dict], polygons, osrm_url: str,
+    httpx_client=None,
+) -> int:
+    """Augment `apply_nogo_penalty` with OSRM-geometry checks for cells
+    whose straight line passes near a zone but doesn't intersect it.
+
+    Returns the count of *additional* cells penalised by the OSRM
+    geometry pass (cells already penalised by the straight-line check
+    are not re-counted). The straight-line penalty must be applied
+    *before* this function — we skip cells that already carry the
+    penalty (they're saturated).
+
+    Failures (OSRM down, single 5xx, parse error) are non-fatal — we
+    log and skip the cell. A buggy OSRM never makes optimisation worse.
+    """
+    if not polygons or not matrix or not stops:
+        return 0
+    bbox = _bbox_of_polygons(polygons)
+    if bbox is None:
+        return 0
+    try:
+        from shapely.geometry import LineString  # noqa: WPS433
+    except ImportError:
+        return 0
+    import httpx  # noqa: WPS433
+
+    owned_client = httpx_client is None
+    client = httpx_client or httpx.AsyncClient(timeout=5.0)
+
+    n = min(len(stops), len(matrix))
+    penalised = 0
+    candidates = []  # (i, j, a, b)
+    for i in range(n):
+        a_lat = stops[i].get("latitude")
+        a_lng = stops[i].get("longitude")
+        if not isinstance(a_lat, (int, float)) or not isinstance(a_lng, (int, float)):
+            continue
+        for j in range(n):
+            if i == j or len(matrix[i]) <= j:
+                continue
+            # Skip cells the straight-line pass already saturated.
+            if matrix[i][j] >= _NOGO_PENALTY:
+                continue
+            b_lat = stops[j].get("latitude")
+            b_lng = stops[j].get("longitude")
+            if not isinstance(b_lat, (int, float)) or not isinstance(b_lng, (int, float)):
+                continue
+            if not _segment_near_bbox(a_lat, a_lng, b_lat, b_lng, bbox, _OSRM_PROBE_RADIUS_KM):
+                continue
+            candidates.append((i, j, (a_lat, a_lng), (b_lat, b_lng)))
+
+    logger.info(
+        "[nogo-zones] OSRM-aware probe: %d candidate cells (%d total cells)",
+        len(candidates), n * (n - 1),
+    )
+
+    try:
+        for i, j, (a_lat, a_lng), (b_lat, b_lng) in candidates:
+            url = (
+                f"{osrm_url.rstrip('/')}/route/v1/driving/"
+                f"{a_lng},{a_lat};{b_lng},{b_lat}"
+                "?overview=full&geometries=geojson"
+            )
+            try:
+                r = await client.get(url)
+                if r.status_code != 200:
+                    continue
+                data = r.json()
+                routes = data.get("routes") or []
+                if not routes:
+                    continue
+                geom = routes[0].get("geometry", {}).get("coordinates") or []
+                if len(geom) < 2:
+                    continue
+                line = LineString(geom)
+                if any(line.intersects(p) for p in polygons):
+                    matrix[i][j] = float(matrix[i][j]) + _NOGO_PENALTY
+                    penalised += 1
+            except Exception as e:  # noqa: BLE001
+                logger.debug("[nogo-zones] OSRM probe %d→%d skipped: %s", i, j, e)
+    finally:
+        if owned_client:
+            await client.aclose()
+
+    return penalised

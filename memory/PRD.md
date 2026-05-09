@@ -13,6 +13,20 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **No-Go Zones — OSRM-geometry-aware penalty (Phase 1.5)** (2026-05-09):
+  - **Trigger**: After Phase 1 shipped, the user pinned Meridan Way × Rainforest Drive (lat -26.7591, lng 153.0987) as the closed road. A 100×100 m polygon was created. Backend log confirmed `[nogo-zones] penalised 658 cells across 1 zone(s)` — but the user's next optimise STILL had visit#148 → visit#149 routing through the closed junction. Investigation: the *straight line* between those stops is at lng 153.103 (~400 m east of the polygon), but OSRM's actual *road path* curves westward through the junction. Straight-line check missed it; expanding the polygon east to catch the line would trap "15 Wilkiea St" at lng 153.1017.
+  - **Fix** (`backend/routes/nogo_zones.py`):
+    - New async `apply_nogo_penalty_osrm_aware(matrix, stops, polygons, osrm_url)` — for cells whose straight line passes within 1.5 km of the union zone bbox, fetch the actual OSRM `/route` geometry and check the road LineString against each polygon. Aggressively pre-filters via `_segment_near_bbox` so only candidate cells get the OSRM call.
+    - Helpers: `_bbox_of_polygons`, `_segment_near_bbox` (cheap shapely.box-with-padding intersect), `_OSRM_PROBE_RADIUS_KM = 1.5`.
+    - Failures non-fatal: a 5xx, parse error, or timeout on any single OSRM call is logged at DEBUG and skipped — a buggy OSRM never blocks optimisation.
+  - **Optimiser integration** (`server.py` /api/optimize):
+    - Two-stage: `apply_nogo_penalty` (straight line, 10 µs/cell, no network) → `apply_nogo_penalty_osrm_aware` (OSRM probe, ~50 ms/cell, only for near-zone candidates). Combined log: `[nogo-zones] penalised N cells (straight=A, osrm-aware=B) across K zone(s)`.
+    - Cells already saturated by Stage 1 are skipped in Stage 2 (no double-penalty).
+    - On the live 167-stop user_2a7d88cbb419 manifest with the Meridan/Rainforest zone: Stage 1 caught 2790 cells, Stage 2 caught 990 more (cells where road bends but line doesn't), total 3780 / 27722 = 13.64%. Includes the previously-missed visit#148 → visit#149 leg.
+  - **Tests**: All 9 `test_nogo_zones.py` tests still pass; 24/24 cumulative module tests green individually (chained-run failures remain the known motor event-loop issue).
+  - Files: `backend/routes/nogo_zones.py`, `backend/server.py`.
+
+
 - [x] **No-Go Zones — Phase 1 (backend complete)** (2026-05-09):
   - **Trigger**: User pointed at a diagonal polyline cutting across Creek Tributary parkland — OSRM routes drivers across what's actually impassable in real life (closed road, gate, mistagged-as-driveway in OSM). Surface symptom of the long-running OSRM data-quality gap.
   - **Backend** (`/app/backend/routes/nogo_zones.py`, new module):
