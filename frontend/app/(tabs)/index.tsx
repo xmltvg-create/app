@@ -280,6 +280,39 @@ export default function RouteScreen() {
     });
   }, []);
 
+  const handleNogoZoneClick = useCallback((id: string, name: string) => {
+    // Confirm-then-delete. Driver may tap a red zone by accident while
+    // panning; the confirm step prevents accidental removal.
+    Alert.alert(
+      'Remove No-Go Zone?',
+      name ? `Delete "${name}"?\nThe optimizer will no longer avoid this area.` : 'The optimizer will no longer avoid this area.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning); } catch {}
+            try {
+              const headers = await getAuthHeaders();
+              const r = await fetch(`${BACKEND_URL}/api/nogo-zones/${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+                headers,
+              });
+              if (!r.ok) {
+                Alert.alert('Block Road', `Could not remove zone (HTTP ${r.status})`);
+                return;
+              }
+              await loadNogoZones();
+            } catch (e: any) {
+              Alert.alert('Block Road', e?.message || 'Network error');
+            }
+          },
+        },
+      ]
+    );
+  }, [loadNogoZones]);
+
   useEffect(() => { void loadNogoZones(); }, [loadNogoZones]);
   const lastAlertFetch = useRef<number>(0);
   const alertCheckInterval = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -3360,6 +3393,7 @@ export default function RouteScreen() {
           onStopClick={handleMapStopClick}
           onMapReady={() => { setIsMapReady(true); mapRef.current?.setNogoZones(nogoZones); }}
           onBlockRoadTap={handleBlockRoadTap}
+          onNogoZoneClick={handleNogoZoneClick}
           onLassoComplete={(stopIds: string[], polygon: number[][]) => {
             if (stopIds.length > 0) {
               const alreadySelectedIds = new Set(drawnSections.flatMap(s => s.stopIds));

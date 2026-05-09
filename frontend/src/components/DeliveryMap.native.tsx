@@ -88,6 +88,10 @@ interface DeliveryMapProps {
    *  Parent should POST /api/nogo-zones/from-point with the lat/lng,
    *  refresh the zone list, and call `setNogoZones(...)` on the ref. */
   onBlockRoadTap?: (lat: number, lng: number) => void;
+  /** Fired when the driver taps an existing red no-go-zone polygon
+   *  (only when not in lasso/block-road mode). Parent typically shows
+   *  a confirm dialog and calls DELETE /api/nogo-zones/{id}. */
+  onNogoZoneClick?: (id: string, name: string) => void;
   drawingMode?: boolean;
   speed?: number | null;
   etaMinutes?: number | null;
@@ -489,6 +493,18 @@ function setNogoZones(zones){
     map.addSource('nogo-zones',{type:'geojson',data:fc});
     map.addLayer({id:'nogo-zones-fill',type:'fill',source:'nogo-zones',paint:{'fill-color':'#dc2626','fill-opacity':0.28}});
     map.addLayer({id:'nogo-zones-line',type:'line',source:'nogo-zones',paint:{'line-color':'#dc2626','line-width':2,'line-dasharray':[3,2],'line-opacity':0.95}});
+    // Layer-specific click on the fill polygon → delete prompt. Layer
+    // hits are reliable on Android WebView (the same mechanism powers
+    // the stop-icon click handler), unlike generic map clicks.
+    map.on('click','nogo-zones-fill',function(e){
+      if(_drawActive || _blockRoadActive) return;  // don't conflict with active draw modes
+      if(e.features && e.features[0]) {
+        post({type:'nogoZoneClick', id: e.features[0].properties.id, name: e.features[0].properties.name||''});
+      }
+    });
+    // Hand cursor on hover so the polygon feels tappable.
+    map.on('mouseenter','nogo-zones-fill',function(){map.getCanvas().style.cursor='pointer';});
+    map.on('mouseleave','nogo-zones-fill',function(){map.getCanvas().style.cursor='';});
   } else {
     map.getSource('nogo-zones').setData(fc);
   }
@@ -1775,6 +1791,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     followDriver, onStopClick, onCameraIdle, onMapReady,
     onLassoComplete, drawingMode,
     onBlockRoadTap,
+    onNogoZoneClick,
     speed, etaMinutes, distanceRemaining, nextTurn, nextStopCoord, nextStopColor,
     routeIsPreview = false,
   } = props;
@@ -2121,6 +2138,9 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
             onBlockRoadTap?.(msg.lat, msg.lng);
           }
           break;
+        case 'nogoZoneClick':
+          if (msg.id) onNogoZoneClick?.(msg.id, msg.name || '');
+          break;
         case 'cameraIdle':
           onCameraIdle?.({ lng: msg.lng, lat: msg.lat }, msg.zoom);
           // Piggy-back on the same idle event to refresh house numbers.
@@ -2134,7 +2154,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
           break;
       }
     } catch {}
-  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete, onBlockRoadTap, fetchHouseNumbersForCamera]);
+  }, [onMapReady, onStopClick, onCameraIdle, onLassoComplete, onBlockRoadTap, onNogoZoneClick, fetchHouseNumbersForCamera]);
 
   // RN-level touch capture for lasso drawing (bypasses WebView touch blocking)
   const drawingActiveRef = useRef(false);
