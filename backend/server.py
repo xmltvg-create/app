@@ -6028,7 +6028,7 @@ def _relocate_stop_haversine(
 
 
 def _iterative_haversine_tighten(
-    seq: List[dict], max_passes: int = 10
+    seq: List[dict], max_passes: int = 50
 ) -> Tuple[List[dict], List[Dict[str, Any]]]:
     """Repeatedly relocate the worst cluster spike (largest `extra_km`) on
     `seq` until `detect_cluster_spikes` returns empty (route is visually
@@ -6038,6 +6038,16 @@ def _iterative_haversine_tighten(
     already clean. The original list is not mutated. Use this for the
     pure-geometric pass; pair with `_osrm_verify_relocation` to make sure
     the cleaned route also wins on driving time.
+
+    `max_passes=50` is a *ceiling*, not a target — the loop's natural exit
+    is the no-improvement break at line ~`after_km >= before_km` below.
+    Earlier the cap was 10, but a 168-stop dense urban manifest can
+    legitimately produce 20–30 spikes (different micro-clusters spike
+    independently), so the auto-tighten was leaving visible zig-zags on
+    the screen even though the algorithm could keep going. 50 is well
+    above any realistic spike count and still bounds runtime
+    pathologically (each pass is O(n²) on the 168×168 reroute, ~28 k ops,
+    ×50 = 1.4 M ops — still <100 ms on the prod box).
     """
     moves: List[Dict[str, Any]] = []
     current = list(seq)
