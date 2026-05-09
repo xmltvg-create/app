@@ -4823,6 +4823,23 @@ async def optimize_route(
     all_user_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
     completed_stops = [s for s in all_user_stops if s.get("completed")]
     stops = [s for s in all_user_stops if not s.get("completed")]
+
+    # ── AUDIT 1: raw input + super-node proxy ────────────────────────────
+    # Counts unique (lat, lng) — this is what PyVRP's super-node grouper
+    # SHOULD collapse to. If `unique_coords == raw_pending` even though
+    # the route contains multi-parcel addresses, super-node clustering
+    # is broken and PyVRP will compute a matrix N times larger than
+    # needed (with zero-cost legs that the algorithm has to ignore).
+    _audit_unique_coords = len({
+        (round(s["latitude"], 6), round(s["longitude"], 6))
+        for s in stops if s.get("latitude") is not None and s.get("longitude") is not None
+    })
+    logger.info(
+        "AUDIT[/optimize] raw_pending=%d raw_completed=%d unique_coords=%d "
+        "(if unique_coords==raw_pending with sibling parcels present, "
+        "super-node clustering is broken)",
+        len(stops), len(completed_stops), _audit_unique_coords,
+    )
     
     if len(stops) < 2:
         return {"message": "Need at least 2 stops to optimize", "stops": stops + completed_stops, "algorithm": "none"}
@@ -4939,6 +4956,31 @@ async def optimize_route(
         )
 
     reasoning = ""
+
+    # ── AUDIT 2: matrix sanity ───────────────────────────────────────────
+    # If the OSRM matrix is broken (all zeros, NaN-like ints, missing
+    # row), every solver downstream will produce an arbitrary tour because
+    # they think every leg is free. Sample row 0 first 5 cols + the
+    # source provenance ("road" via OSRM, "haversine" fallback, "cached",
+    # etc.). If you see all zeros here, OSRM is dead and we silently fell
+    # back to crow-flies — which IS the patchy/zig-zag symptom.
+    try:
+        _audit_dim = len(distance_matrix) if distance_matrix else 0
+        _audit_row0 = (
+            list(distance_matrix[0][:5]) if _audit_dim > 0 else []
+        )
+        _audit_dur = (
+            list(duration_matrix[0][:5])
+            if duration_matrix and len(duration_matrix) > 0 else None
+        )
+        logger.info(
+            "AUDIT[/optimize] matrix dim=%dx%d source=%s row0[:5]=%s duration_row0[:5]=%s "
+            "(all zeros ⇒ matrix is broken, solver tour will be arbitrary)",
+            _audit_dim, _audit_dim, distance_source,
+            _audit_row0, _audit_dur,
+        )
+    except Exception as _e:
+        logger.warning("AUDIT[/optimize] matrix sample failed: %s", _e)
     
     # ========== HUB-BASED SEGMENTED OPTIMIZATION ==========
     # If hubs are provided, use segmented optimization
@@ -5922,6 +5964,20 @@ async def optimize_route(
     # Include cluster overlay data when cluster_first is used
     if algorithm_used == "cluster_first" and cluster_info:
         response_body["clusters"] = cluster_info
+
+    # ── AUDIT 3: outbound sequence ───────────────────────────────────────
+    # The exact ID order this response will deliver to the device. Pair
+    # this with the frontend "AUDIT API RX" log: if the two arrays differ,
+    # something between FastAPI's JSON encoder and the React state set is
+    # re-shuffling. If they match but the polyline still draws wrong,
+    # the bug is in the polyline-coord builder (the array-iteration order
+    # vs `order` field mismatch we already chased once).
+    logger.info(
+        "AUDIT[/optimize] TX algorithm=%s sequence_first5=%s "
+        "(if frontend RX differs, transit is re-shuffling)",
+        algorithm_used,
+        [s["id"] for s in all_output_stops[:5] if s.get("id")],
+    )
     return response_body
 
 

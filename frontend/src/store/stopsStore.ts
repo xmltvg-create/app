@@ -623,6 +623,19 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       }
 
       const result: OptimizeResult = await response.json();
+      // ── AUDIT 4: API RX ──────────────────────────────────────────────
+      // Pair this with backend "AUDIT[/optimize] TX" log to prove the
+      // wire-level array order is preserved end-to-end. If the two first-5
+      // arrays differ, transit is re-shuffling (FastAPI's JSON encoder,
+      // ngrok, Metro's hot-reload bundler proxy — any of them could in
+      // theory). Empirically these are stable, but keeping the parity
+      // check makes future regressions instantly diagnosable.
+      console.log(
+        '[AUDIT API RX]',
+        Array.isArray(result?.stops)
+          ? result.stops.slice(0, 5).map((s: any) => s?.id)
+          : result,
+      );
       // Merge: result.stops includes both optimized incomplete + completed stops from backend.
       // Cluster warnings are surfaced post-solve by the backend's spike detector;
       // banner UIs read them from the store.

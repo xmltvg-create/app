@@ -459,6 +459,20 @@ export default function RouteScreen() {
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         .map((stop) => `${stop.longitude},${stop.latitude}`)
         .join(';');
+
+      // ── AUDIT 5: line-draw order ─────────────────────────────────────
+      // Pair this with [AUDIT API RX] to confirm the polyline draws in
+      // the order the API delivered. If RX = [A,B,C,D,E] but DRAW =
+      // [C,A,E,B,D] the frontend is sorting the array by the locked
+      // original_sequence (or sequence_number) before drawing. After
+      // the explicit `.sort((a,b) => a.order - b.order)` above the two
+      // arrays MUST agree by construction — this log is a tripwire so
+      // any future hand-edit that drops the sort surfaces immediately.
+      const _drawOrder = [...stops]
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .slice(0, 5)
+        .map((s) => s.id);
+      console.log('[AUDIT LINE DRAW]', _drawOrder);
       
       const response = await fetch(`${BACKEND_URL}/api/directions?coordinates=${coordinates}`);
       if (!response.ok) {
