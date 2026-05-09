@@ -7098,6 +7098,23 @@ def _run_algorithm_benchmark(algo_id: str, stops: List[dict], distance_matrix: L
             else:
                 indices = lkh_tsp_solve(distance_matrix, depot=start_index)
                 optimized = [stops[i] for i in indices]
+        elif algo_id == "pyvrp":
+            # PyVRP HGS — same engine the production /api/optimize uses by
+            # default. Was missing from the benchmark dispatcher, which made
+            # it show up in the demo report as "Unknown algorithm: pyvrp".
+            if not PYVRP_AVAILABLE:
+                error = f"pyvrp not available: {PYVRP_IMPORT_ERROR}"
+            else:
+                time_limit = max(2.0, min(8.0, 2.0 + len(stops) / 40))
+                coords = [(float(s.get("lng", 0.0)), float(s.get("lat", 0.0))) for s in stops]
+                indices = pyvrp_tsp_solve(
+                    distance_matrix,
+                    depot=start_index,
+                    time_limit_seconds=time_limit,
+                    seed=42,
+                    coordinates=coords,
+                )
+                optimized = [stops[i] for i in indices]
         elif algo_id == "vroom_lkh_3opt":
             # Full pipeline: VROOM -> LKH-3 -> 3-opt (the production chain)
             if not VROOM_AVAILABLE:
