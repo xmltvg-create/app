@@ -3347,10 +3347,11 @@ export default function RouteScreen() {
           `clusterWarnings` is empty. Only shown during planning so it doesn't
           obstruct the immersive nav UI.
 
-          `left` is bound to the animated `sidebarWidth` (+ 8 px gap) so the
-          banner floats over the MAP, never over the sidebar header. The
-          chevron-back / collapse handle lives at the top of the sidebar
-          and was being completely obscured when 24 detour stops fired. */}
+          Wrap is full screen width with `pointerEvents="box-none"` so taps
+          fall through to the chevron-back / sidebar collapse handle. The
+          banner itself uses `marginLeft: COLLAPSED_WIDTH + 12` to skip
+          the chevron column, so an open sidebar (320 px) doesn't push
+          the banner off-screen the way `left: sidebarWidth` did. */}
       {viewMode === 'planning' && (
         <Animated.View
           pointerEvents="box-none"
@@ -3358,8 +3359,6 @@ export default function RouteScreen() {
             styles.clusterWarningsWrap,
             {
               top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8),
-              left: sidebarWidth,
-              paddingLeft: 8,
             },
           ]}
         >
@@ -4198,7 +4197,14 @@ const styles = StyleSheet.create({
   },
   clusterWarningsWrap: {
     position: 'absolute',
+    // Wrap is full-width. The banner children skip the chevron column via
+    // the wrap's `paddingLeft: 56` (sidebar collapsed width). When the
+    // sidebar is open at 320 px the banner overlays the sidebar — that's
+    // intentional, since the banner has a higher zIndex (9000 > sidebar's
+    // 10) and is more important to surface than the sidebar contents
+    // during the moments cluster warnings are firing.
     left: 0, right: 0,
+    paddingLeft: 56,
     zIndex: 9000,
     elevation: 9,
   },
