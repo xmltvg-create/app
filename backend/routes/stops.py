@@ -830,3 +830,73 @@ async def ml_data_readiness(current_user=Depends(_current_user)):
         "route_history_archives": archives,
         "as_of": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@router.post("/stops/recover-sharpie-marks")
+async def recover_sharpie_marks(request: Request, current_user=Depends(_current_user)):
+    """One-tap sharpie recovery.
+
+    Re-runs the deterministic `vroom_lkh_3opt` solver against the user's
+    current pending stops (via internal HTTP self-call so we inherit the
+    full matrix-building / OSRM / nogo-zone pipeline), then writes
+    `original_sequence` and `sequence_number` from the resulting order.
+
+    Use case: a CSV re-import or accidental wipe cleared the sharpie
+    marks. Because VROOM+LKH is deterministic for identical inputs, the
+    re-run reproduces the exact sequence the driver had at the last
+    optimise — recovering the physical-parcel-to-digital-stop binding
+    without any user effort.
+    """
+    import httpx  # noqa: WPS433
+    from server import db  # noqa: WPS433
+    from pymongo import UpdateOne  # noqa: WPS433
+
+    auth_header = request.headers.get("Authorization", "")
+    cookie_header = request.headers.get("Cookie", "")
+    if not auth_header and not cookie_header:
+        raise HTTPException(status_code=401, detail="No auth context to forward")
+
+    base = "http://localhost:8001"
+    fwd_headers = {"Content-Type": "application/json"}
+    if auth_header:
+        fwd_headers["Authorization"] = auth_header
+    if cookie_header:
+        fwd_headers["Cookie"] = cookie_header
+
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            r = await client.post(
+                f"{base}/api/optimize",
+                headers=fwd_headers,
+                json={"algorithm": "vroom_lkh_3opt"},
+            )
+            r.raise_for_status()
+            data = r.json()
+    except httpx.HTTPError as e:
+        logger.warning("[recover-sharpie-marks] optimize self-call failed: %s", e)
+        raise HTTPException(status_code=502, detail=f"Optimize failed: {e}")
+
+    sequence = data.get("optimized_stops") or data.get("stops") or []
+    ids = [s.get("id") for s in sequence if s.get("id")]
+    if not ids:
+        raise HTTPException(status_code=404, detail="No stops to restore")
+
+    ops = [
+        UpdateOne(
+            {"id": sid, "user_id": current_user.user_id},
+            {"$set": {"original_sequence": i + 1, "sequence_number": i + 1, "order": i}},
+        )
+        for i, sid in enumerate(ids)
+    ]
+    result = await db.stops.bulk_write(ops, ordered=False)
+    logger.info(
+        "[recover-sharpie-marks] user=%s restored=%d/%d (algorithm=%s)",
+        current_user.user_id, result.modified_count, len(ids), data.get("algorithm"),
+    )
+    return {
+        "restored": result.modified_count,
+        "matched": result.matched_count,
+        "total": len(ids),
+        "algorithm": data.get("algorithm"),
+        "first5_ids": ids[:5],
+    }
