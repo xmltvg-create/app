@@ -494,13 +494,10 @@ function setNogoZones(zones){
   }
   post({type:'log',msg:'setNogoZones: '+(zones||[]).length+' zone(s)'});
 }
-map.on('click', function(e){
-  if(!_blockRoadActive) return;
-  // Don't fire while lasso draw is active.
-  if(_drawActive) return;
-  _blockRoadActive = false;  // single-shot — RN re-arms after server confirms
-  post({type:'blockRoadTap', lat:e.lngLat.lat, lng:e.lngLat.lng});
-});
+// NOTE: the map.on('click', ...) handler that drives "block road" mode is
+// registered later (alongside the other map.on listeners, after map is
+// instantiated). Doing it here at parse time would throw ReferenceError
+// because map does not exist yet, killing the entire WebView bundle.
 
 // ── (5) Route Ghosting — Turf.js line-slice with monotonic progress ───────
 // Splits the full route into completed (gray) and upcoming (primary blue)
@@ -1177,6 +1174,18 @@ function initLayers() {
   map.addSource('lasso',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[]}}});
   map.addLayer({id:'lasso-line',type:'line',source:'lasso',paint:{'line-color':'#f97316','line-width':3,'line-dasharray':[4,3],'line-opacity':0.9},layout:{'line-join':'round','line-cap':'round','visibility':'none'}});
   map.addLayer({id:'lasso-fill',type:'fill',source:'lasso',paint:{'fill-color':'#f97316','fill-opacity':0.12},layout:{'visibility':'none'}});
+
+  // ── No-Go zone tap-to-block click handler ────────────────────────────────
+  // Registered AFTER map exists. Single-shot: when RN flips
+  // _blockRoadActive to true via the setBlockRoadMode message, the next
+  // map click posts back the lat/lng and clears the flag (RN re-arms after
+  // the server confirms the new zone). Skipped while lasso draw is active.
+  map.on('click', function(e){
+    if (!_blockRoadActive) return;
+    if (typeof _drawActive !== 'undefined' && _drawActive) return;
+    _blockRoadActive = false;
+    post({type:'blockRoadTap', lat:e.lngLat.lat, lng:e.lngLat.lng});
+  });
 
   // ── Lasso drawing via HTML overlay (reliable on Android WebView) ──────────
   var _overlay = document.getElementById('draw-overlay');
