@@ -4964,19 +4964,25 @@ async def optimize_route(
     # source provenance ("road" via OSRM, "haversine" fallback, "cached",
     # etc.). If you see all zeros here, OSRM is dead and we silently fell
     # back to crow-flies — which IS the patchy/zig-zag symptom.
+    #
+    # Note: `distance_source` is assigned later inside the per-algorithm
+    # branch, so at this point in the function it may not yet be defined
+    # — we use locals().get() to read it safely. The same applies to
+    # `duration_matrix` on the haversine-only fallback path.
     try:
         _audit_dim = len(distance_matrix) if distance_matrix else 0
         _audit_row0 = (
             list(distance_matrix[0][:5]) if _audit_dim > 0 else []
         )
+        _dur = locals().get("duration_matrix")
         _audit_dur = (
-            list(duration_matrix[0][:5])
-            if duration_matrix and len(duration_matrix) > 0 else None
+            list(_dur[0][:5]) if _dur and len(_dur) > 0 else None
         )
+        _audit_src = locals().get("distance_source", "unset-at-audit-time")
         logger.info(
             "AUDIT[/optimize] matrix dim=%dx%d source=%s row0[:5]=%s duration_row0[:5]=%s "
             "(all zeros ⇒ matrix is broken, solver tour will be arbitrary)",
-            _audit_dim, _audit_dim, distance_source,
+            _audit_dim, _audit_dim, _audit_src,
             _audit_row0, _audit_dur,
         )
     except Exception as _e:
