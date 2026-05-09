@@ -13,6 +13,19 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Verified vs Emergent support investigation** (2026-05-09):
+  - User received an external email prescribing 3 code changes. Pushed back with verifiable contradictions; user forwarded my evidence to support@emergent.sh; support's reply confirmed all three pushbacks:
+    1. OSRM is the active matrix source (no haversine fallback fired this session). Audit log: `OSRM matrix CACHE HIT (167 stops, key=b63e9afdf60db696)` and `row0[:5]=[0.0, 53.97, 54.36, 54.97, 54.88]` (real road km).
+    2. `_global_two_opt_pass` (server.py:3395) **already** runs a 3-phase pipeline (or-opt-1 → 2-opt → **3-opt polish for ≥150 stops** at line 3497 via `three_opt_improve` at server.py:3988). `max_iterations` is doubled 3 → 6 for large routes at line 3414. The email's "add 3-opt for 150+ stops" was redundant.
+    3. `detect_cluster_spikes` thresholds were already tuned tonight (`spike_ratio=0.5`, `min_detour_km=0.10`, was 0.3/0.15). Banner convergence trajectory verified by support: raw=1→0, raw=7→3, raw=5→1, raw=10→4, raw=9→2, raw=3→0 (final). Lowering the threshold further would re-introduce false positives.
+  - Quote from support: *"The optimizer is at the local minimum — no further single-stop relocation can improve remaining warnings. Agent trajectory: no loops and no wasteful consumption — productive, targeted code changes throughout."*
+  - **Deployment heads-up from support** (NOT for preview, only when going to prod):
+    - `MONGO_URL` in `.env` is `mongodb://localhost:27017` — production needs the Atlas connection string.
+    - `OSRM_URL` in `.env` is `http://localhost:5000` — production needs to route through `OSRM_URL_PROD` (`https://pathpilot-osrm.fly.dev` is already configured as fallback).
+    - LKH-3 binary is at a local path and will need recompilation if the container resets.
+    - Timefold/JPype solver requires `JAVA_HOME` set in the deployment environment.
+
+
 - [x] **Sharpie-Lock → Live-Re-Stamp contract change** (2026-05-09):
   - **Trigger**: User reported "when optimisation the pins stay the same" — the Sharpie-marker badges (locked `original_sequence` from first confirm) felt stuck while the polyline danced around the map. The original lock contract assumed drivers wrote permanent box numbers and wanted them stable forever; in practice they re-optimised mid-shift and the frozen numbers just confused them.
   - **Fix**:
