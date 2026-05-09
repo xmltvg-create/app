@@ -367,17 +367,24 @@ export default function VanScanScreen() {
             {match.pinNumber}
           </Text>
           {/* Sibling sub-text — only present when other parcels share this
-             address. Uses the same zone text colour as the badge so it
-             integrates without introducing alarm/warning chrome (per spec:
-             elegant, no warning colors). Hidden entirely when no siblings. */}
+             address. Same font size as the primary stop number so the
+             driver sees ALL parcels for this address with equal weight
+             (auto-shrinks to fit when there are many siblings). */}
           {match.siblings.length > 0 && (
-            <Text
-              style={[styles.matchSiblings, { color: match.zone.textHex }]}
-              numberOfLines={2}
-              data-testid={`van-scan-match-siblings-${match.pinNumber}`}
-            >
-              Also at this address: {match.siblings.join(', ')}
-            </Text>
+            <>
+              <Text style={[styles.matchSiblingsLabel, { color: match.zone.textHex }]}>
+                ALSO AT THIS ADDRESS
+              </Text>
+              <Text
+                style={[styles.matchSiblings, { color: match.zone.textHex }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.35}
+                data-testid={`van-scan-match-siblings-${match.pinNumber}`}
+              >
+                {match.siblings.join(', ')}
+              </Text>
+            </>
           )}
           <View style={styles.zoneChip}>
             <Ionicons name="cube" size={20} color={match.zone.textHex} />
@@ -521,18 +528,24 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   matchSiblings: {
-    // Quiet sub-text directly under the giant pin number — same colour as
-    // the badge so it reads as part of the same block, not an alarm.
-    // Tabular nums keep "124, 125" aligned regardless of digit count.
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-    opacity: 0.82,
-    marginTop: 2,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    textAlign: 'center',
+    // Same massive size as `matchSeqNum` so all numbers for this address
+    // read with equal weight — the driver can't miss a sibling parcel.
+    // `adjustsFontSizeToFit` (set on the <Text>) shrinks long lists like
+    // "47, 89, 113, 124" so they always fit on one line within the badge.
+    fontSize: 132,
+    fontWeight: '900',
+    letterSpacing: -4,
+    lineHeight: 138,
     fontVariant: ['tabular-nums'],
+    paddingHorizontal: 8,
+    textAlign: 'center',
+  },
+  matchSiblingsLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 4,
+    opacity: 0.75,
+    marginTop: 2,
   },
   zoneChip: {
     flexDirection: 'row',
