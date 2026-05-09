@@ -13,6 +13,30 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Outlier Guardrail — flag mis-geocoded stops before they poison the optimiser** (2026-05-09):
+  - **Trigger**: User reported "patchy / zig-zag" optimised route. 5-layer audit logging proved PyVRP, super-node clustering, and the polyline render were all correct. Smoking gun in OSRM logs: every optimise call ended with `139.50882,-20.712065` — Mount Isa, **1537 km** from the Sunshine Coast cluster of 167 stops. Address: `5 Heritage Lane (New estate Directly off sunset drive, little mountain) LITTLE MOUNTAIN QLD 4551` — Mapbox latched onto "little mountain" in the parenthetical instead of the suburb on the next line.
+  - **Backend** (`/app/backend/routes/stops.py`):
+    - `GET /api/stops/outliers?threshold_km=50` → `{ centroid, threshold_km, total_stops, outliers[] }`. Centroid is **median** lat/lng (robust estimator — itself unaffected by the outliers it's looking for). Returns empty `outliers` when fewer than 3 coords (median undefined). Each outlier carries `id`, `address`, `name`, `latitude`, `longitude`, `distance_km`, `completed`. Sorted by distance descending so the worst is rendered at the top of the modal.
+    - `POST /api/stops/outliers/remove` (body `{stop_ids: [...]}`) → bulk-deletes scoped to `current_user.user_id` (forged ids of other users are rejected at the query level), then reindexes `order` contiguously the same way `DELETE /stops/{id}` does. Returns `{deleted_count, remaining_count}`.
+    - Inlined `_haversine_km` and `_median` helpers (no extra haversine import) keep the sweep O(n) on a 1000-stop manifest.
+  - **Frontend store** (`stopsStore.ts`):
+    - New `outlierReport` state (`OutlierReport | null`), refreshed automatically after every `fetchStops()` when the manifest has ≥3 stops. Failed sweeps leave the previous report intact so a transient 5xx can't make a banner flicker.
+    - `removeOutliers(ids)` does an **optimistic local prune** (banner disappears instantly) then re-fetches stops to pick up the contiguous `order` reindex from the server.
+  - **Frontend UI** (`OutlierWarningBanner.tsx`):
+    - Red banner sits ABOVE the amber `ClusterWarningsBanner` during planning. Title: "X stops far from your route", subtitle: "Worst is N km away — likely a wrong geocode".
+    - "Review" opens a slide-up modal with each outlier (distance badge + name + address) and a per-row "Remove" button + a single "Remove all N far stops" CTA. Same `setResumeToast` callback as the cluster banner — successful removals surface as a 2-second ambient toast ("Removed 1 far stop") instead of a modal alert.
+  - **Tests** (`test_outlier_guardrail.py`, 7 cases, all green):
+    - Helper math (`_haversine_km` Sunshine→Mt Isa = 1450-1700 km; `_median` of even/odd/empty)
+    - Outlier detection flags one Mount Isa stop among 5 Sunshine Coast stops
+    - No outliers in a tight cluster
+    - Empty `outliers` when fewer than 3 stops
+    - Bulk remove + contiguous reindex (5 of 7 remain with `order` 0..4)
+    - Pydantic `min_length=1` rejects an empty `stop_ids` payload (422)
+    - Forged ids belonging to other users yield `deleted_count=0` (security regression)
+  - **Live DB validation**: At ship time the active driver had **1 outlier** detected: `2906f5f7…` at order=167, 1537 km from the median centroid (-26.7778, 153.0971). The next time they tap Optimise the red banner will appear so they can purge it without a CSV reimport.
+  - Files: `backend/routes/stops.py`, `frontend/src/store/stopsStore.ts`, `frontend/src/components/OutlierWarningBanner.tsx` (new), `frontend/app/(tabs)/index.tsx`, `backend/tests/test_outlier_guardrail.py` (new).
+
+
 - [x] **Polyline traces `order` (live optimal), pin badges keep `original_sequence` (Sharpie lock)** (2026-05-09):
   - User report: "Optimization route has visually reverted to a 'patchy' / zig-zag state on the map. This regression occurred immediately after we implemented the immutable original_sequence (Sharpie Marker) lock."
   - **Root-cause audit (3-layer)**:

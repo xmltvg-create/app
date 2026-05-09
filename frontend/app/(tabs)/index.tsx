@@ -38,6 +38,7 @@ import { stopPinNumber } from '../../src/utils/stopPinNumber';
 import { decimateBreadcrumb, BREADCRUMB_DECIMATE_THRESHOLD } from '../../src/utils/decimateBreadcrumb';
 import { saveBreadcrumb, loadBreadcrumb, clearBreadcrumb } from '../../src/utils/breadcrumbStorage';
 import { ClusterWarningsBanner } from '../../src/components/ClusterWarningsBanner';
+import { OutlierWarningBanner } from '../../src/components/OutlierWarningBanner';
 import { UnconfirmedNumbersBanner } from '../../src/components/UnconfirmedNumbersBanner';
 import BenchmarkModal from '../../src/components/route/BenchmarkModal';
 import { DeliveryMap, DeliveryMapRef, DeliveryStop, DriverLocation } from '../../src/components/DeliveryMap';
@@ -3276,6 +3277,7 @@ export default function RouteScreen() {
             },
           ]}
         >
+          <OutlierWarningBanner onSuccess={setResumeToast} />
           <ClusterWarningsBanner onSuccess={setResumeToast} />
           <UnconfirmedNumbersBanner />
         </Animated.View>

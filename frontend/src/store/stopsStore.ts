@@ -263,6 +263,29 @@ export interface RouteCharacteristics {
   complexity: string;
 }
 
+/** Geo-outlier flagged by `/api/stops/outliers`. A stop sitting more than
+ *  `threshold_km` from the median cluster centroid — overwhelmingly the
+ *  signature of a mis-geocoded address. The frontend banner reads this
+ *  shape and offers per-stop trash + "Remove all far stops" actions. */
+export interface OutlierStop {
+  id: string;
+  address: string;
+  name?: string;
+  latitude: number;
+  longitude: number;
+  /** Great-circle km from the median cluster centroid. */
+  distance_km: number;
+  completed: boolean;
+}
+
+export interface OutlierReport {
+  /** `null` when fewer than 3 stops have coordinates — median is undefined. */
+  centroid: { lat: number; lng: number } | null;
+  threshold_km: number;
+  total_stops: number;
+  outliers: OutlierStop[];
+}
+
 interface StopsStore {
   stops: Stop[];
   loading: boolean;
@@ -275,6 +298,12 @@ interface StopsStore {
   /** Cluster-spike warnings from the most recent optimise. Cleared after
    *  any successful tighten action so banners don't outlive their data. */
   clusterWarnings: ClusterWarning[];
+  /** Snapshot of `/api/stops/outliers` — stops too far from the median
+   *  cluster centroid to plausibly belong on this run. Refreshed on every
+   *  `fetchStops()` (best-effort: a failed call leaves prior outliers
+   *  intact, so a transient 5xx doesn't make a banner flicker). The UI
+   *  shows a red banner whenever `outliers.length > 0`. */
+  outlierReport: OutlierReport | null;
   /** Most recent optimize failure — cleared on every Optimise press.
    *  `status` is the HTTP code (401 for expired session, 5xx for solver
    *  errors, null for network/timeout). The screen reads this to render
@@ -324,6 +353,14 @@ interface StopsStore {
   /** Iteratively flatten every spike. Same OSRM verification as the singular
    *  endpoint. Updates `stops` and clears `clusterWarnings` on success. */
   tightenAllClusters: () => Promise<TightenResult | null>;
+  /** Refresh `outlierReport` from the backend. Best-effort: a failed call
+   *  leaves the previous report intact (no banner flicker on transient
+   *  network blips). Auto-fired by `fetchStops()` when the manifest has
+   *  >= 3 stops. */
+  fetchOutliers: (thresholdKm?: number) => Promise<OutlierReport | null>;
+  /** Bulk-delete the supplied outlier ids. Returns deleted count on success.
+   *  On success, clears `outlierReport.outliers` and refreshes `stops`. */
+  removeOutliers: (stopIds: string[]) => Promise<number | null>;
   clearStops: () => void;
   deleteAllStops: () => Promise<boolean>;
   archiveRoute: () => Promise<boolean>;
@@ -446,6 +483,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   recommendation: null,
   routeCharacteristics: null,
   clusterWarnings: [],
+  outlierReport: null,
   lastOptimizeError: null,
   lastFetchError: null,
   loadedStopIds: new Set<string>(),
@@ -482,6 +520,15 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         // Drain any queued offline actions now that we've proven connectivity + auth.
         // If the flush marks server-side changes, the next fetchStops will pick them up.
         flush(authFetch, BACKEND_URL).catch(() => {});
+        // Outlier sweep: only meaningful with at least 3 stops (median
+        // estimator needs the sample size, and a 1-2 stop manifest can't
+        // have a meaningful "centroid"). Fired non-blocking so a slow
+        // outlier endpoint never delays the list render.
+        if (Array.isArray(data) && data.length >= 3) {
+          get().fetchOutliers().catch(() => {});
+        } else {
+          set({ outlierReport: null });
+        }
       } else {
         // 401 here is the canonical "import succeeded but list is empty"
         // failure mode — the silent catch in the previous version dropped
@@ -714,6 +761,67 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       return null;
     } finally {
       set({ tighteningClusters: false });
+    }
+  },
+
+  fetchOutliers: async (thresholdKm = 50) => {
+    try {
+      const response = await authFetch(
+        `${BACKEND_URL}/api/stops/outliers?threshold_km=${encodeURIComponent(thresholdKm)}`,
+      );
+      if (!response.ok) {
+        // Don't clobber an existing report on a transient 5xx — the banner
+        // would flicker every poll. Log and bail.
+        console.warn('[fetchOutliers] non-OK', response.status);
+        return null;
+      }
+      const report: OutlierReport = await response.json();
+      set({ outlierReport: report });
+      return report;
+    } catch (error) {
+      console.error('Fetch outliers error:', error);
+      return null;
+    }
+  },
+
+  removeOutliers: async (stopIds: string[]) => {
+    if (!stopIds || stopIds.length === 0) return 0;
+    try {
+      const response = await authFetch(
+        `${BACKEND_URL}/api/stops/outliers/remove`,
+        { method: 'POST', body: JSON.stringify({ stop_ids: stopIds }) },
+        20_000,
+      );
+      if (!response.ok) {
+        console.warn('[removeOutliers] non-OK', response.status);
+        return null;
+      }
+      const result = await response.json();
+      // Optimistic local prune so the banner disappears instantly even if
+      // the backend roundtrip for the follow-up fetchStops is slow.
+      set((state) => ({
+        stops: state.stops.filter((s) => !stopIds.includes(s.id)),
+        outlierReport: state.outlierReport
+          ? {
+              ...state.outlierReport,
+              outliers: state.outlierReport.outliers.filter(
+                (o) => !stopIds.includes(o.id),
+              ),
+              total_stops: Math.max(
+                0,
+                state.outlierReport.total_stops - (result.deleted_count ?? 0),
+              ),
+            }
+          : null,
+      }));
+      // Refresh from the server to pick up the new contiguous `order`
+      // values (the backend reindexes on delete). Best-effort — the
+      // optimistic prune above already gives the user the right view.
+      get().fetchStops().catch(() => {});
+      return result.deleted_count ?? 0;
+    } catch (error) {
+      console.error('Remove outliers error:', error);
+      return null;
     }
   },
 

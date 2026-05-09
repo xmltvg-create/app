@@ -539,6 +539,174 @@ async def reorder_stops(request: Request, current_user=Depends(_current_user)):
     return {"message": "Stops reordered"}
 
 
+# ── Outlier guardrail ───────────────────────────────────────────────────
+#
+# A single mis-geocoded stop in the wrong country (e.g. an Australian
+# courier importing a CSV where one row resolved to "Central Park, NY")
+# silently nukes the next optimise: PyVRP dutifully draws a 3,000 km
+# polyline through the outlier and the driver's screen looks "patchy".
+# This endpoint flags outliers BEFORE they reach the solver, so the UI
+# can surface a red banner with one-tap removal.
+#
+# Centroid is the **median** lat/lng (not the mean) — a robust estimator
+# that doesn't itself get pulled toward the outliers it's meant to find.
+# Threshold defaults to 50 km, matching the same value baked into the
+# frontend banner copy. Any stop farther than `threshold_km` from the
+# median centroid is flagged.
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km. Inlined (no haversine import) so the
+    outlier sweep stays O(n) on a 1000-stop manifest without any extra
+    Python-level call overhead."""
+    from math import radians, sin, cos, asin, sqrt
+    rlat1, rlng1, rlat2, rlng2 = map(radians, (lat1, lng1, lat2, lng2))
+    dlat = rlat2 - rlat1
+    dlng = rlng2 - rlng1
+    a = sin(dlat / 2) ** 2 + cos(rlat1) * cos(rlat2) * sin(dlng / 2) ** 2
+    return 2 * 6371.0088 * asin(sqrt(a))
+
+
+def _median(values: List[float]) -> float:
+    s = sorted(values)
+    n = len(s)
+    if n == 0:
+        return 0.0
+    if n % 2:
+        return s[n // 2]
+    return (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+@router.get("/stops/outliers")
+async def detect_outliers(
+    threshold_km: float = Query(50.0, ge=1.0, le=20000.0),
+    current_user=Depends(_current_user),
+):
+    """Flag stops sitting >`threshold_km` from the median cluster centroid.
+
+    Returns:
+        {
+          "centroid": {"lat": ..., "lng": ...} | null,
+          "threshold_km": 50.0,
+          "total_stops": 163,
+          "outliers": [
+            {"id": "...", "address": "...", "name": "...",
+             "latitude": 40.75, "longitude": -73.99,
+             "distance_km": 2740.5, "completed": false}
+          ]
+        }
+
+    `outliers` sorted by distance descending so the worst offenders are
+    rendered at the top of the review modal. If fewer than 3 stops have
+    coordinates we return an empty `outliers` list — the median estimator
+    is meaningless on such a small sample and a single legitimate stop in
+    a 2-stop manifest would otherwise look like an "outlier".
+    """
+    from server import db  # noqa: WPS433
+
+    docs = await db.stops.find(
+        {"user_id": current_user.user_id},
+        {"_id": 0, "id": 1, "address": 1, "name": 1, "latitude": 1,
+         "longitude": 1, "completed": 1, "order": 1},
+    ).to_list(5000)
+
+    coords = [
+        (d.get("latitude"), d.get("longitude"))
+        for d in docs
+        if isinstance(d.get("latitude"), (int, float))
+        and isinstance(d.get("longitude"), (int, float))
+    ]
+    total_stops = len(docs)
+
+    if len(coords) < 3:
+        return {
+            "centroid": None,
+            "threshold_km": threshold_km,
+            "total_stops": total_stops,
+            "outliers": [],
+        }
+
+    clat = _median([c[0] for c in coords])
+    clng = _median([c[1] for c in coords])
+
+    outliers = []
+    for d in docs:
+        la, lng = d.get("latitude"), d.get("longitude")
+        if not isinstance(la, (int, float)) or not isinstance(lng, (int, float)):
+            continue
+        dist = _haversine_km(clat, clng, la, lng)
+        if dist > threshold_km:
+            outliers.append({
+                "id": d["id"],
+                "address": d.get("address", ""),
+                "name": d.get("name", ""),
+                "latitude": la,
+                "longitude": lng,
+                "distance_km": round(dist, 1),
+                "completed": bool(d.get("completed")),
+            })
+    outliers.sort(key=lambda x: x["distance_km"], reverse=True)
+
+    return {
+        "centroid": {"lat": clat, "lng": clng},
+        "threshold_km": threshold_km,
+        "total_stops": total_stops,
+        "outliers": outliers,
+    }
+
+
+class _RemoveOutliersRequest(BaseModel):
+    stop_ids: List[str] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/stops/outliers/remove")
+async def remove_outliers(
+    payload: "_RemoveOutliersRequest",
+    current_user=Depends(_current_user),
+):
+    """Bulk-delete the supplied outlier stop_ids and reindex `order`.
+
+    Scoped to the current user so a forged payload can never delete
+    another tenant's data. Re-indexes `order` contiguously after the
+    delete the same way `DELETE /stops/{id}` does, so the list view
+    stays gap-free.
+
+    Returns: `{"deleted_count": int, "remaining_count": int}`
+    """
+    from server import db  # noqa: WPS433
+    from pymongo import UpdateOne  # noqa: WPS433
+
+    ids = list({sid for sid in payload.stop_ids if isinstance(sid, str)})
+    if not ids:
+        raise HTTPException(400, "stop_ids must be a non-empty list of strings")
+
+    result = await db.stops.delete_many(
+        {"user_id": current_user.user_id, "id": {"$in": ids}}
+    )
+
+    remaining = await db.stops.find(
+        {"user_id": current_user.user_id}, {"_id": 0, "id": 1, "order": 1}
+    ).sort("order", 1).to_list(5000)
+    if remaining:
+        await db.stops.bulk_write(
+            [
+                UpdateOne(
+                    {"id": s["id"], "user_id": current_user.user_id},
+                    {"$set": {"order": idx}},
+                )
+                for idx, s in enumerate(remaining)
+            ],
+            ordered=False,
+        )
+
+    logger.info(
+        "[remove_outliers] user=%s deleted=%d remaining=%d",
+        current_user.user_id, result.deleted_count, len(remaining),
+    )
+    return {
+        "deleted_count": result.deleted_count,
+        "remaining_count": len(remaining),
+    }
+
 
 # ── ML data-pipeline health ──────────────────────────────────────────────
 
