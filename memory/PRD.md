@@ -13,6 +13,33 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **No-Go Zones — Phase 1 (backend complete)** (2026-05-09):
+  - **Trigger**: User pointed at a diagonal polyline cutting across Creek Tributary parkland — OSRM routes drivers across what's actually impassable in real life (closed road, gate, mistagged-as-driveway in OSM). Surface symptom of the long-running OSRM data-quality gap.
+  - **Backend** (`/app/backend/routes/nogo_zones.py`, new module):
+    - Mongo collection `nogo_zones`: `{id, user_id, name, polygon: [[lng,lat],...], created_at}` — GeoJSON convention, 3-1000 vertices, lng/lat range-validated by Pydantic before write.
+    - CRUD endpoints (auth-gated): `GET /api/nogo-zones`, `POST /api/nogo-zones`, `DELETE /api/nogo-zones/{id}`. Same lazy-import + `_current_user` wrapper pattern as `routes/stops.py` so the module loads cleanly during server startup.
+    - Sync helpers `_zones_to_shapely`, `segment_crosses_any_zone`, `apply_nogo_penalty(matrix, stops, polygons) -> int` — shapely `LineString.intersects(Polygon)` against every cell pair. Cartesian-only (no great-circle correction) since legs <50 km dwarf the deviation vs polygon granularity.
+    - Penalty is **additive** (`+_NOGO_PENALTY = 1e9` seconds), not a multiplier — keeps cell values bounded for solvers that use int-typed matrices and prevents zone-stacking from accidentally drowning out other-zone signals.
+  - **Optimiser integration** (`server.py`):
+    - Hooked into `/api/optimize` immediately after the school-zone penalty pass. Lazy-imports `fetch_user_zone_polygons` + `apply_nogo_penalty` so an empty zone table costs ~one DB round-trip and zero shapely work.
+    - Failures swallowed with WARNING log — a buggy zone never blocks optimisation. Logs `[nogo-zones] penalised N cells across K zone(s) for user=...` when active so the audit trail captures every penalty hit.
+    - Touches the **duration matrix** only, not distance: distance-based solvers (NN, etc.) are rare and double-penalising risks integer overflow.
+  - **Tests** (`tests/test_nogo_zones.py`, 9 cases, all green):
+    - Create + list round-trip
+    - Polygon validation: short ring (422), out-of-bounds lat (422), malformed vertex (422)
+    - Delete unknown id → 404; round-trip delete success
+    - `segment_crosses_any_zone` happy-path + miss
+    - `apply_nogo_penalty` mutates only crossing cells (A→B, B→A) leaving A→C, B→C untouched
+    - No-zones is a no-op (matrix unchanged, count=0)
+  - **Phase 1 ergonomics**: Zone management is curl-only for now. Next OTA push (Phase 2) will add an in-map polygon-draw UI.
+  - **Files**: `backend/routes/nogo_zones.py` (new), `backend/server.py`, `backend/tests/test_nogo_zones.py` (new), `backend/requirements.txt` (+ shapely 2.1.2).
+
+- [x] **Honest cluster-warning banner — rollback path fix** (2026-05-09):
+  - Found a residual UI lie post-2-opt ship: when OSRM rolled back the auto-tighten chain in `/api/optimize`, we returned the un-filtered `cluster_warnings`, so a fresh import would still flash "17 detour stops" even though every move had just been proven unfixable.
+  - Fix: filter `cluster_warnings` through `_filter_actionable_warnings` on **both** the success path AND the rollback path; clear entirely (`cluster_warnings = []`) when the manual `/api/optimize/tighten-clusters` endpoint returns `rolled_back=True` — Tighten All can't fix what OSRM has just rejected, and pretending otherwise mocks the user.
+  - Verified live: subsequent re-optimise log shows `Auto-tightened 15 move(s) (rolled_back=False, raw_warnings=1) → Cluster warnings filter: raw=1 → actionable=0` → banner correctly hidden.
+
+
 - [x] **2-opt edge-swap pass + Honest cluster-warning banner** (2026-05-09):
   - **Trigger**: After the Outlier Guardrail removed the Mt-Isa rogue, the user re-optimised and got a route with 15 cluster-spike warnings the existing tighten loop couldn't fix. Dry-run on the live DB proved `_relocate_stop_haversine` produced **0 improving moves** — every flagged spike was already at its haversine-optimal slot under single-stop relocation. The bottleneck wasn't `max_passes`; it was the move-generator being too weak for *interleaved* spikes (e.g. stop 21 visited mid-cluster of 119-124).
   - **Backend** (`/app/backend/server.py`):

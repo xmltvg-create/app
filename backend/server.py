@@ -4955,6 +4955,28 @@ async def optimize_route(
             "yes" if distance_matrix is not None else "no",
         )
 
+    # ── No-Go Zone penalty ───────────────────────────────────────────────
+    # User-defined polygons (real road closures, mistagged footbridges,
+    # private roads). Any (A, B) leg whose great-circle line crosses any
+    # zone gets +1e9 seconds added to its duration cell — large enough
+    # that the solver will only pick a zone-crossing leg when the route
+    # has no alternative (eg. a stop is inside the zone). We DON'T touch
+    # the distance matrix: distance-based solvers like NN are rarer, and
+    # double-penalising risks integer overflow on int matrices.
+    try:
+        from routes.nogo_zones import fetch_user_zone_polygons, apply_nogo_penalty
+        _nogo_polygons = await fetch_user_zone_polygons(db, current_user.user_id)
+        if _nogo_polygons and duration_matrix is not None:
+            penalised = apply_nogo_penalty(duration_matrix, stops, _nogo_polygons)
+            if penalised:
+                logger.info(
+                    "[nogo-zones] penalised %d cells across %d zone(s) for user=%s",
+                    penalised, len(_nogo_polygons), current_user.user_id,
+                )
+    except Exception as nogo_err:
+        # Non-fatal: never let a zone bug block optimisation.
+        logger.warning("[nogo-zones] skipped due to error: %s", nogo_err)
+
     reasoning = ""
 
     # ── AUDIT 2: matrix sanity ───────────────────────────────────────────
@@ -8341,6 +8363,15 @@ api_router.include_router(auth_router)
 # in server.py for now. Endpoints lazy-import shared helpers from server.
 from routes.stops import router as stops_router
 api_router.include_router(stops_router)
+
+# ── No-Go Zones ──────────────────────────────────────────────────────────
+# /api/nogo-zones CRUD + matrix penalty integration. Polygons drawn by
+# the user (or POSTed via curl for now) get treated as impassable: any
+# (A, B) leg whose great-circle line crosses a zone is penalised
+# +1e9 seconds in the OSRM duration matrix, so the optimiser will
+# never pick a zone-crossing leg unless it has no alternative.
+from routes.nogo_zones import router as nogo_zones_router
+api_router.include_router(nogo_zones_router)
 
 # ── Map-asset proxy moved to routes/map_assets.py ────────────────────────
 # /api/map/style, /api/map/sprites/*, /api/map/fonts/*. Self-hosts the
