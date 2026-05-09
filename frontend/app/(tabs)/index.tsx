@@ -434,7 +434,29 @@ export default function RouteScreen() {
     if (stops.length < 2) return;
     
     try {
-      const coordinates = stops
+      // Build the OSRM request in CURRENT optimized-drive order (`order` ASC).
+      //
+      // Why explicit sort? `GET /api/stops` (routes/stops.py:84) returns
+      // stops sorted by `_seq_rank = sequence_number ?? 1e9` — the locked
+      // Sharpie execution order — so any background `fetchStops()` after
+      // confirm reshuffles the in-memory `stops` array back into LOCKED
+      // order even though `order` on each row reflects the latest
+      // re-optimised drive sequence.
+      //
+      // Iterating the array as-is would draw the polyline through the
+      // OLD locked path while the optimiser thinks the drive order is
+      // the NEW one — exactly the "patchy / zig-zag" symptom the user
+      // reported after the original_sequence lock landed.
+      //
+      // The display contract:
+      //   • Pin badges → original_sequence  (Sharpie, locked)
+      //   • Polyline   → order              (live optimal drive path)
+      //   • XLSX `#`   → original_sequence  (Sharpie, locked)
+      // so the line on the map ALWAYS shows the route the driver is
+      // actually meant to follow right now, while the badges keep their
+      // physical-box identity for hand-off and audit.
+      const coordinates = [...stops]
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         .map((stop) => `${stop.longitude},${stop.latitude}`)
         .join(';');
       
@@ -2683,21 +2705,18 @@ export default function RouteScreen() {
     // Fallback preview: straight-line from the driver's current location
     // to the next uncompleted stop. Drivers expect "where do I go now?"
     // visible BEFORE they hit Confirm Route — no map answer at all when
-    // a route hasn't been optimised yet feels broken. Cheap (no API
-    // call, no race condition with GPS ticks), accurate enough at the
-    // zoom levels the planning view uses, and the WebView's existing
-    // `route` source renders any 2+ coord LineString without changes.
-    // Sort by sequence_number first (post-confirm locked order), fall
-    // back to `order` (pre-confirm planning order). 9999 sentinel
-    // pushes nulls to the end. Re-fires when stops or current location
-    // change — first leg updates the moment a stop is completed.
+    // a route hasn't been optimised yet feels broken.
+    //
+    // Sort by `order` (live drive position) — NOT `sequence_number`. After
+    // confirm + re-optimise, sequence_number stays welded to the original
+    // Sharpie execution order, but the actually-optimal next stop now
+    // lives at order=0 of the new plan. Picking by sequence_number would
+    // route the preview line through the locked-old-order first stop
+    // even when the driver is supposed to go somewhere else next.
     if (currentLocation) {
       const next = stops
         .filter((s) => !s.completed && typeof s.longitude === 'number' && typeof s.latitude === 'number')
-        .sort((a, b) =>
-          (a.sequence_number ?? a.order ?? 9999) -
-          (b.sequence_number ?? b.order ?? 9999)
-        )[0];
+        .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999))[0];
       if (next) {
         return [
           [currentLocation.longitude, currentLocation.latitude],

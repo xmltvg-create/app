@@ -13,6 +13,24 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Polyline traces `order` (live optimal), pin badges keep `original_sequence` (Sharpie lock)** (2026-05-09):
+  - User report: "Optimization route has visually reverted to a 'patchy' / zig-zag state on the map. This regression occurred immediately after we implemented the immutable original_sequence (Sharpie Marker) lock."
+  - **Root-cause audit (3-layer)**:
+    1. **Backend PyVRP**: `original_sequence` referenced in 6 places in `server.py` — all in `xlsx export` and `routes/confirm`, purely metadata. **Zero references in `/app/backend/solvers/`** — PyVRP doesn't even know the field exists. Super-node grouping for identical coords is intact (`pyvrp_tsp_solver.py:189-208`). Backend was a red herring.
+    2. **Frontend optimize path**: `optimizeRoute` correctly does `set({ stops: result.stops })` — array fully replaced with new optimised order. Not the bug.
+    3. **Frontend GET path** (the actual bug): `routes/stops.py:84` sorts `GET /api/stops` by `_seq_rank = sequence_number ?? 1e9` — locked Sharpie execution order. After confirm + re-optimise, every background `fetchStops()` (auto-refresh on focus, queue-flush, restoreFromCache) re-shuffles the in-memory `stops` array back into LOCKED order, while `order` on each row reflects the NEW optimal. Iterating the array as-is to build the OSRM coordinate string drew the polyline through the OLD locked path.
+  - **Fix (frontend, 2 surgical edits)**:
+    1. `fetchRouteDirections` (`(tabs)/index.tsx:437`) — explicit `[...stops].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))` before mapping to coordinates. Polyline now ALWAYS traces the live drive position.
+    2. Driver→next-stop fallback preview (`(tabs)/index.tsx:2694`) — sorts by `order` not `sequence_number ?? order`, so the line points at the *currently-optimal* next stop, not the locked Sharpie #1.
+  - **Display contract clarified** (added in code comment for future-me):
+    - Pin badges → `original_sequence` (Sharpie, locked, audit identity)
+    - Polyline → `order` (live optimal drive path)
+    - XLSX `#` → `original_sequence` (Sharpie, locked, hand-off proof)
+  - **Hermesc fix bonus**: while shipping the OTA, hit `Failed to generate Hermes bytecode: Exec format error` because container is aarch64 but bundled `hermesc` is x86_64 ELF, and binfmt_misc is unmountable in K8s. Wrapped `hermesc` in a 3-line bash shim that exec's `qemu-x86_64-static hermesc.x86_64 "$@"`. OTA pipeline now works on this container without binfmt registration. Persists across this session; if `node_modules` is reinstalled the shim needs reapplying.
+  - Shipped as OTA `7cd87fca-48f3-4b47-831d-a5c062c156c1` (Android `019e0bcb-1d3c-7ea6-9b46-557cf4621664`).
+  - Files: `frontend/app/(tabs)/index.tsx`, `frontend/node_modules/react-native/sdks/hermesc/linux64-bin/hermesc` (shim).
+
+
 - [x] **Geofence-rate diagnostic telemetry — both A and B from "is there enough stop data now?" follow-up** (2026-05-08):
   - **Audit finding (b)**: 0 of 11 completed stops in the user's last 3 archived shifts fired `arrival_method=geofence`. **100 % of arrivals were back-dated `fallback_completion`** — the geofence is never landing in production. The hook (`useGeofenceArrival`) is logically correct (verified by reading; checks distance every GPS tick at 800 ms cadence). Two plausible root causes: (1) drivers tap Delivered before crossing the 100 m radius (parked far from door, multi-unit buildings), or (2) they're not in `viewMode === 'navigating'` at the moment of the tap (geofence is gated on it). We need data to choose, not a guess.
   - **Diagnostic instrumentation (a)**: Added two new fields stamped at `/api/stops/{id}/complete`:
