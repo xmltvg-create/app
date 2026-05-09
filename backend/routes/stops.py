@@ -168,22 +168,19 @@ async def confirm_route(
         )
         for index, stop_id in enumerate(ids)
     )
-    # Sharpie-marker lock: write `original_sequence = index + 1` ONLY for
-    # rows where it is still null. Once set it's immutable for the lifetime
-    # of the row — re-confirming after a re-optimise will reshuffle
-    # `sequence_number` (drive order) but leave `original_sequence`
-    # (the painted box number) untouched. The `$exists: false` predicate
-    # also catches legacy rows that pre-date this column.
+    # Live re-stamp contract (changed 2026-05-09 per user request): every
+    # re-confirm overwrites `original_sequence` so the on-screen badges
+    # always match the freshly-optimised drive order. The earlier
+    # Sharpie-lock contract (write-once with `$or: [None, $exists:false]`)
+    # was confusing drivers who'd re-optimise mid-shift and see badges
+    # frozen at the original numbers while the polyline danced around
+    # them. The trade-off: physical box numbering ("write a permanent
+    # marker on each parcel") is no longer guaranteed stable across
+    # re-optimises. If a driver pre-labels boxes, they should re-confirm
+    # AFTER labelling, not before.
     ops.extend(
         UpdateOne(
-            {
-                "id": stop_id,
-                "user_id": current_user.user_id,
-                "$or": [
-                    {"original_sequence": None},
-                    {"original_sequence": {"$exists": False}},
-                ],
-            },
+            {"id": stop_id, "user_id": current_user.user_id},
             {"$set": {"original_sequence": index + 1}},
         )
         for index, stop_id in enumerate(ids)

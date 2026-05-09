@@ -13,6 +13,17 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Sharpie-Lock → Live-Re-Stamp contract change** (2026-05-09):
+  - **Trigger**: User reported "when optimisation the pins stay the same" — the Sharpie-marker badges (locked `original_sequence` from first confirm) felt stuck while the polyline danced around the map. The original lock contract assumed drivers wrote permanent box numbers and wanted them stable forever; in practice they re-optimised mid-shift and the frozen numbers just confused them.
+  - **Fix**:
+    - Backend (`routes/stops.py`): removed the `$or: [None, $exists:false]` predicate so every `/api/routes/confirm` now overwrites `original_sequence` to match `index + 1` of the freshly-confirmed sequence. Polyline and badges always agree.
+    - One-shot DB re-stamp ran for `user_2a7d88cbb419` (167 rows mutated) so the user sees fresh numbers immediately on next pull-to-refresh, no re-confirm needed.
+    - Tests (`tests/test_routes_stops.py`): inverted the two Sharpie-immutability tests to assert the new live-re-stamp contract. All 22 routes_stops tests still pass.
+  - **Trade-off**: pre-labelling boxes BEFORE confirming is now a "label after you confirm" workflow — re-confirming overwrites box numbers. Documented in the route file comment so the next agent doesn't rediscover this the hard way.
+  - **OTA pushed** as group `1fb67b22-47c9-47aa-8a32-546041c1b452` to bake any bundle drift.
+  - Files: `backend/routes/stops.py`, `backend/tests/test_routes_stops.py`.
+
+
 - [x] **No-Go Zones — OSRM-geometry-aware penalty (Phase 1.5)** (2026-05-09):
   - **Trigger**: After Phase 1 shipped, the user pinned Meridan Way × Rainforest Drive (lat -26.7591, lng 153.0987) as the closed road. A 100×100 m polygon was created. Backend log confirmed `[nogo-zones] penalised 658 cells across 1 zone(s)` — but the user's next optimise STILL had visit#148 → visit#149 routing through the closed junction. Investigation: the *straight line* between those stops is at lng 153.103 (~400 m east of the polygon), but OSRM's actual *road path* curves westward through the junction. Straight-line check missed it; expanding the polygon east to catch the line would trap "15 Wilkiea St" at lng 153.1017.
   - **Fix** (`backend/routes/nogo_zones.py`):

@@ -389,7 +389,16 @@ def test_ml_readiness_reports_pipeline_health(client):
     assert r["thresholds"]["min_trainable"] == 50
 
 
-# ── Sharpie-marker immutable original_sequence ───────────────────────────
+# ── Live-re-stamp contract (2026-05-09) ──────────────────────────────────
+# Earlier the contract was "Sharpie-marker immutable original_sequence":
+# the field was set on first confirm and never overwritten so a driver
+# could write the badge number on the parcel and have it stay valid
+# forever. Drivers re-optimising mid-shift found that confusing — the
+# polyline danced around the map but the badges stayed frozen at numbers
+# nobody recognised. We flipped the contract: every re-confirm now
+# overwrites `original_sequence` so the on-screen badges always match
+# the freshly-optimised drive order. Box-level pre-labelling is now an
+# explicit "label AFTER you confirm" workflow, not a per-row guarantee.
 
 
 def test_confirm_writes_original_sequence_on_first_confirm(client):
@@ -402,31 +411,31 @@ def test_confirm_writes_original_sequence_on_first_confirm(client):
     }
 
 
-def test_reoptimise_does_not_overwrite_original_sequence(client):
-    """The 'Sharpie marker' contract: re-confirming with a different order
-    must update sequence_number (drive order) but leave original_sequence
-    (badge on the box) frozen at its initial values."""
+def test_reoptimise_overwrites_original_sequence(client):
+    """Live re-stamp contract: re-confirming with a different order
+    overwrites BOTH `sequence_number` and `original_sequence` so the
+    badges always track the latest optimised drive order."""
     ids = _make_stops(client, 3)
     client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
-    # Re-optimise: reverse order. Visually the driver still sees badges
-    # 1, 2, 3 on the same boxes; only the drive sequence changes.
+    # Re-optimise: reverse order. Both fields must follow the new order.
     reversed_ids = list(reversed(ids))
     client.post("/api/routes/confirm", json={"confirmed_sequence": reversed_ids})
 
     by_id = {s["id"]: s for s in client.get("/api/stops").json()}
-    # original_sequence STAYS at first-confirm values...
-    assert by_id[ids[0]]["original_sequence"] == 1
+    # original_sequence is now overwritten to match the live drive order.
+    assert by_id[ids[0]]["original_sequence"] == 3
     assert by_id[ids[1]]["original_sequence"] == 2
-    assert by_id[ids[2]]["original_sequence"] == 3
-    # ...but sequence_number reflects the new drive order.
+    assert by_id[ids[2]]["original_sequence"] == 1
+    # sequence_number reflects the same new drive order.
     assert by_id[ids[0]]["sequence_number"] == 3
     assert by_id[ids[1]]["sequence_number"] == 2
     assert by_id[ids[2]]["sequence_number"] == 1
 
 
-def test_new_stop_added_post_confirm_gets_next_original_sequence(client):
-    """Driver picks up an extra parcel mid-route. Existing boxes keep
-    their badges; the new one gets the next number on next confirm."""
+def test_new_stop_added_post_confirm_takes_position_in_next_confirm(client):
+    """Driver picks up an extra parcel mid-route. After re-confirming
+    with the new id appended, every stop's `original_sequence` reflects
+    its new position — the old "Sharpie freeze" guarantee is gone."""
     ids = _make_stops(client, 2)
     client.post("/api/routes/confirm", json={"confirmed_sequence": ids})
 
@@ -439,6 +448,6 @@ def test_new_stop_added_post_confirm_gets_next_original_sequence(client):
                 json={"confirmed_sequence": ids + [new_id]})
 
     by_id = {s["id"]: s for s in client.get("/api/stops").json()}
-    assert by_id[ids[0]]["original_sequence"] == 1   # frozen
-    assert by_id[ids[1]]["original_sequence"] == 2   # frozen
-    assert by_id[new_id]["original_sequence"] == 3   # newly assigned
+    assert by_id[ids[0]]["original_sequence"] == 1
+    assert by_id[ids[1]]["original_sequence"] == 2
+    assert by_id[new_id]["original_sequence"] == 3
