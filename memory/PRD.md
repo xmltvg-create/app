@@ -1,5 +1,23 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-09 (afternoon) — Production push: OTA + VROOM-overflow fix
+
+- [x] **VROOM overflow regression fixed** (`/app/backend/routes/nogo_zones.py`):
+  - Symptom in prod log: `VROOM+LKH+3opt failed: Too high cost values, stopping to avoid overflowing.` after a No-Go zone penalised 3,846 cells with `_NOGO_PENALTY = 1e9`. VROOM uses uint32 internally (~4.29e9 ceiling) and bailed out, forcing a fallback to a slower solver.
+  - Fix: lowered `_NOGO_PENALTY` from `1_000_000_000` → `2_000_000`. Math: worst-case 167-stop tour with all-penalised cells = 334 M (12.9× headroom under uint32 ceiling); still 556× any legitimate leg (<3,600 s) so the optimiser still avoids zones.
+  - Existing `pytest tests/test_outlier_guardrail.py tests/test_two_opt_tightener.py` → 15 passed. **Backend redeploy required** for prod (the `floating-map-ui.emergent.host` instance still runs the 1e9 value).
+
+- [x] **OTA update pushed to production channel** (`eas update --branch production`):
+  - Update group: `aceb8cd1-cd44-4ee0-a032-fd8934d37c35`
+  - Android update ID: `019e0cd2-6885-7176-84f0-c4c0d0d5cfe2`
+  - Runtime: `1.0.0` (matches existing APK in field)
+  - Ships: Outlier Guardrail banner, 2-opt cluster tightener (≈6 km haversine reduction on live data), Honest Banner (auto-clears on OSRM strict-slack rollback), and the No-Go zones API surface ready for the upcoming UI.
+  - Existing APK will pull this on next launch (`checkAutomatically: ON_LOAD`).
+
+- [x] **Production APK→backend wiring verified**:
+  - `eas.json` `preview` and `production` profiles both bake `EXPO_PUBLIC_BACKEND_URL=https://floating-map-ui.emergent.host`.
+  - `floating-map-ui.emergent.host/api/` returns 200; `/api/nogo-zones` and `/api/stops/outliers` return 401 (route exists, auth-gated). Production routes are deployed; the only delta vs local is the VROOM penalty constant.
+
 ## Problem Statement
 Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manual), optimize routes (VROOM/OSRM/OR-Tools), and navigate turn-by-turn on a MapLibre-powered map.
 
