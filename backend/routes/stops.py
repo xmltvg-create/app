@@ -463,9 +463,34 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
     if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
         update["completion_lat"] = float(lat)
         update["completion_lng"] = float(lng)
+        # Compute haversine distance from completion GPS to stop centroid.
+        # This is the smoking-gun field: if drivers routinely tap Delivered
+        # from 150m+ away, the geofence radius (currently 100m) is the
+        # bottleneck. The archive endpoint rolls these up into p50/p95
+        # percentiles so we can tune the radius to actual driver behaviour.
+        stop_lat = existing.get("latitude")
+        stop_lng = existing.get("longitude")
+        if isinstance(stop_lat, (int, float)) and isinstance(stop_lng, (int, float)):
+            try:
+                from haversine import haversine as _hav, Unit as _U
+                dist_m = _hav(
+                    (float(lat), float(lng)),
+                    (float(stop_lat), float(stop_lng)),
+                    unit=_U.METERS,
+                )
+                update["completion_distance_m"] = round(float(dist_m), 1)
+            except Exception:
+                pass
     acc = body.get("accuracy_m")
     if isinstance(acc, (int, float)):
         update["completion_accuracy_m"] = float(acc)
+    # `view_mode` from the frontend tells us whether the driver was in the
+    # immersive nav cockpit (where the geofence is enabled) or tapped
+    # Delivered from a list/marker modal (where it never gets a chance to
+    # fire). One of the two main hypotheses for "geofence_rate=0%".
+    vm = body.get("view_mode")
+    if isinstance(vm, str) and vm in ("planning", "navigating"):
+        update["view_mode_at_completion"] = vm
 
     await db.stops.update_one({"id": stop_id}, {"$set": update})
     updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})

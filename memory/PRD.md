@@ -13,6 +13,27 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 - **Routing**: OSRM (local), VROOM (local), OR-Tools, PyVRP (HGS), VROOM→OR-Tools warm-start pipeline, Mapbox Directions (fallback)
 - **DB**: MongoDB (`stops`, `route_history`)
 
+- [x] **Geofence-rate diagnostic telemetry — both A and B from "is there enough stop data now?" follow-up** (2026-05-08):
+  - **Audit finding (b)**: 0 of 11 completed stops in the user's last 3 archived shifts fired `arrival_method=geofence`. **100 % of arrivals were back-dated `fallback_completion`** — the geofence is never landing in production. The hook (`useGeofenceArrival`) is logically correct (verified by reading; checks distance every GPS tick at 800 ms cadence). Two plausible root causes: (1) drivers tap Delivered before crossing the 100 m radius (parked far from door, multi-unit buildings), or (2) they're not in `viewMode === 'navigating'` at the moment of the tap (geofence is gated on it). We need data to choose, not a guess.
+  - **Diagnostic instrumentation (a)**: Added two new fields stamped at `/api/stops/{id}/complete`:
+    - `completion_distance_m` — haversine metres from the completion GPS to the stop's geocoded centroid. Smoking-gun field: if drivers routinely tap Delivered at 150 m+, the 100 m geofence radius is the bottleneck.
+    - `view_mode_at_completion` — whether the driver tapped from the cockpit (`navigating`) where the geofence runs, or from the planning list (`planning`) where it never gets a chance to fire.
+  - **Archive rollup**: `POST /api/routes/archive` now returns `summary.telemetry`:
+    ```
+    geofence_count, fallback_count, geofence_rate,
+    completion_distance_p50_m, completion_distance_p95_m,
+    service_seconds_p50, service_seconds_p95,
+    distance_samples, service_samples
+    ```
+    One glance per shift tells you whether the geofence is firing, how far drivers are when they tap, and how clean the service-time signal is for ML.
+  - **Frontend**: `(tabs)/index.tsx` now sends `view_mode` alongside lat/lng on every Delivered tap. Store body type widened to `Record<string, number | string>`.
+  - **Tests**: 4 new tests in `test_completion_telemetry.py` (distance haversine match, view_mode persistence, view_mode garbage rejection, archive rollup math). Total backend tests now 26/26 green.
+  - **Model**: `Stop` model gained `completion_distance_m` and `view_mode_at_completion` so they pass through `Stop(**updated)` in the response.
+  - Shipped as OTA `f1159a01-a7dd-4c9e-bf2f-23a5b1b89d8e` (Android `019e0aa2-a202-7224-a480-92426a1fd21e`).
+  - **Why ML is paused for now**: 614 total stops in DB but only **2** with full arrival+completion telemetry, and neither is a real geofence sample (one is fallback at t=0, one is 30 s back-dated). The ML readiness gate stays at <2 % — need to fix the geofence first, then accumulate ~50 real samples across shifts.
+  - Files: `backend/server.py`, `backend/routes/stops.py`, `backend/models/stops.py`, `frontend/app/(tabs)/index.tsx`, `frontend/src/store/stopsStore.ts`, `backend/tests/test_completion_telemetry.py` (new).
+
+
 - [x] **Cluster corrector — observability + regression tests** (2026-05-08):
   - User asked "are the cluster corrector actually working?" — fair question, because the rolled-back path is silent on the frontend AND the backend was logging nothing about whether moves landed or got vetoed by OSRM. Every `POST /api/optimize/tighten-clusters` was a 200 OK with zero detail in prod logs.
   - **Verified the geometric pipeline is sound** via new `tests/test_cluster_tightener.py` (6 tests, all green):

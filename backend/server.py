@@ -546,6 +546,57 @@ async def archive_route(current_user: User = Depends(get_current_user)):
     total_weight = sum(s.get("weight") or 0 for s in all_stops)
     total_quantity = sum(s.get("quantity") or 0 for s in all_stops)
 
+    # ── Telemetry rollup: surface the geofence-vs-fallback ratio + distance
+    # percentiles so we can answer "is the 100 m geofence radius the right
+    # fit for this driver's parking habits?" without instrumenting on the
+    # device. This data populates the Phase-1 ML readiness check.
+    geofence_n = sum(1 for s in delivered if s.get("arrival_method") == "geofence")
+    fallback_n = sum(1 for s in delivered if s.get("arrival_method") == "fallback_completion")
+    distances = [
+        s["completion_distance_m"] for s in delivered
+        if isinstance(s.get("completion_distance_m"), (int, float))
+    ]
+    distances.sort()
+
+    def _pct(arr, q):
+        if not arr:
+            return None
+        idx = min(len(arr) - 1, int(q * (len(arr) - 1)))
+        return round(arr[idx], 1)
+
+    service_seconds = []
+    for s in delivered:
+        if s.get("arrival_method") != "geofence":
+            continue
+        a, c = s.get("arrived_at"), s.get("completed_at")
+        if not (a and c):
+            continue
+        try:
+            if isinstance(a, str):
+                a = datetime.fromisoformat(a.replace("Z", "+00:00"))
+            if isinstance(c, str):
+                c = datetime.fromisoformat(c.replace("Z", "+00:00"))
+            service_seconds.append((c - a).total_seconds())
+        except Exception:
+            pass
+    service_seconds.sort()
+
+    telemetry = {
+        "geofence_count": geofence_n,
+        "fallback_count": fallback_n,
+        "geofence_rate": (
+            round(geofence_n / (geofence_n + fallback_n), 3)
+            if (geofence_n + fallback_n) > 0
+            else None
+        ),
+        "completion_distance_p50_m": _pct(distances, 0.5),
+        "completion_distance_p95_m": _pct(distances, 0.95),
+        "service_seconds_p50": _pct(service_seconds, 0.5),
+        "service_seconds_p95": _pct(service_seconds, 0.95),
+        "distance_samples": len(distances),
+        "service_samples": len(service_seconds),
+    }
+
     # Compute timestamps
     completed_times = [s["completed_at"] for s in delivered if s.get("completed_at")]
     started_at = min((s.get("created_at") for s in all_stops if s.get("created_at")), default=None)
@@ -566,6 +617,7 @@ async def archive_route(current_user: User = Depends(get_current_user)):
             "pending": len(pending),
             "total_weight_kg": round(total_weight, 2),
             "total_quantity": total_quantity,
+            "telemetry": telemetry,
         },
     }
 

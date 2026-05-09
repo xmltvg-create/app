@@ -90,6 +90,15 @@ class Stop(BaseModel):
     completion_lat: Optional[float] = None
     completion_lng: Optional[float] = None
     completion_accuracy_m: Optional[float] = None
+    # Haversine metres from completion GPS to stop centroid. Stamped at
+    # completion time. Rolled up by /api/routes/archive into per-route
+    # p50/p95 percentiles — the diagnostic for "is the geofence radius
+    # the bottleneck?" If p50 > 100m on every route, raise the radius.
+    completion_distance_m: Optional[float] = None
+    # Whether the driver tapped Delivered from the immersive nav cockpit
+    # (where the geofence runs) or from the planning list (where it
+    # never gets a chance to fire). One of "planning" or "navigating".
+    view_mode_at_completion: Optional[str] = None
     order: int = 0
     # Immutable execution sequence assigned by POST /api/routes/confirm after
     # the driver reviews and accepts an optimized plan. `order` stays as the

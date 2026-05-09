@@ -1774,12 +1774,18 @@ export default function RouteScreen() {
     // the background (auto-reverts on failure). Awaiting added ~200-500ms of pure UI lag
     // to every tap of the Delivered / green-tick button.
     markPending(stopId, true);
+    // `view_mode` rides along so the backend can tell whether the driver
+    // tapped Delivered from the immersive nav cockpit (where geofence is
+    // enabled) vs. the planning list (where it never had a chance to fire).
+    // Critical signal for diagnosing the geofence_rate=0% finding from the
+    // archive-telemetry rollup.
     const gps = currentLocation
       ? {
           lat: currentLocation.latitude,
           lng: currentLocation.longitude,
+          view_mode: viewMode,
         }
-      : undefined;
+      : { view_mode: viewMode };
     Promise.resolve(completeStop(stopId, gps))
       .catch((e: any) => console.warn('[handleMarkDelivered] completeStop rejected', e))
       .finally(() => markPending(stopId, false));

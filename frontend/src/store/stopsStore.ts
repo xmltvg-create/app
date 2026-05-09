@@ -722,12 +722,17 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
     try {
       // Best-effort GPS payload — backend treats absence as "no signal" and
       // never fails the request because of missing/partial fields.
-      const body: Record<string, number> = {};
+      // `view_mode` rides along to disambiguate "tapped from cockpit" vs
+      // "tapped from list" — needed to triage why geofence_rate is 0%.
+      const body: Record<string, number | string> = {};
       if (gps?.lat !== undefined && gps.lng !== undefined) {
         body.lat = gps.lat;
         body.lng = gps.lng;
       }
       if (gps?.accuracy_m !== undefined) body.accuracy_m = gps.accuracy_m;
+      if ((gps as { view_mode?: string } | undefined)?.view_mode) {
+        body.view_mode = (gps as { view_mode: string }).view_mode;
+      }
 
       // Race the fetch against a 10s timeout — a hung fetch (DNS/TLS/proxy
       // black-hole) would otherwise produce exactly the symptoms the driver
