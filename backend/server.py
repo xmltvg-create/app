@@ -5925,7 +5925,8 @@ async def optimize_route(
                 # `max(90s, before_s * 0.03)` — so a 1-hour route can grow
                 # by up to ~108s (3%), capped on the upper end by the route
                 # length itself. Manual /tighten endpoints stay strict
-                # (slack=0) so an explicit user tap never makes them slower.
+                # (slack=0) so an explicit user tap never makes them strictly
+                # slower.
                 chosen, _b, _a, rolled_back = await _osrm_verify_relocation(
                     optimized_stops, cleaned,
                     slack_seconds=90, slack_ratio=0.03,
@@ -5933,21 +5934,38 @@ async def optimize_route(
                 if not rolled_back:
                     optimized_stops = chosen
                     cluster_warnings = detect_cluster_spikes(optimized_stops)
-                    # Honest banner: hide warnings the algorithm cannot
-                    # actually fix on a follow-up tighten. Without this
-                    # filter the UI lies — it shows "15 detour stops" even
-                    # when Tighten All would be a no-op because every
-                    # remaining spike is at its haversine-optimal position.
-                    cluster_warnings = _filter_actionable_warnings(
-                        optimized_stops, cluster_warnings
-                    )
-                    logger.info(
-                        "Auto-tightened %d move(s) during /api/optimize "
-                        "(remaining actionable warnings: %d)",
-                        len(auto_moves), len(cluster_warnings),
-                    )
+                else:
+                    # The tightener tried, OSRM said the fix would cost more
+                    # road-time than the slack budget allows, and the move
+                    # chain was rolled back. Nothing the user can do via the
+                    # banner will improve this route. Suppress warnings
+                    # entirely — keeping them on screen is a UI lie.
+                    cluster_warnings = []
+                logger.info(
+                    "Auto-tightened %d move(s) during /api/optimize "
+                    "(rolled_back=%s, raw_warnings=%d)",
+                    len(auto_moves), rolled_back, len(cluster_warnings),
+                )
         except Exception as auto_err:
             logger.debug(f"Auto-tighten skipped: {auto_err}")
+
+    # Honest banner: hide warnings the algorithm cannot actually fix on a
+    # follow-up tighten. Runs unconditionally — without this filter, an
+    # OSRM rollback or a route the solver already nailed leaves the UI
+    # showing "17 detour stops" even though every flagged stop is at its
+    # haversine-optimal position and Tighten All would be a no-op. Silent
+    # spikes that no further single-stop relocation can address are pure
+    # geometric quirks (peninsulas, road-network asymmetries) and have no
+    # business raising a "you can fix this" banner.
+    if cluster_warnings:
+        before_filter = len(cluster_warnings)
+        cluster_warnings = _filter_actionable_warnings(
+            optimized_stops, cluster_warnings
+        )
+        logger.info(
+            "Cluster warnings filter: raw=%d → actionable=%d",
+            before_filter, len(cluster_warnings),
+        )
 
     all_output_stops = optimized_stops + completed_stops
     # ── Absolute stop-id binding (no positional drift) ──────────────────
@@ -6502,8 +6520,18 @@ async def tighten_all_clusters(
         ),
         "stops": current,
         "optimized_sequence": [s["id"] for s in current],
-        "cluster_warnings": _filter_actionable_warnings(
-            current, detect_cluster_spikes(current)
+        "cluster_warnings": (
+            # Honest banner: when OSRM rolled the chain back, the algorithm
+            # has just *proven* nothing in the current route is fixable
+            # without driving longer than the slack budget allows. Suppress
+            # the banner entirely — leaving stale warnings on screen after
+            # a no-op tap is the precise UI lie this whole feature was
+            # designed to eliminate.
+            []
+            if rolled_back
+            else _filter_actionable_warnings(
+                current, detect_cluster_spikes(current)
+            )
         ),
     }
 
