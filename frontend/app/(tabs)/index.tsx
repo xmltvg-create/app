@@ -280,6 +280,32 @@ export default function RouteScreen() {
     });
   }, []);
 
+  // Hidden manual OTA check — triggered by long-press on the "Block road"
+  // pill. The auto-check on cold-start (app/_layout.tsx) only fires on a
+  // full process kill; foreground/background cycles don't trigger it. This
+  // gives drivers a way to force-pull the latest bundle without needing
+  // to swipe-away the APK from recent apps.
+  const forceOtaCheck = useCallback(async () => {
+    try {
+      const Updates = await import('expo-updates');
+      if (!Updates.isEnabled) {
+        Alert.alert('Updates', 'Updates are disabled in this build');
+        return;
+      }
+      try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning); } catch {}
+      const result = await Updates.checkForUpdateAsync();
+      if (!result.isAvailable) {
+        Alert.alert('Up to date', 'You are running the latest version.');
+        return;
+      }
+      Alert.alert('Update found', 'Downloading and restarting…');
+      await Updates.fetchUpdateAsync();
+      await Updates.reloadAsync();
+    } catch (e: any) {
+      Alert.alert('Update check failed', e?.message || 'Unknown error');
+    }
+  }, []);
+
   const handleNogoZoneClick = useCallback((id: string, name: string) => {
     // Confirm-then-delete. Driver may tap a red zone by accident while
     // panning; the confirm step prevents accidental removal.
@@ -3516,6 +3542,8 @@ export default function RouteScreen() {
           data-testid="block-road-toggle-btn"
           testID="block-road-toggle-btn"
           onPress={toggleBlockRoadMode}
+          onLongPress={forceOtaCheck}
+          delayLongPress={800}
           activeOpacity={0.85}
           style={{
             position: 'absolute',
