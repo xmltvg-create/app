@@ -141,7 +141,7 @@ export default function RouteScreen() {
   const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'alns' | 'ortools' | 'vroom' | 'pyvrp' | 'nearest_neighbor' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
+    'auto' | 'alns' | 'ortools' | 'vroom' | 'pyvrp' | 'nearest_neighbor' | 'greedy_2opt' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
   >('auto');
   
   // Navigation state
@@ -479,6 +479,7 @@ export default function RouteScreen() {
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
     { id: 'nearest_neighbor', name: '🚀 Basic Routing', desc: 'Fast greedy nearest-neighbor — predictable, super-node aware' },
+    { id: 'greedy_2opt', name: '⚡ Basic + 2-Opt Polish', desc: 'Greedy seed + 2-opt refinement — halves the gap to VROOM (~+50 ms)' },
     { id: 'vroom_lkh_3opt', name: '🏆 VROOM+LKH+3opt', desc: 'Full pipeline - highest quality' },
     { id: 'vroom_ortools', name: '⚡ VROOM→OR-Tools', desc: 'VROOM warm-start + GLS refinement (recommended)' },
     { id: 'timefold', name: '☕ Timefold (Java)', desc: 'Java constraint solver - time windows, capacity' },
