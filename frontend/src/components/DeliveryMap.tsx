@@ -64,6 +64,12 @@ export interface DeliveryMapRef {
   clearAllSectionPolygons?: () => void;
   toggleParcels?: (enabled: boolean) => void;
   sendMessage?: (msg: object) => void;
+  /** Web-variant stubs of native-only imperative methods, kept for type
+   *  parity so the same `DeliveryMapRef` works across platforms. The
+   *  native WebView implements these; the web canvas no-ops. */
+  setBlockRoadMode?: (enabled: boolean) => void;
+  setNogoZones?: (zones: Array<{ id: string; name?: string; polygon: number[][] }>) => void;
+  setRouteConfirmed?: (confirmed: boolean) => void;
   /** Force-clear the cached fingerprint so the next stops-effect tick
    *  re-ships every feature to the WebView. Use after POST /api/routes/confirm
    *  to guarantee the blue→red flip lands even on partial JSON. */

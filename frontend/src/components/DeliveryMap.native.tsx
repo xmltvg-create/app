@@ -1725,9 +1725,10 @@ function processMessage(d) {
     if (d.type === 'setNogoZones') setNogoZones(d.zones || []);
     if (d.type === 'setRouteConfirmed') {
       // Flip the global flag the pin painter consults. Any stop missing
-      // `original_sequence` while this is true → painted amber with "❗"
-      // (late freight). When false → painted blue with proposed index
-      // (planning preview).
+      // original_sequence while this is true is painted amber with "!"
+      // (late freight). When false, painted blue with proposed index
+      // (planning preview). NOTE: do NOT use backticks in this comment;
+      // the entire WebView body lives inside a TS template literal.
       window._routeConfirmed = !!d.confirmed;
       // Re-paint the visible pins so the colour/label flips immediately
       // without waiting for a fresh viewport update.
