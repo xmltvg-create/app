@@ -1,5 +1,40 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-10 — `Aborted` on production after Mongo migration (timeout headroom + index lift to startup)
+
+- [x] **Bug 3** (after redeploying the Mongo-backed implementation):
+  Driver tapped Optimise → kickoff hung → frontend's 30 s AbortController
+  fired → user saw `Aborted`. The Mongo-backed POST handler was creating
+  the TTL+unique indexes lazily on the FIRST kickoff per process, which
+  on a freshly-warmed pod talking to Atlas can take 5-15 s of round-trips.
+  Add cold-start network jitter and a 30 s client cap is not enough
+  headroom.
+
+- [x] **Fix**:
+  - Lifted `_ensure_optimize_jobs_indexes` out of the kickoff hot path
+    and into the existing `@app.on_event("startup")` block right next to
+    the other `db.*.create_index(...)` calls. Now the POST handler is
+    pure-insert: one `insert_one` + `create_task` + return. Cold first
+    request is ~5-20 ms instead of 5-15 s.
+  - Bumped the frontend kickoff client timeout from 30 s → 60 s (the
+    poll timeout stays at 15 s — that one is intentionally tight because
+    a single poll is just a Mongo `find_one`, never slow).
+  - Added an `INFO`-level log line on every kickoff
+    (`[optimize/jobs] kickoff job_id=… user=…`) so the next time a
+    driver reports a failure we can grep production logs for the exact
+    job_id and see whether it ever fired the runner.
+
+- [x] **Tests**: all 16 backend tests still pass (4 jobs + 9 nogo + 3 greedy)
+  in 1.26 s.
+
+- [x] **OTA shipped**: Update group `e4abc92f-105f-48a1-a1bb-f27cbfcf9111`
+  to production channel, message "60s kickoff timeout (defensive against
+  cold-pod Atlas insert)".
+
+- [x] **Action required from user**: Redeploy backend + force-close and
+  reopen the app on phone (the OTA pulls on next launch).
+
+
 ## 2026-05-10 — `/api/optimize/jobs` Mongo-backed (multi-pod fix for prod 404s)
 
 - [x] **Bug 2** (after the OTA + backend redeploy of the async-job pattern):

@@ -6534,28 +6534,25 @@ import asyncio as _asyncio_jobs
 from datetime import datetime as _dt_jobs, timedelta as _td_jobs, timezone as _tz_jobs
 
 _OPTIMIZE_JOB_TTL_S = 600          # 10 min — driver retries within this
-_OPTIMIZE_JOBS_INDEX_READY = False
-_optimize_jobs_index_lock = _asyncio_jobs.Lock()
 
 
-async def _ensure_optimize_jobs_index() -> None:
-    """Create the TTL index on `optimize_jobs.expires_at` once per process.
+async def _ensure_optimize_jobs_indexes() -> None:
+    """Create the TTL index on `optimize_jobs.expires_at` once at startup.
 
     Mongo's TTL monitor sweeps roughly every minute; documents are deleted
-    when `expires_at < now`. We create the index lazily (first job kickoff)
-    so a fresh container without the collection still works."""
-    global _OPTIMIZE_JOBS_INDEX_READY
-    if _OPTIMIZE_JOBS_INDEX_READY:
-        return
-    async with _optimize_jobs_index_lock:
-        if _OPTIMIZE_JOBS_INDEX_READY:
-            return
-        try:
-            await db.optimize_jobs.create_index("expires_at", expireAfterSeconds=0)
-            await db.optimize_jobs.create_index("job_id", unique=True)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("optimize_jobs index create failed (non-fatal): %s", e)
-        _OPTIMIZE_JOBS_INDEX_READY = True
+    when `expires_at < now`. Called from the existing startup hook so the
+    kickoff hot path is pure-insert (no schema work on the request flow,
+    no lazy-init lock contention across pods that just spun up after a
+    rolling deploy)."""
+    try:
+        await db.optimize_jobs.create_index("expires_at", expireAfterSeconds=0)
+        await db.optimize_jobs.create_index("job_id", unique=True)
+        logger.info("optimize_jobs indexes verified")
+    except Exception as e:  # noqa: BLE001
+        # Non-fatal: if the index already exists with a slightly different
+        # spec, motor raises here. The collection still works without the
+        # index; we'd just lose TTL auto-purge.
+        logger.warning("optimize_jobs index create failed (non-fatal): %s", e)
 
 
 async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_user: User) -> None:
@@ -6608,9 +6605,9 @@ async def create_optimize_job(
     `status` is `done` (then reads `result`) or `error` (then reads
     `error.detail`). This shape is independent of how slow the underlying
     pipeline is — Cloudflare's 100 s ceiling can't bite us here because
-    *this* endpoint always replies in <100 ms.
+    *this* endpoint always replies in <100 ms (pure Mongo insert; the
+    TTL+unique indexes are created at app startup, NOT on the hot path).
     """
-    await _ensure_optimize_jobs_index()
     job_id = str(uuid.uuid4())
     now = _dt_jobs.now(_tz_jobs.utc)
     await db.optimize_jobs.insert_one({
@@ -6622,6 +6619,7 @@ async def create_optimize_job(
         "result": None,
         "error": None,
     })
+    logger.info("[optimize/jobs] kickoff job_id=%s user=%s", job_id, current_user.user_id)
     # Fire-and-forget — runner writes back to the same Mongo document.
     _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
     return {"job_id": job_id, "status": "running"}
@@ -8793,6 +8791,10 @@ async def startup_db_client():
         await db.map_alerts.create_index("expires_at", background=True)
         await db.route_history.create_index([("user_id", 1), ("archived_at", -1)], background=True)
         await db.route_history.create_index("id", background=True)
+        # Async optimize-job store: TTL-purges 10 min after creation; unique
+        # job_id keeps `update_one`/`find_one` accurate. Wired here (not on
+        # the kickoff hot path) so the user-facing POST is pure-insert.
+        await _ensure_optimize_jobs_indexes()
         logger.info("MongoDB indexes created/verified")
     except Exception as idx_err:
         logger.warning(f"Index creation warning (non-fatal): {idx_err}")

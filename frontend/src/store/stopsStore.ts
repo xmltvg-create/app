@@ -647,10 +647,14 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       // long optimise runs (200+ stops on remote OSRM, dense No-Go zones)
       // against the 524 Origin Timeout that the synchronous endpoint hit
       // on prod. Each poll is ~30 ms — Cloudflare can't time us out.
+      // 60 s kickoff timeout (not 30 s): on a freshly-warmed pod after a
+      // rolling deploy, the first authenticated insert into Atlas can
+      // briefly take 5-15 s. 60 s leaves comfortable headroom while still
+      // bailing out fast if the origin is genuinely unreachable.
       const kickoff = await authFetch(`${BACKEND_URL}/api/optimize/jobs`, {
         method: 'POST',
         body: JSON.stringify(body),
-      }, 30_000);
+      }, 60_000);
 
       if (!kickoff.ok) {
         let detail = '';
