@@ -1952,9 +1952,18 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
   // tracking_number, time_window, sync-queue churn). Without this guard
   // we were re-stringifying ~30 KB of GeoJSON and crossing the bridge on
   // every keystroke in the notes editor. Fingerprint covers EXACTLY the
-  // fields the WebView's renderer reads (id, completed, pending,
+  // fields the WebView's renderer reads (id, completed, pending, order,
   // original_sequence, lng, lat). 5-decimal coord rounding tolerates
   // sub-meter geocoder jitter without forcing a re-ship.
+  //
+  // CRITICAL — `order` MUST be in this fingerprint. Planning-mode pins
+  // paint their label as `order + 1` (see stop-rendering switch above),
+  // so when /optimize returns a re-shuffled sequence the only field that
+  // changed on each stop is `order`. Without `order` here the
+  // fingerprint matches the pre-optimise value, the early-return below
+  // fires, and the WebView never receives the new orders — pins display
+  // the OLD sequence even though the polyline draws the new one
+  // (the cause of "pins don't match the planned path" complaints).
   const stopsFingerprintRef = useRef<string>('');
   useEffect(() => {
     if (!mapReady) return;
@@ -1964,6 +1973,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       fp += s.id + ':'
         + (s.completed ? '1' : '0') + ':'
         + (s.pending ? '1' : '0') + ':'
+        + (typeof s.order === 'number' ? s.order : '_') + ':'
         + (typeof s.original_sequence === 'number' ? s.original_sequence : '_') + ':'
         + (typeof s.longitude === 'number' ? s.longitude.toFixed(5) : '_') + ':'
         + (typeof s.latitude === 'number' ? s.latitude.toFixed(5) : '_') + '|';
