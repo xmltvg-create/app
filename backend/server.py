@@ -6515,49 +6515,58 @@ async def _osrm_verify_relocation(
 # `running` → `done` (or `error`). Each poll is well under the 100 s cap,
 # so Cloudflare can never time us out — we own the wall-clock budget.
 #
-# In-memory store is acceptable here:
-#   * Optimize is a per-user transient operation (driver A's job is not
-#     interesting to driver B, and a server crash means they just retap
-#     Optimise — no data is destroyed; stops are persisted in Mongo).
-#   * Single-process supervisor deploy means no shard-affinity issue.
-#   * TTL purge keeps memory bounded.
-# If we ever scale to multi-replica, port this to Mongo with a TTL index
-# on `expires_at`.
+# IMPORTANT — Mongo-backed (NOT in-memory):
+#   Production runs multiple replicas behind the K8s ingress. An in-memory
+#   dict would silently fail when POST hits pod A and the subsequent
+#   GET poll hits pod B (job_id missing → "Job not found or expired").
+#   We persist the job in Mongo so any pod can serve any poll. A TTL
+#   index on `expires_at` auto-purges 10 min after creation; no GC code
+#   path needed in Python.
+#
+# Cross-pod result delivery: the runner that owns the optimize task is
+# the *same* pod that handled the POST (asyncio.create_task is local).
+# That pod writes `status:"done"` + `result` to Mongo on completion.
+# Any poll hitting any pod reads from Mongo. If the owning pod crashes
+# mid-solve, the job stays in `running` until TTL — the driver's poll
+# loop times out client-side after 5 min and they retap Optimise.
 
 import asyncio as _asyncio_jobs
-import time as _time_jobs
+from datetime import datetime as _dt_jobs, timedelta as _td_jobs, timezone as _tz_jobs
 
 _OPTIMIZE_JOB_TTL_S = 600          # 10 min — driver retries within this
-_OPTIMIZE_JOB_GC_EVERY_S = 60      # GC sweep cadence
-_OPTIMIZE_JOBS: Dict[str, Dict[str, Any]] = {}
-_optimize_jobs_lock = _asyncio_jobs.Lock()
-_last_optimize_job_gc = 0.0
+_OPTIMIZE_JOBS_INDEX_READY = False
+_optimize_jobs_index_lock = _asyncio_jobs.Lock()
 
 
-def _gc_optimize_jobs_locked() -> None:
-    """Drop jobs older than `_OPTIMIZE_JOB_TTL_S`. Caller must hold the lock."""
-    global _last_optimize_job_gc
-    now = _time_jobs.monotonic()
-    if now - _last_optimize_job_gc < _OPTIMIZE_JOB_GC_EVERY_S:
+async def _ensure_optimize_jobs_index() -> None:
+    """Create the TTL index on `optimize_jobs.expires_at` once per process.
+
+    Mongo's TTL monitor sweeps roughly every minute; documents are deleted
+    when `expires_at < now`. We create the index lazily (first job kickoff)
+    so a fresh container without the collection still works."""
+    global _OPTIMIZE_JOBS_INDEX_READY
+    if _OPTIMIZE_JOBS_INDEX_READY:
         return
-    _last_optimize_job_gc = now
-    expired = [jid for jid, j in _OPTIMIZE_JOBS.items()
-               if (now - j.get("started_at", now)) > _OPTIMIZE_JOB_TTL_S]
-    for jid in expired:
-        _OPTIMIZE_JOBS.pop(jid, None)
+    async with _optimize_jobs_index_lock:
+        if _OPTIMIZE_JOBS_INDEX_READY:
+            return
+        try:
+            await db.optimize_jobs.create_index("expires_at", expireAfterSeconds=0)
+            await db.optimize_jobs.create_index("job_id", unique=True)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("optimize_jobs index create failed (non-fatal): %s", e)
+        _OPTIMIZE_JOBS_INDEX_READY = True
 
 
 async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_user: User) -> None:
-    """Background runner. Stores the resolved JSONResponse-equivalent dict
-    (or an error description) onto `_OPTIMIZE_JOBS[job_id]`.
+    """Background runner. Writes the resolved JSONResponse-equivalent dict
+    (or an error description) into Mongo `optimize_jobs.{job_id}`.
 
     The wrapped `optimize_route` returns either a plain dict or a
     JSONResponse — we coerce both to a serialisable dict so the polling
     endpoint can return it directly without re-running anything."""
     try:
         result = await optimize_route(request=request, current_user=current_user)
-        # FastAPI may return Response/JSONResponse if the underlying handler
-        # was extended in the future — coerce defensively.
         if hasattr(result, "body"):
             try:
                 import json as _json_resp
@@ -6566,27 +6575,26 @@ async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_u
                 payload = {"_raw_response_decode_error": str(e)}
         else:
             payload = result
-        async with _optimize_jobs_lock:
-            j = _OPTIMIZE_JOBS.get(job_id)
-            if j is not None:
-                j["status"] = "done"
-                j["result"] = payload
-                j["finished_at"] = _time_jobs.monotonic()
+        await db.optimize_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "done", "result": payload,
+                      "finished_at": _dt_jobs.now(_tz_jobs.utc)}},
+        )
     except HTTPException as he:
-        async with _optimize_jobs_lock:
-            j = _OPTIMIZE_JOBS.get(job_id)
-            if j is not None:
-                j["status"] = "error"
-                j["error"] = {"status": he.status_code, "detail": str(he.detail)}
-                j["finished_at"] = _time_jobs.monotonic()
+        await db.optimize_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "error",
+                      "error": {"status": he.status_code, "detail": str(he.detail)},
+                      "finished_at": _dt_jobs.now(_tz_jobs.utc)}},
+        )
     except Exception as e:  # noqa: BLE001
         logger.exception("Optimize job %s crashed", job_id)
-        async with _optimize_jobs_lock:
-            j = _OPTIMIZE_JOBS.get(job_id)
-            if j is not None:
-                j["status"] = "error"
-                j["error"] = {"status": 500, "detail": f"Optimize crashed: {e}"}
-                j["finished_at"] = _time_jobs.monotonic()
+        await db.optimize_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "error",
+                      "error": {"status": 500, "detail": f"Optimize crashed: {e}"},
+                      "finished_at": _dt_jobs.now(_tz_jobs.utc)}},
+        )
 
 
 @api_router.post("/optimize/jobs", status_code=202)
@@ -6602,17 +6610,19 @@ async def create_optimize_job(
     pipeline is — Cloudflare's 100 s ceiling can't bite us here because
     *this* endpoint always replies in <100 ms.
     """
+    await _ensure_optimize_jobs_index()
     job_id = str(uuid.uuid4())
-    async with _optimize_jobs_lock:
-        _gc_optimize_jobs_locked()
-        _OPTIMIZE_JOBS[job_id] = {
-            "status": "running",
-            "user_id": current_user.user_id,
-            "started_at": _time_jobs.monotonic(),
-            "result": None,
-            "error": None,
-        }
-    # Fire-and-forget — runner pushes results back into the dict.
+    now = _dt_jobs.now(_tz_jobs.utc)
+    await db.optimize_jobs.insert_one({
+        "job_id": job_id,
+        "user_id": current_user.user_id,
+        "status": "running",
+        "started_at": now,
+        "expires_at": now + _td_jobs(seconds=_OPTIMIZE_JOB_TTL_S),
+        "result": None,
+        "error": None,
+    })
+    # Fire-and-forget — runner writes back to the same Mongo document.
     _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
     return {"job_id": job_id, "status": "running"}
 
@@ -6626,19 +6636,19 @@ async def get_optimize_job(
 
     Scoped to the calling user — forging another driver's job_id yields
     404 (same shape as a TTL'd-out job, so we don't leak existence)."""
-    async with _optimize_jobs_lock:
-        _gc_optimize_jobs_locked()
-        j = _OPTIMIZE_JOBS.get(job_id)
-        if j is None or j.get("user_id") != current_user.user_id:
-            raise HTTPException(status_code=404, detail="Job not found or expired")
-        # Snapshot under the lock so the response is internally consistent.
-        snap = {
-            "job_id": job_id,
-            "status": j["status"],
-            "result": j.get("result") if j["status"] == "done" else None,
-            "error": j.get("error") if j["status"] == "error" else None,
-        }
-    return snap
+    j = await db.optimize_jobs.find_one(
+        {"job_id": job_id, "user_id": current_user.user_id},
+        {"_id": 0},
+    )
+    if j is None:
+        raise HTTPException(status_code=404, detail="Job not found or expired")
+    status = j.get("status", "running")
+    return {
+        "job_id": job_id,
+        "status": status,
+        "result": j.get("result") if status == "done" else None,
+        "error": j.get("error") if status == "error" else None,
+    }
 
 
 

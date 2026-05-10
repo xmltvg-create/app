@@ -1,5 +1,49 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-10 — `/api/optimize/jobs` Mongo-backed (multi-pod fix for prod 404s)
+
+- [x] **Bug 2** (after the OTA + backend redeploy of the async-job pattern):
+  Driver tapped Optimise → 4 ms kickoff returned a `job_id`, then the very
+  first poll returned **HTTP 404 "Job not found or expired"**. The async
+  pattern was working, but the in-memory `_OPTIMIZE_JOBS: Dict` I shipped
+  the day before was a per-process map. Production runs N pod replicas
+  behind the K8s ingress: POST hit pod A and stored the job in *pod A's*
+  RAM; the next poll round-robined to pod B, found nothing, 404'd.
+
+- [x] **Fix** (`backend/server.py::_run_optimize_job` and the two endpoints):
+  - Replaced the in-memory dict + `asyncio.Lock` with a Mongo collection
+    (`db.optimize_jobs`). Any pod can read any job_id.
+  - `_ensure_optimize_jobs_index` lazily creates a TTL index on
+    `expires_at` (Mongo's TTL monitor sweeps every ~60 s; documents are
+    deleted when `expires_at < now`). No Python GC code path needed —
+    we own the `expires_at` field at insert time and Mongo reaps the rest.
+  - Cross-pod result delivery: the runner is co-located with the pod that
+    handled POST (`asyncio.create_task` is local). That pod writes
+    `status:"done"` + `result` to Mongo; any subsequent poll on any pod
+    reads from the same source of truth.
+  - Forge-protection identical: query is
+    `{"job_id": x, "user_id": current_user.user_id}` so another user's
+    `job_id` collapses to 404 (same shape as TTL'd-out — no info-leak).
+  - Crash semantics: if the owning pod dies mid-solve, the document
+    stays in `running` until the 10-min TTL expires. The driver's poll
+    loop times out client-side at 5 min and they retap Optimise — same
+    failure mode as before, no resource leak.
+
+- [x] **Tests** (`tests/test_optimize_jobs.py`):
+  - All 4 cases still pass against the Mongo-backed implementation.
+  - Added a manual multi-pod simulation: insert a `{status:"done"}`
+    document directly into `db.optimize_jobs` (as if written by pod A),
+    then GET it through the API (as if served by pod B) — returns 200
+    with the correct payload. Forge-guard: same job_id with another
+    user's token → 404.
+
+- [x] **Action required from user**:
+  1. Redeploy backend (ships the Mongo-backed implementation).
+  2. **No new OTA needed** — the frontend already calls
+     `/api/optimize/jobs` since the OTA shipped earlier today
+     (Update group `dbc53c01-c9f2-4922-8db1-0e07bb6811a4`).
+
+
 ## 2026-05-10 — `/api/optimize` async job pattern (kills Cloudflare 524s)
 
 - [x] **Bug**: After deploying yesterday's no-go probe parallelisation
