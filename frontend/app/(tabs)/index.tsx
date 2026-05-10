@@ -3536,6 +3536,64 @@ export default function RouteScreen() {
             return '#f59e0b';                              // amber: tight
           })()}
         />
+        {/* Sharpie restore pill — always visible above the Block Road
+            button. Tap → calls /api/stops/recover-sharpie-marks (deterministic
+            VROOM+LKH replay) → re-stamps `original_sequence` on every stop
+            from the last optimised order. Use if your sharpie marks got
+            wiped by a CSV re-import or accidental clear. */}
+        <TouchableOpacity
+          testID="restore-sharpie-btn"
+          onPress={async () => {
+            Alert.alert(
+              'Restore Sharpie Marks?',
+              `Re-stamp all ${stops.length} stops from the last optimised order. ` +
+              `Uses the deterministic VROOM+LKH solver — gives you the same ` +
+              `numbers you had before the reset.`,
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Restore',
+                  onPress: async () => {
+                    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+                    try {
+                      const headers = await getAuthHeaders();
+                      const r = await fetch(`${BACKEND_URL}/api/stops/recover-sharpie-marks`, {
+                        method: 'POST',
+                        headers,
+                      });
+                      if (!r.ok) {
+                        Alert.alert('Restore failed', `HTTP ${r.status}${r.status === 404 ? ' — backend needs redeploy' : ''}`);
+                        return;
+                      }
+                      const data = await r.json();
+                      await fetchStops();
+                      Alert.alert('Restored', `${data.restored} of ${data.total} stops re-stamped via ${data.algorithm}.`);
+                    } catch (e: any) {
+                      Alert.alert('Restore failed', e?.message || 'Network error');
+                    }
+                  },
+                },
+              ]
+            );
+          }}
+          activeOpacity={0.85}
+          style={{
+            position: 'absolute',
+            right: 12, bottom: 144,
+            paddingVertical: 10, paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: 'rgba(217,119,6,0.92)',  // amber-600
+            borderWidth: 1, borderColor: '#92400e',
+            flexDirection: 'row', alignItems: 'center',
+            shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+            elevation: 4,
+          }}
+        >
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>
+            Restore Sharpie
+          </Text>
+        </TouchableOpacity>
+
         {/* No-Go Zone toggle: tap → "block road" mode → next map tap creates a
             30 m red zone snapped to the nearest road. Active state = solid red. */}
         <TouchableOpacity
