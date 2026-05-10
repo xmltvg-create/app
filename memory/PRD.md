@@ -1,5 +1,68 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-10 — `/api/optimize` async job pattern (kills Cloudflare 524s)
+
+- [x] **Bug**: After deploying yesterday's no-go probe parallelisation
+  (`asyncio.gather + Semaphore(32)` + 25 s budget), production STILL hit
+  `HTTP 524 Origin Timeout` on Optimise. 524 from Cloudflare = origin
+  didn't respond within their 100 s edge ceiling. The no-go probe was no
+  longer the bottleneck — the full pipeline (OSRM matrix + PyVRP solve +
+  2-opt tightener + post-route OSRM directions for the polyline) was
+  collectively eating ≥100 s on the 200-stop manifest.
+
+- [x] **Fix architecture** (job + poll, immune to Cloudflare's edge
+  timeout regardless of solve length):
+  - **Backend** (`/app/backend/server.py`, two new endpoints registered
+    under the existing `api_router`):
+    - `POST /api/optimize/jobs` (status 202) — generates a uuid `job_id`,
+      stores `{status:"running", user_id, started_at}` in an in-memory
+      dict guarded by an `asyncio.Lock`, kicks off `_run_optimize_job` as
+      a fire-and-forget `create_task`, and returns the job_id in <100 ms.
+      Cloudflare can never time us out on this hop.
+    - `GET /api/optimize/jobs/{job_id}` (status 200) — returns
+      `{status, result?, error?}`. Scoped to the calling user; forging
+      another driver's `job_id` yields 404 (same shape as a TTL'd-out
+      job, so we don't leak existence). Each poll is a sub-100-ms hop.
+    - The runner reuses the existing `optimize_route` handler so all the
+      audit logging, tightener, no-go probe, etc. continue to fire — no
+      logic duplication.
+    - In-memory store is acceptable: optimize is a per-user transient,
+      single-process supervisor deploy, TTL-purged after 10 min. If we
+      ever scale to multi-replica we'll port to Mongo with a TTL index.
+  - **Frontend** (`/app/frontend/src/store/stopsStore.ts::optimizeRoute`):
+    - POST → kickoff (30 s client timeout — only fails if the request
+      genuinely doesn't reach the origin).
+    - Poll `/api/optimize/jobs/{id}` every 2.5 s (15 s per-poll timeout)
+      with a 5 min hard ceiling. Same `OptimizeResult` is returned to
+      callers, so banners / cluster warnings / Zustand merge logic are
+      all unchanged.
+    - Removed the legacy 180 s single-shot `authFetch(/api/optimize)` —
+      the new pattern is strictly better for any solve >5 s.
+  - **Tests** (`/app/backend/tests/test_optimize_jobs.py`, 4 cases, all
+    green in 0.54 s): kickoff <1 s + 202 + valid job_id; bogus job_id →
+    404; resolved job carries the legacy `{stops, cluster_warnings}`
+    shape; cross-user forge protection. Curl-based against the live
+    supervisor backend so we sidestep the motor event-loop binding
+    artifact that cripples the in-process TestClient pattern (PRD
+    line 282-285).
+
+- [x] **Verified end-to-end** on local backend:
+  - Kickoff returned 202 + job_id in **4 ms** (was 90+ s timing out
+    behind Cloudflare).
+  - 3-stop manifest resolved to `{status:"done", result:{stops:[3 items]}}`
+    in 0.6 s.
+  - Bogus job_id returned 404. Cross-user forge returned 404.
+  - All 16 existing tests (`test_nogo_zones.py` + `test_greedy_two_opt.py`
+    + `test_optimize_jobs.py`) pass cleanly together in 1.22 s.
+
+- [x] **Action required from user**:
+  1. Redeploy backend — ships the new `/api/optimize/jobs` endpoints.
+  2. Push the OTA — frontend now calls the new endpoints
+     (`yarn --cwd /app/frontend update:prod`). After the OTA pulls, the
+     spinner will run for 30-150 s on a 200-stop manifest but will
+     **never** time out behind Cloudflare again.
+
+
 ## 2026-05-10 — `Optimization failed: Network request failed` on production fixed
 
 - [x] **Bug**: User on production EAS APK (`floating-map-ui.emergent.host`) hit

@@ -641,35 +641,92 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         body.sections = options.sections;
       }
       
-      // 180 s ceiling — production runs without local OSRM, so the
-      // optimizer falls back to the public router which has tight rate
-      // limits. A 200-stop solve can take 60-120 s in that mode. A flat
-      // 90 s used to abort mid-solve on prod. The hard timer 5 s after
-      // the abort still keeps the UI responsive on truly dead networks.
-      const response = await authFetch(`${BACKEND_URL}/api/optimize`, {
+      // Async job pattern: POST kicks off the optimize in the background
+      // and returns a job_id in <100 ms (well under Cloudflare's 100 s
+      // ceiling). We then poll until done. This permanently bulletproofs
+      // long optimise runs (200+ stops on remote OSRM, dense No-Go zones)
+      // against the 524 Origin Timeout that the synchronous endpoint hit
+      // on prod. Each poll is ~30 ms — Cloudflare can't time us out.
+      const kickoff = await authFetch(`${BACKEND_URL}/api/optimize/jobs`, {
         method: 'POST',
         body: JSON.stringify(body),
-      }, 180_000);
+      }, 30_000);
 
-      if (!response.ok) {
-        // Capture the status so the caller can render a useful message
-        // (e.g. "Session expired" on 401, generic "Optimization failed"
-        // otherwise) rather than just the spinner silently disappearing.
+      if (!kickoff.ok) {
         let detail = '';
         try {
-          const j = await response.json();
+          const j = await kickoff.json();
           detail = typeof j?.detail === 'string' ? j.detail : '';
         } catch { /* response body wasn't JSON — ignore */ }
         set({
           lastOptimizeError: {
-            status: response.status,
-            message: detail || `Optimization failed (HTTP ${response.status})`,
+            status: kickoff.status,
+            message: detail || `Optimization failed (HTTP ${kickoff.status})`,
           },
         });
-        throw new Error(detail || `Optimization failed (HTTP ${response.status})`);
+        throw new Error(detail || `Optimization failed (HTTP ${kickoff.status})`);
       }
 
-      const result: OptimizeResult = await response.json();
+      const { job_id: jobId } = await kickoff.json();
+      if (!jobId) {
+        throw new Error('Backend did not return a job_id');
+      }
+
+      // Poll every 2.5 s. Hard cap at 5 min wall-clock — well past the
+      // worst observed end-to-end (~150 s for 200 stops on remote OSRM
+      // with active No-Go zones) but short enough to free the spinner if
+      // the job runner crashes silently on the backend.
+      const POLL_INTERVAL_MS = 2_500;
+      const POLL_MAX_MS = 300_000;
+      const startedAt = Date.now();
+      let result: OptimizeResult | null = null;
+      // First poll fires immediately so a fast solve (small route) still
+      // feels instant; subsequent polls back off to the interval cadence.
+      while (Date.now() - startedAt < POLL_MAX_MS) {
+        const poll = await authFetch(
+          `${BACKEND_URL}/api/optimize/jobs/${jobId}`,
+          { method: 'GET' },
+          15_000,
+        );
+        if (!poll.ok) {
+          // 404 = job TTL'd out (10 min server-side) or a transient
+          // gateway hiccup. Surface as a regular failure.
+          let detail = '';
+          try {
+            const j = await poll.json();
+            detail = typeof j?.detail === 'string' ? j.detail : '';
+          } catch { /* ignore */ }
+          set({
+            lastOptimizeError: {
+              status: poll.status,
+              message: detail || `Optimization poll failed (HTTP ${poll.status})`,
+            },
+          });
+          throw new Error(detail || `Optimization poll failed (HTTP ${poll.status})`);
+        }
+        const status = await poll.json();
+        if (status?.status === 'done') {
+          result = status.result as OptimizeResult;
+          break;
+        }
+        if (status?.status === 'error') {
+          const errDetail = status?.error?.detail || 'Optimization failed on the server';
+          set({
+            lastOptimizeError: {
+              status: status?.error?.status ?? null,
+              message: errDetail,
+            },
+          });
+          throw new Error(errDetail);
+        }
+        await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
+      }
+
+      if (!result) {
+        const msg = 'Optimization timed out after 5 minutes';
+        set({ lastOptimizeError: { status: null, message: msg } });
+        throw new Error(msg);
+      }
       // ── AUDIT 4: API RX ──────────────────────────────────────────────
       // Pair this with backend "AUDIT[/optimize] TX" log to prove the
       // wire-level array order is preserved end-to-end. If the two first-5

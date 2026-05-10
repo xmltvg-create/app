@@ -6500,6 +6500,149 @@ async def _osrm_verify_relocation(
     return proposed_seq, before_s, after_s, False
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Async optimize job runner
+# ─────────────────────────────────────────────────────────────────────────
+# Why this exists: Cloudflare's edge proxy enforces a hard 100 s ceiling on
+# origin response time (HTTP 524). On a 200-stop manifest with active
+# No-Go zones, the synchronous `/api/optimize` endpoint can take 90-150 s
+# end-to-end (OSRM matrix + nogo OSRM-aware probe + PyVRP solve + 2-opt
+# tightener + final OSRM directions). The 524 fires before we can reply.
+#
+# Fix: a fire-and-poll job pattern. The client POSTs to
+# `/api/optimize/jobs`, gets a 202 + `job_id` in <100 ms, then polls
+# `/api/optimize/jobs/{job_id}` every ~2 s until `status` flips from
+# `running` → `done` (or `error`). Each poll is well under the 100 s cap,
+# so Cloudflare can never time us out — we own the wall-clock budget.
+#
+# In-memory store is acceptable here:
+#   * Optimize is a per-user transient operation (driver A's job is not
+#     interesting to driver B, and a server crash means they just retap
+#     Optimise — no data is destroyed; stops are persisted in Mongo).
+#   * Single-process supervisor deploy means no shard-affinity issue.
+#   * TTL purge keeps memory bounded.
+# If we ever scale to multi-replica, port this to Mongo with a TTL index
+# on `expires_at`.
+
+import asyncio as _asyncio_jobs
+import time as _time_jobs
+
+_OPTIMIZE_JOB_TTL_S = 600          # 10 min — driver retries within this
+_OPTIMIZE_JOB_GC_EVERY_S = 60      # GC sweep cadence
+_OPTIMIZE_JOBS: Dict[str, Dict[str, Any]] = {}
+_optimize_jobs_lock = _asyncio_jobs.Lock()
+_last_optimize_job_gc = 0.0
+
+
+def _gc_optimize_jobs_locked() -> None:
+    """Drop jobs older than `_OPTIMIZE_JOB_TTL_S`. Caller must hold the lock."""
+    global _last_optimize_job_gc
+    now = _time_jobs.monotonic()
+    if now - _last_optimize_job_gc < _OPTIMIZE_JOB_GC_EVERY_S:
+        return
+    _last_optimize_job_gc = now
+    expired = [jid for jid, j in _OPTIMIZE_JOBS.items()
+               if (now - j.get("started_at", now)) > _OPTIMIZE_JOB_TTL_S]
+    for jid in expired:
+        _OPTIMIZE_JOBS.pop(jid, None)
+
+
+async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_user: User) -> None:
+    """Background runner. Stores the resolved JSONResponse-equivalent dict
+    (or an error description) onto `_OPTIMIZE_JOBS[job_id]`.
+
+    The wrapped `optimize_route` returns either a plain dict or a
+    JSONResponse — we coerce both to a serialisable dict so the polling
+    endpoint can return it directly without re-running anything."""
+    try:
+        result = await optimize_route(request=request, current_user=current_user)
+        # FastAPI may return Response/JSONResponse if the underlying handler
+        # was extended in the future — coerce defensively.
+        if hasattr(result, "body"):
+            try:
+                import json as _json_resp
+                payload = _json_resp.loads(result.body.decode("utf-8"))
+            except Exception as e:
+                payload = {"_raw_response_decode_error": str(e)}
+        else:
+            payload = result
+        async with _optimize_jobs_lock:
+            j = _OPTIMIZE_JOBS.get(job_id)
+            if j is not None:
+                j["status"] = "done"
+                j["result"] = payload
+                j["finished_at"] = _time_jobs.monotonic()
+    except HTTPException as he:
+        async with _optimize_jobs_lock:
+            j = _OPTIMIZE_JOBS.get(job_id)
+            if j is not None:
+                j["status"] = "error"
+                j["error"] = {"status": he.status_code, "detail": str(he.detail)}
+                j["finished_at"] = _time_jobs.monotonic()
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Optimize job %s crashed", job_id)
+        async with _optimize_jobs_lock:
+            j = _OPTIMIZE_JOBS.get(job_id)
+            if j is not None:
+                j["status"] = "error"
+                j["error"] = {"status": 500, "detail": f"Optimize crashed: {e}"}
+                j["finished_at"] = _time_jobs.monotonic()
+
+
+@api_router.post("/optimize/jobs", status_code=202)
+async def create_optimize_job(
+    request: OptimizationRequest = OptimizationRequest(),
+    current_user: User = Depends(get_current_user),
+):
+    """Kick off an optimize run in the background and return a job_id.
+
+    The driver's client (RN app) polls `/api/optimize/jobs/{job_id}` until
+    `status` is `done` (then reads `result`) or `error` (then reads
+    `error.detail`). This shape is independent of how slow the underlying
+    pipeline is — Cloudflare's 100 s ceiling can't bite us here because
+    *this* endpoint always replies in <100 ms.
+    """
+    job_id = str(uuid.uuid4())
+    async with _optimize_jobs_lock:
+        _gc_optimize_jobs_locked()
+        _OPTIMIZE_JOBS[job_id] = {
+            "status": "running",
+            "user_id": current_user.user_id,
+            "started_at": _time_jobs.monotonic(),
+            "result": None,
+            "error": None,
+        }
+    # Fire-and-forget — runner pushes results back into the dict.
+    _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
+    return {"job_id": job_id, "status": "running"}
+
+
+@api_router.get("/optimize/jobs/{job_id}")
+async def get_optimize_job(
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Poll an optimize job. Returns `{status, result?, error?}`.
+
+    Scoped to the calling user — forging another driver's job_id yields
+    404 (same shape as a TTL'd-out job, so we don't leak existence)."""
+    async with _optimize_jobs_lock:
+        _gc_optimize_jobs_locked()
+        j = _OPTIMIZE_JOBS.get(job_id)
+        if j is None or j.get("user_id") != current_user.user_id:
+            raise HTTPException(status_code=404, detail="Job not found or expired")
+        # Snapshot under the lock so the response is internally consistent.
+        snap = {
+            "job_id": job_id,
+            "status": j["status"],
+            "result": j.get("result") if j["status"] == "done" else None,
+            "error": j.get("error") if j["status"] == "error" else None,
+        }
+    return snap
+
+
+
+
 @api_router.post("/optimize/tighten-cluster")
 async def tighten_cluster(
     request: TightenClusterRequest,
