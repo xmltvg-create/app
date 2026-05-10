@@ -339,6 +339,15 @@ def apply_nogo_penalty(
 # at /api/optimize time, well under solver cost.
 
 _OSRM_PROBE_RADIUS_KM = 1.5
+# Concurrency + wall-clock budget for the OSRM-aware probe. Without these,
+# a 200-stop manifest with two zones near the cluster centroid can queue
+# ~25k probes against remote OSRM (fly.dev), running sequentially → 30+
+# minutes wall-clock → client-side 180 s fetch timeout fires → user sees
+# "Network request failed" with no route. We accept partial coverage over
+# a hung Optimize button: the straight-line stage 1 still catches the
+# majority and the budget caps the worst case.
+_OSRM_PROBE_CONCURRENCY = 32
+_OSRM_PROBE_BUDGET_S = 25.0
 
 
 def _km_per_degree(lat: float) -> Tuple[float, float]:
@@ -444,30 +453,59 @@ async def apply_nogo_penalty_osrm_aware(
         len(candidates), n * (n - 1),
     )
 
-    try:
-        for i, j, (a_lat, a_lng), (b_lat, b_lng) in candidates:
-            url = (
-                f"{osrm_url.rstrip('/')}/route/v1/driving/"
-                f"{a_lng},{a_lat};{b_lng},{b_lat}"
-                "?overview=full&geometries=geojson"
-            )
-            try:
+    # Parallelise probes with a bounded semaphore + a wall-clock budget so
+    # the optimize call can never be held hostage by the no-go probe. See
+    # `_OSRM_PROBE_CONCURRENCY` / `_OSRM_PROBE_BUDGET_S` rationale above.
+    import asyncio
+    import time as _time
+    sem = asyncio.Semaphore(_OSRM_PROBE_CONCURRENCY)
+    deadline = _time.monotonic() + _OSRM_PROBE_BUDGET_S
+    skipped_budget = 0
+
+    async def _probe(i, j, a_lat, a_lng, b_lat, b_lng):
+        nonlocal penalised
+        if _time.monotonic() >= deadline:
+            return False
+        url = (
+            f"{osrm_url.rstrip('/')}/route/v1/driving/"
+            f"{a_lng},{a_lat};{b_lng},{b_lat}"
+            "?overview=full&geometries=geojson"
+        )
+        try:
+            async with sem:
+                if _time.monotonic() >= deadline:
+                    return False
                 r = await client.get(url)
-                if r.status_code != 200:
-                    continue
-                data = r.json()
-                routes = data.get("routes") or []
-                if not routes:
-                    continue
-                geom = routes[0].get("geometry", {}).get("coordinates") or []
-                if len(geom) < 2:
-                    continue
-                line = LineString(geom)
-                if any(line.intersects(p) for p in polygons):
-                    matrix[i][j] = float(matrix[i][j]) + _NOGO_PENALTY
-                    penalised += 1
-            except Exception as e:  # noqa: BLE001
-                logger.debug("[nogo-zones] OSRM probe %d→%d skipped: %s", i, j, e)
+            if r.status_code != 200:
+                return True
+            data = r.json()
+            routes = data.get("routes") or []
+            if not routes:
+                return True
+            geom = routes[0].get("geometry", {}).get("coordinates") or []
+            if len(geom) < 2:
+                return True
+            line = LineString(geom)
+            if any(line.intersects(p) for p in polygons):
+                matrix[i][j] = float(matrix[i][j]) + _NOGO_PENALTY
+                penalised += 1
+            return True
+        except Exception as e:  # noqa: BLE001
+            logger.debug("[nogo-zones] OSRM probe %d→%d skipped: %s", i, j, e)
+            return True
+
+    try:
+        tasks = [
+            _probe(i, j, a_lat, a_lng, b_lat, b_lng)
+            for (i, j, (a_lat, a_lng), (b_lat, b_lng)) in candidates
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        skipped_budget = sum(1 for r in results if r is False)
+        if skipped_budget:
+            logger.warning(
+                "[nogo-zones] OSRM probe budget (%.1fs) exhausted — %d/%d cells skipped",
+                _OSRM_PROBE_BUDGET_S, skipped_budget, len(candidates),
+            )
     finally:
         if owned_client:
             await client.aclose()

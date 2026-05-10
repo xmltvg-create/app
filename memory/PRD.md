@@ -1,5 +1,60 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-10 — `Optimization failed: Network request failed` on production fixed
+
+- [x] **Bug**: User on production EAS APK (`floating-map-ui.emergent.host`) hit
+  `Optimization failed — Network request failed` whenever they tapped Optimise
+  with their 200-stop manifest + 2 active No-Go zones. Backend curl proved the
+  endpoint was alive (`/api/optimize` → 401 in 168 ms; `/api/healthz` → 200 in
+  350 ms), so this was a client-side fetch timeout firing, not an outage.
+
+- [x] **Root cause** (`backend/routes/nogo_zones.py::apply_nogo_penalty_osrm_aware`):
+  The two-stage no-go penalty pipeline runs Stage 1 (cheap straight-line
+  intersect, no network) and Stage 2 (OSRM-geometry probe for cells where the
+  road bends but the line just misses). On the user's manifest Stage 2 queued
+  **25,708 candidate cells**, each making a serial `await client.get(...)`
+  call to remote `pathpilot-osrm.fly.dev`. At ~75 ms RTT × 25 k = ~32 minutes
+  of probing per Optimize tap. The frontend's `authFetch(..., 180_000)`
+  timeout fires at 180 s → React Native surfaces it as
+  `"Network request failed"`.
+
+  Why it didn't fire pre-zone-creation: zero candidates → no probes → fast
+  response. Why it didn't fire on the local OSRM (preview env): localhost
+  RTT ≈ 1 ms, so even 25 k cells finish in ~25 s.
+
+- [x] **Fix** (same file):
+  - Bounded async concurrency: `_OSRM_PROBE_CONCURRENCY = 32` via
+    `asyncio.Semaphore`. Replaces the serial `for ... await` loop with
+    `asyncio.gather(*tasks)`. Throughput goes from ~13 probes/s to
+    ~430 probes/s — 32× speedup on the same remote OSRM.
+  - Wall-clock budget: `_OSRM_PROBE_BUDGET_S = 25.0`. Each probe checks
+    `monotonic() < deadline` before the network call; once the budget is
+    exhausted, remaining probes return early. Logs a single WARNING with
+    `(budget_s, skipped, total)` so the audit trail captures partial coverage.
+  - Failure mode is now: "Stage 1 always fires + as much Stage 2 as fits in
+    25 s of parallel probing." Worst case = perfect Stage 1 coverage + zero
+    Stage 2 (still better than the previous "Optimize hangs forever").
+- [x] **Verified**: All 9 `tests/test_nogo_zones.py` cases still green.
+  `/api/healthz` → 200 in 100 ms post-reload.
+
+- [x] **Deployment fixes shipped earlier same day**:
+  - `.gitignore` cleaned of duplicated `.env` blockers (lines 96–116) so
+    Emergent deploy can auto-inject prod env vars.
+  - `frontend/.env::EXPO_PACKAGER_PROXY_URL` switched from
+    `https://route-opt.preview.emergentagent.com` →
+    `https://route-opt.ngrok.io` (correct format for Expo tunnel).
+  - `routes/map_assets.py::get_glyph_range` now splits MapLibre comma-
+    separated fontstacks (`"Noto Sans Bold,Open Sans Bold"`) and tries each
+    individually, returning 404 (not 502) when all candidates miss upstream.
+    Verified: `/api/map/fonts/Noto%20Sans%20Bold,Open%20Sans%20Bold/...`
+    now returns 200 (used to be 502).
+
+- [x] **Action required from user**: Redeploy backend to production
+  (`floating-map-ui.emergent.host`) via Emergent's native deploy to ship the
+  no-go probe parallelisation. The frontend doesn't need a new OTA — this is
+  a pure backend fix.
+
+
 ## 2026-05-10 — 3-state pin painter, Basic Routing promotion, dead ripple block removed
 
 - [x] **Pin painter 3-state contract shipped** (`frontend/src/utils/stopPinNumber.ts`,
