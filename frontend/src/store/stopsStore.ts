@@ -680,8 +680,16 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       // worst observed end-to-end (~150 s for 200 stops on remote OSRM
       // with active No-Go zones) but short enough to free the spinner if
       // the job runner crashes silently on the backend.
+      // Per-poll timeout is 60 s (not 15 s): while polling, each response
+      // is ~100 bytes (`{status: "running"}`), but the FINAL poll once the
+      // runner writes done carries the full result — on a 200-stop manifest
+      // that's 2-5 MB. On a shaky 4G link the download can take 20-40 s,
+      // and a 15 s AbortController fires "Aborted" mid-download. 60 s is
+      // safely past the 4G worst-case (Cloudflare's edge buffers the body
+      // so this doesn't bump into the 100 s origin-response ceiling).
       const POLL_INTERVAL_MS = 2_500;
       const POLL_MAX_MS = 300_000;
+      const POLL_TIMEOUT_MS = 60_000;
       const startedAt = Date.now();
       let result: OptimizeResult | null = null;
       // First poll fires immediately so a fast solve (small route) still
@@ -690,7 +698,7 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         const poll = await authFetch(
           `${BACKEND_URL}/api/optimize/jobs/${jobId}`,
           { method: 'GET' },
-          15_000,
+          POLL_TIMEOUT_MS,
         );
         if (!poll.ok) {
           // 404 = job TTL'd out (10 min server-side) or a transient

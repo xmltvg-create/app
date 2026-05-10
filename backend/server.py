@@ -6633,19 +6633,98 @@ async def get_optimize_job(
     """Poll an optimize job. Returns `{status, result?, error?}`.
 
     Scoped to the calling user — forging another driver's job_id yields
-    404 (same shape as a TTL'd-out job, so we don't leak existence)."""
+    404 (same shape as a TTL'd-out job, so we don't leak existence).
+
+    Bandwidth shape: while `status == "running"` we project the (potentially
+    multi-megabyte) `result` field away so each poll is a tiny round-trip
+    that finishes well inside the client's per-poll AbortController. Once
+    the runner writes status=done, the full payload is shipped on the
+    next poll — that single response can be 2-5 MB on a 200-stop manifest
+    so the client uses a longer timeout for it (see frontend POLL_TIMEOUT_MS).
+    """
+    # First peek: status only. ~100 bytes over the wire even on a hot Atlas.
+    head = await db.optimize_jobs.find_one(
+        {"job_id": job_id, "user_id": current_user.user_id},
+        {"_id": 0, "status": 1},
+    )
+    if head is None:
+        raise HTTPException(status_code=404, detail="Job not found or expired")
+    status = head.get("status", "running")
+    if status == "running":
+        return {"job_id": job_id, "status": "running", "result": None, "error": None}
+    # Job has terminated — fetch the full doc (with result/error) for one
+    # final response. After this the client stops polling.
     j = await db.optimize_jobs.find_one(
         {"job_id": job_id, "user_id": current_user.user_id},
         {"_id": 0},
     )
-    if j is None:
+    if j is None:  # raced with TTL expiry between the two reads
         raise HTTPException(status_code=404, detail="Job not found or expired")
-    status = j.get("status", "running")
     return {
         "job_id": job_id,
-        "status": status,
-        "result": j.get("result") if status == "done" else None,
-        "error": j.get("error") if status == "error" else None,
+        "status": j.get("status", status),
+        "result": j.get("result") if j.get("status") == "done" else None,
+        "error": j.get("error") if j.get("status") == "error" else None,
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# Build diagnostics — one curl from any browser/phone reveals exactly
+# which code is live on production. Stops the "did the deploy take?"
+# guessing dead in its tracks. No auth: deliberately public so the
+# operator can hit it from a fresh device without copy-pasting a token.
+# ─────────────────────────────────────────────────────────────────────────
+import time as _time_diag  # avoid clash with the runner's _time_jobs
+
+_BUILD_STARTED_AT = _time_diag.time()
+
+
+@api_router.get("/_meta/build")
+async def meta_build():
+    """Return build / runtime info so the operator can verify what's
+    actually deployed without SSH-ing into a pod. Fields chosen to map
+    1:1 onto the questions we've been guessing at:
+
+    * `started_at_iso` / `uptime_s` — was this pod just spun up?
+    * `has_optimize_jobs_endpoint` — is the async-job pattern live?
+    * `optimize_jobs_index_ok` / `optimize_jobs_count` — Mongo healthy?
+    * `git_sha` — does prod match what's checked in (best-effort).
+    """
+    git_sha = "unknown"
+    try:
+        import subprocess
+        git_sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd="/app", stderr=subprocess.DEVNULL,
+        ).decode().strip() or "unknown"
+    except Exception:  # noqa: BLE001
+        pass
+
+    optimize_jobs_count = -1
+    optimize_jobs_index_ok = False
+    try:
+        optimize_jobs_count = await db.optimize_jobs.count_documents({})
+        idx_info = await db.optimize_jobs.index_information()
+        optimize_jobs_index_ok = any(
+            "expires_at" in str(spec.get("key", []))
+            for spec in idx_info.values()
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("meta_build: optimize_jobs probe failed: %s", e)
+
+    has_jobs_endpoint = any(
+        getattr(r, "path", None) == "/api/optimize/jobs"
+        for r in app.routes
+    )
+
+    return {
+        "started_at_iso": _dt_jobs.fromtimestamp(_BUILD_STARTED_AT, _tz_jobs.utc).isoformat(),
+        "uptime_s": int(_time_diag.time() - _BUILD_STARTED_AT),
+        "git_sha": git_sha,
+        "has_optimize_jobs_endpoint": has_jobs_endpoint,
+        "optimize_jobs_index_ok": optimize_jobs_index_ok,
+        "optimize_jobs_count": optimize_jobs_count,
+        "now_utc": _dt_jobs.now(_tz_jobs.utc).isoformat(),
     }
 
 
