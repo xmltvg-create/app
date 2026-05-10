@@ -83,36 +83,11 @@ queensland.osm.pbf
 queensland.osrm*
 osrm-backend/
 
-# Environment and credential files
-# (.env files are intentionally tracked — Emergent deployment auto-updates
-#  them with production values during deploy; they must be present in the repo)
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
+# Credential files only — .env files are INTENTIONALLY TRACKED so Emergent
+# can auto-update them with production values during deploy. Do NOT add
+# `.env`, `.env.*`, or `*.env` patterns to this file. The deployment_agent
+# has been observed re-appending them automatically; if you re-run that
+# agent, audit this file afterwards.
 credentials.json
 *.pem
 *.key
