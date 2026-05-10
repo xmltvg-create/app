@@ -7,7 +7,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Literal, Tuple
+from typing import List, Optional, Dict, Any, Literal, Tuple, Sequence
 import uuid
 import hashlib
 from datetime import datetime, timezone, timedelta
@@ -3872,6 +3872,87 @@ def calculate_route_distance(route: List[int], matrix: List[List[float]]) -> flo
     return sum(matrix[route[i]][route[i + 1]] for i in range(len(route) - 1))
 
 
+# ─── Greedy fallback (Nearest Neighbor with super-node clustering) ──────
+def _nearest_neighbor_indices(
+    matrix: Sequence[Sequence[float]],
+    depot: int = 0,
+    **_kwargs: object,
+) -> List[int]:
+    """Pure index-space NN. Picks the `min` outgoing edge from the current
+    node, ignoring already-visited indices. O(n²) — no warm-starts, no
+    randomness, fully deterministic.
+
+    `**_kwargs` swallows extra args so this can be passed straight to
+    ``cluster_aware_solve`` (which forwards solver kwargs verbatim)."""
+    n = len(matrix)
+    if n == 0:
+        return []
+    if n == 1:
+        return [depot]
+    visited = [False] * n
+    route = [depot]
+    visited[depot] = True
+    for _ in range(n - 1):
+        current = route[-1]
+        best_idx = -1
+        best_cost = float("inf")
+        row = matrix[current]
+        for j in range(n):
+            if visited[j]:
+                continue
+            c = row[j]
+            if c < best_cost:
+                best_cost = c
+                best_idx = j
+        if best_idx < 0:
+            break
+        route.append(best_idx)
+        visited[best_idx] = True
+    return route
+
+
+def solve_nearest_neighbor(
+    distance_matrix: Sequence[Sequence[float]],
+    stops: List[dict],
+    start_index: int = 0,
+) -> List[dict]:
+    """Bulletproof greedy fallback for the routing pipeline.
+
+    Pipeline:
+      1. Wrap the index-space NN in ``cluster_aware_solve`` so identical-
+         coordinate "super nodes" (multi-parcel doorsteps) are collapsed
+         before the solver runs and re-expanded sequentially after — same
+         protection PyVRP gets internally. Prevents the "Zero-Cost
+         Interleaving" bug where the greedy picks A1 → B → A2 because
+         the inter-parcel edge cost is 0.
+      2. If the matrix degenerates (empty, no stops, identical depot) the
+         function falls back to returning the input list unchanged.
+
+    Why a wrapper around the existing ``nearest_neighbor_optimize``:
+        ``nearest_neighbor_optimize`` works in stop-dict space and can't
+        be passed to ``cluster_aware_solve`` directly. ``_nearest_neighbor_indices``
+        is the index-space twin that integrates with the cluster pipeline.
+        Returning ``List[dict]`` here matches every other top-level solver
+        in this file (PyVRP, ALNS, OR-Tools, etc.) so the call sites are
+        drop-in-compatible.
+
+    Args:
+        distance_matrix: square matrix in seconds (or any cost). Driver-
+            provided OSRM/Mapbox `duration_matrix` is the right input.
+        stops: list of stop dicts with `latitude`/`longitude`.
+        start_index: depot index (driver location), default 0.
+    """
+    if not stops or len(stops) == 1:
+        return list(stops)
+    indices = cluster_aware_solve(
+        _nearest_neighbor_indices,
+        distance_matrix,
+        start_index,
+        stops,
+    )
+    return [stops[i] for i in indices]
+
+
 def _indices_by_identity(source_list: List[dict], ordered: List[dict]) -> List[int]:
     """Map each dict in `ordered` back to its position in `source_list` using
     Python object identity (`id()`), not equality.
@@ -5661,9 +5742,22 @@ async def optimize_route(
                 optimized_stops = [stops[i] for i in improved_indices]
                 reasoning = "VROOM+OR-Tools both failed, used 2-Opt fallback"
 
-    elif algorithm_used == "nearest_neighbor":
-        optimized_stops = nearest_neighbor_optimize(stops, distance_matrix, start_index)
-        reasoning = "Optimized using Nearest Neighbor algorithm (greedy, fast)"
+    elif algorithm_used in ("nearest_neighbor", "greedy"):
+        # Bulletproof greedy fallback. Per spec: rely strictly on the OSRM
+        # /Mapbox driving-time matrix (`duration_matrix`) so distances are
+        # real road seconds, not haversine. If OSRM is unreachable in the
+        # build env, drop to a haversine-shaped duration matrix — same
+        # shape, lower precision, never blocks the request. Wrapped in
+        # `cluster_aware_solve` via `solve_nearest_neighbor` so multi-
+        # parcel super-nodes (apartment doorsteps) expand sequentially
+        # at the end and never get split by a "B in the middle of A1, A2".
+        nn_matrix = duration_matrix if duration_matrix else _haversine_duration_matrix(stops)
+        optimized_stops = solve_nearest_neighbor(nn_matrix, stops, start_index)
+        matrix_label = "OSRM" if duration_matrix else "haversine"
+        reasoning = (
+            f"Optimized using Nearest Neighbor (greedy, super-node aware, "
+            f"matrix={matrix_label})"
+        )
         
     elif algorithm_used == "two_opt":
         # Start with nearest neighbor, then improve with 2-opt
