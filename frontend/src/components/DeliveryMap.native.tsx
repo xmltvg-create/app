@@ -57,6 +57,13 @@ export interface DeliveryMapRef {
   /** Replace the rendered no-go-zone overlay. Pass an empty array to
    *  clear. Each zone is `{id, name, polygon: [[lng,lat],…]}`. */
   setNogoZones: (zones: Array<{ id: string; name?: string; polygon: number[][] }>) => void;
+  /** Switch the pin painter between Planning Mode and Locked Mode.
+   *  Compute once at the parent: `stops.some(s => s.original_sequence != null)`.
+   *  - `false` (planning): pins missing `original_sequence` show
+   *    `String(order + 1)` in BLUE — the proposed drive order.
+   *  - `true` (locked):   pins missing `original_sequence` show "❗"
+   *    in AMBER — late freight that arrived after lock-in. */
+  setRouteConfirmed: (confirmed: boolean) => void;
   sendMessage: (msg: object) => void;
   /** Force-clear the cached fingerprint so the next stops-effect tick
    *  re-ships every feature to the WebView regardless of cache state.
@@ -1320,19 +1327,27 @@ function processMessage(d) {
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
         var order = f.properties && f.properties.order;
-        // Sharpie-marker contract:
-        //  • Post-confirm: locked "original_sequence" wins (immutable Sharpie
-        //    value the driver writes on the box). Painted RED.
-        //  • Pre-confirm but post-optimize: the optimised "order" field
-        //    (server-stamped 0-indexed drive position) renders as
-        //    "order + 1". Painted BLUE.
-        //  • Truly pre-optimize (no order at all): skip; pin shows the
-        //    "stop-unconfirmed" dash sprite via the layer fallback.
+        // Pin label resolution — three-state contract (kept in sync with
+        // src/utils/stopPinNumber.ts → stopPinLabel):
+        //
+        //   A. The Lock — locked "original_sequence" (immutable Sharpie
+        //      number the driver wrote on the box). Painted RED.
+        //   B. Late Freight — route is confirmed (window._routeConfirmed
+        //      flipped via setRouteConfirmed message) but THIS stop has no
+        //      original_sequence. Painted AMBER with "❗" label so the
+        //      driver immediately spots a parcel that arrived after lock.
+        //   C. Planning-Mode Fallback — route NOT confirmed yet. Show the
+        //      proposed drive-order index ("order + 1") so drivers can
+        //      review the optimised sequence on the map before pressing
+        //      Confirm. Painted BLUE.
         var label;
         var ringColor;
         if (typeof origSeq === 'number' && !isNaN(origSeq)) {
           label = origSeq;
           ringColor = '#e53e31';   // red — locked Sharpie
+        } else if (window._routeConfirmed === true) {
+          label = '!';             // late freight (canvas-rendered ❗)
+          ringColor = '#f59e0b';   // amber-500 — late-freight warning
         } else if (typeof order === 'number' && !isNaN(order)) {
           label = order + 1;
           ringColor = '#1d4ed8';   // blue — tentative drive order
@@ -1359,37 +1374,6 @@ function processMessage(d) {
       var fc = {type:'FeatureCollection',features:freshFeatures};
       map.getSource('stops').setData(fc);
 
-      // ── Schedule the staggered blue→red ripple ─────────────────────────────
-      // Pins flip in original_sequence ascending order (the driver's reading
-      // order). 60ms per step, capped so the entire ripple finishes within
-      // 600ms — fast enough that the driver doesn't perceive it as "the app
-      // is slow", slow enough that they SEE the locking event happen.
-      if (rippleStops.length > 0) {
-        rippleStops.sort(function(a, b) { return (a.origSeq || 0) - (b.origSeq || 0); });
-        var STAGGER_MS = 60;
-        var TOTAL_BUDGET_MS = 600;
-        var perStep = Math.min(STAGGER_MS, Math.max(20, TOTAL_BUDGET_MS / rippleStops.length));
-        rippleStops.forEach(function(item, i) {
-          var t = setTimeout(function() {
-            // Snapshot the current source data and mutate just this pin's
-            // icon_key. setData re-emits a tile-geom upload so we keep the
-            // mutation surface tiny — only one feature changes per tick.
-            var src = map.getSource('stops');
-            if (!src) return;
-            var snap = src._data;
-            if (!snap || !snap.features) return;
-            for (var j = 0; j < snap.features.length; j++) {
-              if (snap.features[j].properties && snap.features[j].properties.id === item.id) {
-                snap.features[j].properties.icon_key = item.target;
-                break;
-              }
-            }
-            prevByID[item.id] = item.target;
-            src.setData(snap);
-          }, Math.round((i + 1) * perStep));
-          window.__pinRippleTimeouts.push(t);
-        });
-      }
       // Force symbol layer to re-evaluate icon-image expression
       map.triggerRepaint();
       // Re-tag visible addresses so the bold "stop-number" layer reflects the
@@ -1739,6 +1723,20 @@ function processMessage(d) {
       post({type:'log',msg:'setBlockRoadMode: '+_blockRoadActive});
     }
     if (d.type === 'setNogoZones') setNogoZones(d.zones || []);
+    if (d.type === 'setRouteConfirmed') {
+      // Flip the global flag the pin painter consults. Any stop missing
+      // `original_sequence` while this is true → painted amber with "❗"
+      // (late freight). When false → painted blue with proposed index
+      // (planning preview).
+      window._routeConfirmed = !!d.confirmed;
+      // Re-paint the visible pins so the colour/label flips immediately
+      // without waiting for a fresh viewport update.
+      try {
+        var src = map.getSource('stops');
+        if (src && src._data) src.setData(src._data);
+      } catch (_e3) {}
+      post({type:'log',msg:'setRouteConfirmed: '+window._routeConfirmed});
+    }
     if (d.type === 'toggleParcels') {
       _parcelsVisible = !!d.enabled;
       var vis = _parcelsVisible ? 'visible' : 'none';
@@ -1872,6 +1870,9 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     },
     setNogoZones: (zones) => {
       sendMsg({ type: 'setNogoZones', zones: zones || [] });
+    },
+    setRouteConfirmed: (confirmed: boolean) => {
+      sendMsg({ type: 'setRouteConfirmed', confirmed: !!confirmed });
     },
     /** Force-clear the cached fingerprint and re-ship every stop's
      *  current state to the WebView. Belt-and-suspenders companion to

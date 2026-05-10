@@ -48,3 +48,65 @@ export function stopPinNumber(stop: StopLike): number | null {
   }
   return null;
 }
+
+// ── Map-marker label resolver ─────────────────────────────────────────
+// Three-state pin label, used by the planning map where drivers need to
+// see the proposed sequence BEFORE they confirm it. Distinct from
+// `stopPinNumber` because the map can fall back to a proposed index in
+// planning mode — the strict callers (van-scan, stop-detail, resume
+// toast) deliberately do NOT want that fallback.
+//
+// Determine `isRouteConfirmed` once at the parent and pass it down for
+// every marker — see the recommended pattern at the bottom of this file.
+
+export type StopWithOrder = StopLike & { order?: number | null };
+
+/**
+ * Returns the string label to paint on a stop's map pin.
+ *
+ * Resolution (strict, in order):
+ *
+ *   A. **The Lock** — if `stop.original_sequence` is a finite number,
+ *      return `String(stop.original_sequence)`. This is the immutable
+ *      Sharpie-marker value the driver wrote on the box.
+ *   B. **Late Freight** — if `original_sequence` is missing AND the
+ *      route as a whole has been confirmed (`isRouteConfirmed` true),
+ *      return the late-freight icon `'❗️'`. The stop arrived after
+ *      lock-in and has no slot in the original sequence.
+ *   C. **Planning-Mode Fallback** — if the route hasn't been confirmed
+ *      yet, return `String(index + 1)` so drivers can review the
+ *      proposed sequence numbers on the map before pressing Confirm.
+ *
+ * The function never falls through to a dash/empty string — every pin
+ * gets a label so drivers can always count and verify visually.
+ */
+export function stopPinLabel(
+  stop: StopWithOrder,
+  index: number,
+  isRouteConfirmed: boolean,
+): string {
+  // A. The Lock — Sharpie-marker value wins, always.
+  if (stop && typeof stop.original_sequence === 'number' && !Number.isNaN(stop.original_sequence)) {
+    return String(stop.original_sequence);
+  }
+  // B. Late Freight — confirmed route but this stop has no slot.
+  if (isRouteConfirmed) {
+    return '❗️';
+  }
+  // C. Planning-Mode Fallback — proposed optimisation order.
+  return String(index + 1);
+}
+
+/**
+ * Convenience helper: scan a stops array once and decide if the route
+ * is in "Locked Mode" (any stop has `original_sequence`) or "Planning
+ * Mode" (none do). Pass the result to `stopPinLabel` for every marker.
+ */
+export function isRouteConfirmed(stops: ReadonlyArray<StopLike>): boolean {
+  for (const s of stops) {
+    if (s && typeof s.original_sequence === 'number' && !Number.isNaN(s.original_sequence)) {
+      return true;
+    }
+  }
+  return false;
+}

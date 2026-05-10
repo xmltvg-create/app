@@ -33,6 +33,7 @@ import * as Sharing from 'expo-sharing';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import { useOfflineCache } from '../../src/hooks/useOfflineCache';
 import { useAuth } from '../../src/context/AuthContext';
+import { isRouteConfirmed as computeRouteConfirmed } from '../../src/utils/stopPinNumber';
 import { useStopsStore, Stop } from '../../src/store/stopsStore';
 import { stopPinNumber } from '../../src/utils/stopPinNumber';
 import { decimateBreadcrumb, BREADCRUMB_DECIMATE_THRESHOLD } from '../../src/utils/decimateBreadcrumb';
@@ -340,6 +341,19 @@ export default function RouteScreen() {
   }, [loadNogoZones]);
 
   useEffect(() => { void loadNogoZones(); }, [loadNogoZones]);
+
+  // ── Pin painter mode: Planning vs Locked ──────────────────────────────
+  // Computed once per stops update via `computeRouteConfirmed` (which scans
+  // for any stop carrying `original_sequence`). Pushed to the WebView so
+  // the pin painter can switch labels:
+  //   • Planning Mode (false): pins missing sharpies show the proposed
+  //     drive index (BLUE) — review the optimisation BEFORE confirming.
+  //   • Locked Mode (true):   pins missing sharpies show "❗" (AMBER) —
+  //     these are late-freight parcels that arrived after lock-in.
+  useEffect(() => {
+    const confirmed = computeRouteConfirmed(stops);
+    mapRef.current?.setRouteConfirmed(confirmed);
+  }, [stops]);
 
   // ── Sharpie marks auto-recovery ──────────────────────────────────────
   // If a CSV re-import or accidental wipe cleared `original_sequence` on
