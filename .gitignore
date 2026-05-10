@@ -30,8 +30,7 @@ next-env.d.ts
 dist/
 dist
 
-# Environment files (comprehensive coverage)
-
+# Token / credential payloads (NOT .env — those are tracked, see below)
 *token.json*
 *credentials.json*
 
@@ -87,33 +86,6 @@ osrm-backend/
 # Environment and credential files
 # (.env files are intentionally tracked — Emergent deployment auto-updates
 #  them with production values during deploy; they must be present in the repo)
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
 credentials.json
 *.pem
 *.key

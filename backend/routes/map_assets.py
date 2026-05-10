@@ -128,15 +128,30 @@ async def get_sprite(path: str):
 async def get_glyph_range(fontstack: str, range: str):
     """Proxy glyph PBFs. MapLibre fetches one PBF per fontstack+unicode range
     the first time a label in that range is rendered; after that everything
-    is served from device + disk cache."""
-    upstream = f"{_UPSTREAM}/fonts/{fontstack}/{range}.pbf"
-    result = await _proxy_and_cache(upstream, f"map/fonts:{fontstack}/{range}",
-                                    _FONT_TTL_S, "application/x-protobuf")
-    if result is None:
-        return Response(status_code=502, content=b"font upstream failed")
-    body, ct = result
-    return Response(content=body, media_type=ct,
-                    headers={"Cache-Control": "public, max-age=604800"})
+    is served from device + disk cache.
+
+    MapLibre fontstacks are comma-separated fallback chains (e.g.
+    "Noto Sans Bold,Open Sans Bold") — but openfreemap only hosts the
+    *individual* font directories. Trying the combined stack returns 404
+    upstream which would surface as a noisy 502 to the client. We split
+    the chain and try each font in order so the first available wins.
+    """
+    candidates = [f.strip() for f in fontstack.split(",") if f.strip()] or [fontstack]
+    last_err: Optional[str] = None
+    for font in candidates:
+        upstream = f"{_UPSTREAM}/fonts/{font}/{range}.pbf"
+        result = await _proxy_and_cache(upstream, f"map/fonts:{font}/{range}",
+                                        _FONT_TTL_S, "application/x-protobuf")
+        if result is not None:
+            body, ct = result
+            return Response(content=body, media_type=ct,
+                            headers={"Cache-Control": "public, max-age=604800"})
+        last_err = font
+    # All candidates failed — return 404 (not 502) so the client treats this
+    # as "missing glyph range" and falls back to its built-in renderer
+    # instead of treating it as a transient origin failure to retry.
+    return Response(status_code=404,
+                    content=f"font upstream not found: {last_err}".encode("utf-8"))
 
 
 # ── Admin surface ─────────────────────────────────────────────────────────
