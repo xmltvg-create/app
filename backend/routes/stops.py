@@ -900,3 +900,52 @@ async def recover_sharpie_marks(request: Request, current_user=Depends(_current_
         "algorithm": data.get("algorithm"),
         "first5_ids": ids[:5],
     }
+
+
+
+@router.post("/stops/relock-pins")
+async def relock_pin_numbers(current_user=Depends(_current_user)):
+    """Re-stamp `original_sequence` from the current `order` field.
+
+    Use case: driver re-optimised mid-shift and wants the map pin numbers
+    (Sharpie marks) to track the NEW optimised order, not the old locked
+    one. Unlike `/recover-sharpie-marks` this does NOT re-run a solver —
+    it just takes whatever `order` the most recent optimise (or manual
+    drag-reorder) produced and writes it as the new locked
+    `original_sequence`. Drivers with deferred-labelling workflows
+    (write Sharpies AFTER confirming) get a free re-stamp here without
+    paying for a full VROOM+LKH replay.
+
+    Idempotent: running it twice in a row produces the same DB state.
+    """
+    from server import db  # noqa: WPS433
+    from pymongo import UpdateOne  # noqa: WPS433
+
+    cursor = db.stops.find(
+        {"user_id": current_user.user_id},
+        {"_id": 0, "id": 1, "order": 1},
+    ).sort("order", 1)
+    rows = await cursor.to_list(length=None)
+    if not rows:
+        return {"restored": 0, "total": 0}
+
+    ops = [
+        UpdateOne(
+            {"id": r["id"], "user_id": current_user.user_id},
+            {"$set": {"original_sequence": i + 1, "sequence_number": i + 1}},
+        )
+        for i, r in enumerate(rows)
+        if r.get("id")
+    ]
+    if not ops:
+        return {"restored": 0, "total": 0}
+    result = await db.stops.bulk_write(ops, ordered=False)
+    logger.info(
+        "[relock-pins] user=%s restored=%d/%d",
+        current_user.user_id, result.modified_count, len(ops),
+    )
+    return {
+        "restored": result.modified_count,
+        "matched": result.matched_count,
+        "total": len(ops),
+    }

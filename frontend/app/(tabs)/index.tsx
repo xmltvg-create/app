@@ -3551,6 +3551,53 @@ export default function RouteScreen() {
             return '#f59e0b';                              // amber: tight
           })()}
         />
+        {/* Refresh Pin Numbers — re-stamps `original_sequence` from the
+            current `order` field after a re-optimise. Lighter cousin of
+            "Restore Sharpie": no solver re-run, just takes the latest
+            optimised positions and locks them as the new pin numbers. */}
+        <TouchableOpacity
+          testID="refresh-pin-numbers-btn"
+          onPress={async () => {
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+            try {
+              const headers = await getAuthHeaders();
+              const r = await fetch(`${BACKEND_URL}/api/stops/relock-pins`, {
+                method: 'POST',
+                headers,
+              });
+              if (!r.ok) {
+                const hint = (r.status === 404 || r.status === 405)
+                  ? ' — backend needs redeploy'
+                  : '';
+                Alert.alert('Refresh failed', `HTTP ${r.status}${hint}`);
+                return;
+              }
+              const data = await r.json();
+              await fetchStops();
+              setResumeToast(`Pins refreshed · ${data.restored} stamped`);
+            } catch (e: any) {
+              Alert.alert('Refresh failed', e?.message || 'Network error');
+            }
+          }}
+          activeOpacity={0.85}
+          style={{
+            position: 'absolute',
+            right: 12, bottom: 188,
+            paddingVertical: 10, paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: 'rgba(29,78,216,0.92)',  // blue-700
+            borderWidth: 1, borderColor: '#1e40af',
+            flexDirection: 'row', alignItems: 'center',
+            shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+            elevation: 4,
+          }}
+        >
+          <Ionicons name="refresh" size={14} color="#fff" style={{ marginRight: 6 }} />
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>
+            Refresh Pins
+          </Text>
+        </TouchableOpacity>
+
         {/* Sharpie restore pill — always visible above the Block Road
             button. Tap → calls /api/stops/recover-sharpie-marks (deterministic
             VROOM+LKH replay) → re-stamps `original_sequence` on every stop
