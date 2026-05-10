@@ -6535,6 +6535,17 @@ from datetime import datetime as _dt_jobs, timedelta as _td_jobs, timezone as _t
 
 _OPTIMIZE_JOB_TTL_S = 600          # 10 min — driver retries within this
 
+# Strong reference set for all in-flight runner tasks. asyncio's docs are
+# explicit: "the event loop only keeps weak references to tasks" — so a
+# bare `create_task(...)` can be silently cancelled by GC under memory
+# pressure (which a 200-stop optimize generates lots of). The classic
+# symptom is exactly what we hit on prod: kickoff returns 202, the
+# runner starts, then disappears mid-solve, and the frontend polls
+# `status: "running"` forever until its 5-minute ceiling. Holding a hard
+# reference here keeps the task alive; the done-callback removes it
+# once the runner finishes (success OR failure).
+_OPTIMIZE_RUNNER_TASKS: set = set()
+
 
 async def _ensure_optimize_jobs_indexes() -> None:
     """Create the TTL index on `optimize_jobs.expires_at` once at startup.
@@ -6621,7 +6632,12 @@ async def create_optimize_job(
     })
     logger.info("[optimize/jobs] kickoff job_id=%s user=%s", job_id, current_user.user_id)
     # Fire-and-forget — runner writes back to the same Mongo document.
-    _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
+    # CRITICAL: hold a strong reference until the runner completes; without
+    # this, GC under memory pressure can silently cancel the task and the
+    # frontend will poll `status: "running"` forever.
+    task = _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
+    _OPTIMIZE_RUNNER_TASKS.add(task)
+    task.add_done_callback(_OPTIMIZE_RUNNER_TASKS.discard)
     return {"job_id": job_id, "status": "running"}
 
 
