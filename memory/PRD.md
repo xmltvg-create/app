@@ -1,5 +1,45 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-10 — 3-state pin painter, Basic Routing promotion, dead ripple block removed
+
+- [x] **Pin painter 3-state contract shipped** (`frontend/src/utils/stopPinNumber.ts`,
+  `frontend/src/components/DeliveryMap.native.tsx`, `frontend/app/(tabs)/index.tsx`):
+  - **🔴 The Lock** — `original_sequence` is a number → red Sharpie pin (`stop-os-{N}`).
+  - **🟠 Late Freight** — `original_sequence` missing AND `window._routeConfirmed === true` → amber pin labelled `!`. New stops added to a confirmed route are spotted instantly.
+  - **🔵 Planning** — both unset / route not yet confirmed → blue tentative pin
+    labelled `order + 1` so drivers can review the proposed sequence before pressing Confirm.
+  - Parent: `useEffect(stops)` recomputes `computeRouteConfirmed(stops)` and pushes it to the WebView via `mapRef.current?.setRouteConfirmed(confirmed)`.
+  - WebView side: `setRouteConfirmed` flips `window._routeConfirmed` and calls `src.setData(src._data)` to repaint immediately.
+
+- [x] **Dead ripple block removed** (`DeliveryMap.native.tsx`, `processMessage(updateStops)`):
+  Found a leftover `if (rippleStops.length > 0) {…}` block referencing an undefined
+  `rippleStops` variable inside the WebView template. Because the entire `processMessage`
+  body is wrapped in a try/catch that swallows errors with `post({type:'error',…})`, this
+  ReferenceError was silently throwing on every stops update and skipping the post-update
+  steps below it (address re-tag, fitBounds-on-first-load, log emission). Block deleted.
+  No regressions — the actual icon-key swap was already running INSTANTLY above the
+  dead block (per the PRD note from 2026-05-08 "Killed the ripple animation").
+
+- [x] **Web `DeliveryMap.tsx` interface widened**:
+  Added optional `setBlockRoadMode`, `setNogoZones`, `setRouteConfirmed` to `DeliveryMapRef`
+  to keep cross-platform type parity. Web canvas no-ops, native WebView implements them.
+
+- [x] **Basic Routing promoted in algorithm picker**:
+  Renamed `📍 Nearest Neighbor` → `🚀 Basic Routing` and pinned it to the top
+  of the picker (right after Auto Select). Description: "Fast greedy nearest-neighbor —
+  predictable, super-node aware". Backend dispatch unchanged (`algorithm=nearest_neighbor`
+  still routes to the bulletproof `solve_nearest_neighbor` greedy with cluster-aware
+  super-node expansion).
+
+- [x] **Production backend verified** (curl smoke-test against `https://floating-map-ui.emergent.host`):
+  `/api/healthz` → 200, `/api/stops/recover-sharpie-marks` → 401 (route exists, auth-gated),
+  `/api/nogo-zones/from-point` → 401 (route exists), `/api/optimize` → 401 (auth-gated).
+  All three new routes from the previous session are deployed.
+
+- [x] **OTAs shipped to production channel**:
+  - `99bbc221-e066-49d9-b541-c71b7c035fe2` (Android `019e1120-7fa8-754c-bf23-eeaa73280614`) — Pin painter 3-state mode + dead ripple block removed.
+  - `acc15294-2e7f-4b84-8afc-1514626982b1` (Android `019e1125-b298-7370-9313-2cc2072961d0`) — Basic Routing promotion in algorithm picker.
+
 ## 2026-05-09 (afternoon, second push) — Tap-to-block road UX
 
 - [x] **Backend `POST /api/nogo-zones/from-point`** (`/app/backend/routes/nogo_zones.py`):

@@ -478,6 +478,7 @@ export default function RouteScreen() {
   // Algorithm info
   const algorithms = [
     { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
+    { id: 'nearest_neighbor', name: '🚀 Basic Routing', desc: 'Fast greedy nearest-neighbor — predictable, super-node aware' },
     { id: 'vroom_lkh_3opt', name: '🏆 VROOM+LKH+3opt', desc: 'Full pipeline - highest quality' },
     { id: 'vroom_ortools', name: '⚡ VROOM→OR-Tools', desc: 'VROOM warm-start + GLS refinement (recommended)' },
     { id: 'timefold', name: '☕ Timefold (Java)', desc: 'Java constraint solver - time windows, capacity' },
@@ -487,7 +488,6 @@ export default function RouteScreen() {
     { id: 'ortools', name: '🧠 OR-Tools', desc: 'Google OR-Tools TSP with duration matrix' },
     { id: 'pyvrp', name: '🧬 PyVRP (HGS)', desc: 'Hybrid Genetic Search — fastest drop-off sequencing' },
     { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
-    { id: 'nearest_neighbor', name: '📍 Nearest Neighbor', desc: 'Fast, greedy - good for 50+ stops' },
     { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
     { id: 'three_opt', name: '🔄 3-Opt', desc: '3-edge reconnection - better than 2-opt' },
     { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
