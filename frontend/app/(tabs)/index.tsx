@@ -3562,7 +3562,10 @@ export default function RouteScreen() {
                         headers,
                       });
                       if (!r.ok) {
-                        Alert.alert('Restore failed', `HTTP ${r.status}${r.status === 404 ? ' — backend needs redeploy' : ''}`);
+                        const hint = (r.status === 404 || r.status === 405)
+                          ? ' — backend needs redeploy'
+                          : '';
+                        Alert.alert('Restore failed', `HTTP ${r.status}${hint}`);
                         return;
                       }
                       const data = await r.json();
