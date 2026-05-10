@@ -1203,11 +1203,30 @@ function initLayers() {
   // _blockRoadActive to true via the setBlockRoadMode message, the next
   // map click posts back the lat/lng and clears the flag (RN re-arms after
   // the server confirms the new zone). Skipped while lasso draw is active.
+  //
+  // ALSO acts as the tap-to-DELETE handler for existing no-go zones. We
+  // avoid relying on the layer-specific map.on('click','nogo-zones-fill',…)
+  // listener because it has known reliability issues on Android WebView
+  // (the tap registers on the canvas before MapLibre dispatches it through
+  // the layer hit-test). Querying rendered features at the click point
+  // is a reliable cross-platform fallback used elsewhere in this file.
   map.on('click', function(e){
-    if (!_blockRoadActive) return;
     if (typeof _drawActive !== 'undefined' && _drawActive) return;
-    _blockRoadActive = false;
-    post({type:'blockRoadTap', lat:e.lngLat.lat, lng:e.lngLat.lng});
+    if (_blockRoadActive) {
+      _blockRoadActive = false;
+      post({type:'blockRoadTap', lat:e.lngLat.lat, lng:e.lngLat.lng});
+      return;
+    }
+    // Tap-to-delete: query the no-go-zones-fill layer at the tap point.
+    try {
+      if (map.getLayer('nogo-zones-fill')) {
+        var hits = map.queryRenderedFeatures(e.point, {layers:['nogo-zones-fill']});
+        if (hits && hits.length > 0) {
+          var f = hits[0];
+          post({type:'nogoZoneClick', id: f.properties.id, name: f.properties.name||''});
+        }
+      }
+    } catch(_e){}
   });
 
   // ── Lasso drawing via HTML overlay (reliable on Android WebView) ──────────
