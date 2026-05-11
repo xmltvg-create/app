@@ -6,7 +6,10 @@ import { Stop } from '../../store/stopsStore';
 import { ViewMode } from '../../types/route';
 import { formatDistance, getManeuverIcon, getGeocodeMetadataEntries } from '../../utils/route';
 import { stopPinNumber } from '../../utils/stopPinNumber';
-import { SwipeToDeliver } from './SwipeToDeliver';
+// SwipeToDeliver retired on 2026-05-11 per driver request — see comment
+// in the Main Actions row below for the rationale and how to restore.
+// Component file `./SwipeToDeliver.tsx` is intentionally kept on disk
+// so a future revert is a single import line + JSX swap.
 
 interface NavigationPanelProps {
   viewMode: ViewMode;
@@ -447,35 +450,43 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Main Actions — Failed | Slide-to-Deliver | Skip
-              The Delivered confirm is a *deliberate* slide gesture (≥75 %
-              of the track + haptic) so a steering-wheel knock or a
-              jacket-cuff brush can no longer fire a phantom completion.
-              Two side benefits we deliberately want:
-                1. Honest service-time telemetry — the slide takes ~500 ms
-                   so `completed_at - arrived_at` carries real signal for
-                   the Phase-1 service-time learner, not the 3 ms zero-
-                   spread we were getting from instant taps.
-                2. Friction proportional to consequence — Failed/Skip stay
-                   as plain taps because they're undoable; Delivered
-                   writes route-history telemetry and is harder to walk
-                   back, so the gesture asks the driver to mean it.
-              `key={currentStop?.id}` forces a remount on stop change so
-              the knob resets from 100 % back to 0 % automatically. */}
+          {/* Main Actions — Failed | Delivered | Skip
+              2026-05-11 — Reverted from slide-to-deliver back to a plain
+              tap button per driver feedback. The slide had two intended
+              benefits (anti-accidental-fire + service-time telemetry
+              signal from the ~500 ms gesture) but in practice drivers
+              found the friction painful at the end of a long shift.
+              Mitigations now:
+                • The button is a TouchableOpacity with `activeOpacity`
+                  and a `Haptics.impactAsync('Heavy')` on press so the
+                  driver still gets tactile confirmation of the fire.
+                • The `SwipeToDeliver` component is preserved at
+                  `./SwipeToDeliver` — to swap back, restore the import
+                  and replace the TouchableOpacity below with the
+                  SwipeToDeliver block from git history (commit before
+                  this revert).
+              `key={currentStop?.id}` retained on the row so any state
+              the panel holds resets cleanly on stop change. */}
           <View style={styles.immersiveMainActions}>
             <TouchableOpacity style={styles.immersiveFailedBtn} onPress={onMarkFailed} testID="nav-main-failed">
               <Ionicons name="close" size={22} color="#ef4444" />
               <Text style={styles.immersiveSideBtnLabel}>Failed</Text>
             </TouchableOpacity>
 
-            <SwipeToDeliver
+            <TouchableOpacity
               key={currentStop?.id ?? 'no-stop'}
-              onConfirm={() => {
-                console.log('[deliver-swipe:onConfirm] expanded → invoking onMarkDelivered');
+              style={styles.immersiveDeliveredBtn}
+              activeOpacity={0.85}
+              onPress={() => {
+                try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); } catch {}
+                console.log('[deliver-btn:onPress] invoking onMarkDelivered');
                 onMarkDelivered();
               }}
-              testID="nav-main-delivered-swipe"
-            />
+              testID="nav-main-delivered"
+            >
+              <Ionicons name="checkmark" size={26} color="#10b981" />
+              <Text style={styles.immersiveDeliveredBtnLabel}>Delivered</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity style={styles.immersiveSkipBtn} onPress={onSkipStop} testID="nav-main-skip">
               <Ionicons name="play-skip-forward" size={22} color="#f59e0b" />
@@ -665,6 +676,7 @@ const styles = StyleSheet.create({
   immersiveMainActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   immersiveSkipBtn: { width: 64, height: 56, borderRadius: 14, backgroundColor: 'rgba(245, 158, 11, 0.12)', justifyContent: 'center', alignItems: 'center', gap: 2 },
   immersiveDeliveredBtn: { flex: 1, height: 56, borderRadius: 14, backgroundColor: '#10b981', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  immersiveDeliveredBtnLabel: { fontSize: 14, fontWeight: '800', color: '#ffffff', letterSpacing: 0.3 },
   // Defensive layering for the Delivered buttons. Lifts them above any invisible
   // overlay sibling (e.g. the gesture-tracking Animated.View, debug/perf overlays,
   // splash residue) that might intercept touches. zIndex works on iOS, elevation
