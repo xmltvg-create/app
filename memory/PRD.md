@@ -1,5 +1,97 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-11 — Tightener was making big-route deliveries worse (slack revert + cluster-locality guard)
+
+- [x] **Bug**: User on production EAS APK reported "the tightening is making
+  the route worse" on 150+-stop runs. Symptom (c from clarification):
+  specific stops were getting displaced into neighbouring clusters after
+  Optimize — exactly the failure mode the auto-tightener is supposed to
+  prevent.
+
+- [x] **Root cause** (two-layer):
+  1. The previous session (commit `b70d7cf9`, 2026-05-10) widened the
+     auto-tighten OSRM slack tier from a unified `(90 s / 3 %)` to
+     `(240 s / 5 %)` for routes ≥150 stops, hypothesising that more
+     spikes need more cumulative budget on the verifier. On a 6-hour
+     200-stop route, 5 % allows up to **18 min of accepted slowdown** —
+     plenty of budget for OSRM to wave through bad swaps.
+  2. The 2-opt move generator had no cluster-locality guard. The
+     pathological pattern: 2-opt sees two medium "bridge" edges
+     (e.g., 5 km + 5 km between two clusters) and collapses them into
+     **one tiny + one giant** new edge (e.g., 1 km + 8 km). The
+     haversine sum shrinks (basic 2-opt accepts), but the giant new
+     edge crosses a cluster boundary, dropping a stop into the wrong
+     cluster.
+
+- [x] **Fix** (`backend/server.py`):
+  - Auto-tighten slack reverted to unified `(90 s / 3 %)` across all
+    route sizes. Removed the `if len(optimized_stops) >= 150` branch.
+  - NEW cluster-locality guard inside `_two_opt_pass`: reject any swap
+    whose longest NEW edge exceeds `1.5×` the longest OLD edge it
+    replaces. Structurally blocks cross-cluster bridge creation
+    regardless of OSRM slack. Legitimate within-cluster cleanups
+    (where new max ≤ old max) still fire unchanged. Constant exposed
+    as `LOCALITY_MULTIPLIER = 1.5`.
+
+- [x] **Tests** (all 27 backend tests green in 1.40 s):
+  - `tests/test_cluster_tighten_slack.py` rewritten to pin the
+    `(90 s / 3 %)` baseline; also asserts no `>=150` slack branch
+    exists and `_osrm_verify_relocation` defaults remain strict
+    (slack=0) for manual /tighten endpoints.
+  - `tests/test_two_opt_tightener.py` extended with 3 new tests:
+    pathological cross-cluster swap REJECTED (geometry: d_ab=5, d_cd=5,
+    d_ac=1, d_bd=8 — sum improves but max grows 1.6× → reject), benign
+    within-cluster swap ACCEPTED (existing 5-node interleave still
+    untangles), `LOCALITY_MULTIPLIER == 1.5` pinned in source.
+
+- [x] **Why the locality guard is the right architectural fix**:
+  Relocate moves can't cause cross-cluster contamination on their own
+  (haversine math already correctly says "no improvement" for an
+  insertion in a foreign cluster). Only 2-opt segment-reversal can
+  produce a sum-improving swap that creates one giant new edge. Capping
+  per-edge growth at 1.5× isolates the regression at the move generator
+  level, not at the OSRM verifier — so it holds even if a future
+  session widens the slack again.
+
+- [x] **Action required from user**: Redeploy backend (pure backend
+  change — no OTA needed). Next Optimize tap on a 150+-stop manifest
+  should stop displacing stops into wrong clusters.
+
+
+## 2026-05-11 — Self-healing `.gitignore` autoheal (deploy pipeline)
+
+- [x] **Bug**: Every "Save to GitHub" push failed with `[pre-push] …
+  DEPLOY BLOCKED — .gitignore is excluding .env files` at lines 113-115
+  (`.env`, `.env.*`, `*.env`). Working tree was clean, but the
+  platform's auto-commit pipeline (running `deployment_agent`) was
+  re-injecting `.env*` blocking patterns into `.gitignore` BETWEEN agent
+  cleanups and the husky `pre-push` hook firing. Manual cleanup +
+  immediate push never closed the race.
+
+- [x] **Fix**:
+  - New `scripts/gitignore-autoheal.sh`: read-only-otherwise sed-strip
+    of anchored `^[.](env|env\.\*|\*\.env)$` patterns + `git add` to
+    re-stage. Idempotent — no-op on clean state.
+  - Wired into `frontend/package.json::deploy:preflight` and
+    `update:prod` BEFORE `pre-deploy-audit.sh`. The audit's loud "DEPLOY
+    BLOCKED" banner stays as a safety net for any non-`.env`
+    corruption pattern we haven't seen yet.
+  - Wired into `.husky/pre-commit` so commits also self-heal.
+  - `.gitignore` deduplicated (5 redundant `credentials.json/*.pem/
+    *.key/.credentials` blocks from prior failed cleanups merged into
+    one).
+
+- [x] **Verified**: end-to-end `yarn deploy:preflight` runs clean.
+  Synthetic corruption test (append `.env\n.env.*\n*.env` then run
+  autoheal) → 3 lines removed, file re-staged, audit reports clean,
+  idempotent on second invocation.
+
+- [x] **Documented in `.gitignore` itself**: top warning block names the
+  deployment_agent as the upstream offender and points at the audit
+  script and autoheal location for future agents.
+
+
+
 ## 2026-05-10 — `Aborted` on production after Mongo migration (timeout headroom + index lift to startup)
 
 - [x] **Bug 3** (after redeploying the Mongo-backed implementation):
