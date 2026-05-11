@@ -91,10 +91,12 @@ osrm-backend/
 # to the previous image without surfacing an error.
 #
 # KNOWN ISSUE: the deployment_agent tool has been observed re-appending
-# `.env` blocking patterns automatically on each invocation. If you
-# run that agent and then notice deploys silently dropping changes,
-# audit this file and remove any `.env*` lines that crept back in.
-# This has burned ~6 deploys in a single session before being caught.
+# `.env` blocking patterns automatically on each invocation. The audit
+# script at /app/scripts/pre-deploy-audit.sh checks for this on every
+# commit (via .husky/pre-commit) and every deploy (via package.json
+# `update:prod` and `deploy:preflight`). If your push fails with the
+# red "DEPLOY BLOCKED" banner, scroll up — the line numbers in the
+# audit output tell you exactly which .env* patterns to delete.
 # ─────────────────────────────────────────────────────────────────────
 credentials.json
 *.pem
