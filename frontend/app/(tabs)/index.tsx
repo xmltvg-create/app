@@ -3554,9 +3554,26 @@ export default function RouteScreen() {
         {/* Refresh Pin Numbers — re-stamps `original_sequence` from the
             current `order` field after a re-optimise. Lighter cousin of
             "Restore Sharpie": no solver re-run, just takes the latest
-            optimised positions and locks them as the new pin numbers. */}
+            optimised positions and locks them as the new pin numbers.
+            
+            CONTRACT (post-2026-05-10): Start Navigation's implicit
+            /routes/confirm preserves locked Sharpie numbers once delivery
+            has started. THIS button is the explicit override — tap it to
+            FORCE a full re-stamp from the current optimised order (use
+            after physically re-labelling boxes, or when the smart-preserve
+            isn't what you want). Long-press shows this contract inline
+            so drivers don't have to remember which button does what. */}
         <TouchableOpacity
           testID="refresh-pin-numbers-btn"
+          onLongPress={() => {
+            Alert.alert(
+              'Force re-stamp Sharpie numbers',
+              'This button OVERRIDES the smart-preserve contract:\n\n' +
+              '• Tap Start Navigation → existing Sharpie numbers stay locked, only new late freight gets stamped (drivers keep box-labels valid mid-shift).\n\n' +
+              '• Tap THIS button → every stop gets a fresh Sharpie number from the current optimised order. Use after re-labelling boxes or if you want the screen numbers to match a fresh optimise exactly.',
+              [{ text: 'Got it' }],
+            );
+          }}
           onPress={async () => {
             try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
             try {
