@@ -17,7 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { Stop } from '../../store/stopsStore';
 import { formatDistance, formatDuration, OptimizationHub, ViewMode } from './types';
 import { groupStopsByLocation, getStopLabel } from '../../utils/groupStops';
-import { stopPinNumber } from '../../utils/stopPinNumber';
+import { stopPinNumber, isRouteConfirmed as computeRouteConfirmed } from '../../utils/stopPinNumber';
 
 const SIDEBAR_WIDTH = 320;
 const COLLAPSED_WIDTH = 56;
@@ -95,6 +95,14 @@ const GroupedStopsList: React.FC<{
   getSuburbColor: (suburb?: string) => string;
 }> = ({ stops, refreshing, onRefresh, onStopPress, getSuburbColor }) => {
   const groups = useMemo(() => groupStopsByLocation(stops), [stops]);
+  // Compute once — true iff any stop carries a Sharpie-locked
+  // `original_sequence`. Used to distinguish "this stop has no pin yet
+  // because the route is unconfirmed" (planning mode → dash badge) from
+  // "this stop has no pin because it was added AFTER lock" (late
+  // freight → amber warning badge with ❗). The map already paints this
+  // distinction via `stopPinLabel`; the sidebar must match so drivers
+  // glancing at the list spot late-freight instantly.
+  const routeConfirmed = useMemo(() => computeRouteConfirmed(stops), [stops]);
 
   // Track the running order index for display
   let runningIndex = 0;
@@ -119,6 +127,14 @@ const GroupedStopsList: React.FC<{
         if (group.stops.length === 1) {
           // Single stop — render normally
           const stop = group.stops[0];
+          const pinNum = stopPinNumber(stop);
+          // Late freight = a stop with no Sharpie value on a route that
+          // has already been confirmed. The amber-with-exclamation badge
+          // matches the map's amber-ringed `!` pin (see DeliveryMap
+          // 3-state painter), so a driver scanning the sidebar spots the
+          // late-freight rows instantly without having to cross-check
+          // the map.
+          const isLateFreight = pinNum === null && routeConfirmed;
           return (
             <Pressable
               key={stop.id}
@@ -133,12 +149,15 @@ const GroupedStopsList: React.FC<{
               <View style={[
                 styles.stopIndex,
                 stop.completed && styles.stopIndexCompleted,
-                !stop.completed && { backgroundColor: getSuburbColor(stop.suburb) },
+                !stop.completed && !isLateFreight && { backgroundColor: getSuburbColor(stop.suburb) },
+                !stop.completed && isLateFreight && styles.stopIndexLateFreight,
               ]}>
                 {stop.completed ? (
                   <Ionicons name="checkmark" size={14} color="#fff" />
+                ) : isLateFreight ? (
+                  <Ionicons name="alert" size={14} color="#fff" testID={`late-freight-badge-${stop.id}`} />
                 ) : (
-                  <Text style={styles.stopIndexText}>{stopPinNumber(stop) ?? '—'}</Text>
+                  <Text style={styles.stopIndexText}>{pinNum ?? '—'}</Text>
                 )}
               </View>
               <View style={styles.stopInfo}>
@@ -165,7 +184,11 @@ const GroupedStopsList: React.FC<{
           );
         }
 
-        // Multi-stop group — consolidated card
+        // Multi-stop group — consolidated card. Mark the whole group
+        // as late freight if its representative stop is — drivers grab
+        // the entire colocated cluster together when it shows up off-pile.
+        const groupHeadPin = stopPinNumber(group.stops[0]);
+        const groupIsLateFreight = groupHeadPin === null && routeConfirmed;
         return (
           <View
             key={group.key}
@@ -174,8 +197,17 @@ const GroupedStopsList: React.FC<{
           >
             {/* Group header */}
             <View style={styles.groupedHeader}>
-              <View style={[styles.stopIndex, group.allCompleted && styles.stopIndexCompleted, !group.allCompleted && { backgroundColor: getSuburbColor(group.stops[0].suburb) }]}>
-                <Text style={styles.stopIndexText}>{stopPinNumber(group.stops[0]) ?? '—'}</Text>
+              <View style={[
+                styles.stopIndex,
+                group.allCompleted && styles.stopIndexCompleted,
+                !group.allCompleted && !groupIsLateFreight && { backgroundColor: getSuburbColor(group.stops[0].suburb) },
+                !group.allCompleted && groupIsLateFreight && styles.stopIndexLateFreight,
+              ]}>
+                {groupIsLateFreight && !group.allCompleted ? (
+                  <Ionicons name="alert" size={14} color="#fff" testID={`late-freight-badge-${group.key}`} />
+                ) : (
+                  <Text style={styles.stopIndexText}>{groupHeadPin ?? '—'}</Text>
+                )}
               </View>
               <View style={styles.stopInfo}>
                 <Text style={[styles.stopName, group.allCompleted && styles.stopNameCompleted]} numberOfLines={2}>
@@ -1005,6 +1037,15 @@ const styles = StyleSheet.create({
   },
   stopIndexCompleted: {
     backgroundColor: '#10b981',
+  },
+  // Late-freight badge: solid amber-500 with a darker amber-700 border so
+  // it visually pops out of the suburb-tinted standard badges. Matches
+  // the amber-500 ring used by the map's 3-state pin painter
+  // (`DeliveryMap.native.tsx::1369`) so map + sidebar tell the same story.
+  stopIndexLateFreight: {
+    backgroundColor: '#f59e0b',
+    borderWidth: 1.5,
+    borderColor: '#b45309',
   },
   stopIndexText: {
     color: '#fff',
