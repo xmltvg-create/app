@@ -20,4 +20,8 @@
 set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+# Auto-heal first (strips any .env* patterns re-injected by the
+# deployment_agent between agent edits and this commit), then audit
+# to confirm clean state.
+"${REPO_ROOT}/scripts/gitignore-autoheal.sh"
 exec "${REPO_ROOT}/scripts/pre-deploy-audit.sh"
