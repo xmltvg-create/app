@@ -307,6 +307,36 @@ export default function RouteScreen() {
     }
   }, []);
 
+  const wipeAllNogoZones = useCallback(() => {
+    Alert.alert(
+      'Remove ALL No-Go Zones?',
+      'This will wipe every no-go zone you have saved. The optimizer will go back to its full road network. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Wipe All',
+          style: 'destructive',
+          onPress: async () => {
+            try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning); } catch {}
+            try {
+              const headers = await getAuthHeaders();
+              const r = await fetch(`${BACKEND_URL}/api/nogo-zones`, { method: 'DELETE', headers });
+              if (!r.ok) {
+                Alert.alert('Block Road', `Wipe failed (HTTP ${r.status})`);
+                return;
+              }
+              const data = await r.json().catch(() => ({}));
+              await loadNogoZones();
+              Alert.alert('No-Go Zones Cleared', `${data?.deleted ?? 'All'} zones removed. Re-run Optimise to see the new path.`);
+            } catch (e: any) {
+              Alert.alert('Block Road', e?.message || 'Network error');
+            }
+          },
+        },
+      ]
+    );
+  }, [loadNogoZones]);
+
   const handleNogoZoneClick = useCallback((id: string, name: string) => {
     // Confirm-then-delete. Driver may tap a red zone by accident while
     // panning; the confirm step prevents accidental removal.
@@ -344,42 +374,11 @@ export default function RouteScreen() {
         {
           text: 'Remove ALL',
           style: 'destructive',
-          onPress: () => {
-            Alert.alert(
-              'Remove ALL No-Go Zones?',
-              'This will wipe every no-go zone you have saved. The optimizer will go back to its full road network. This cannot be undone.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Wipe All',
-                  style: 'destructive',
-                  onPress: async () => {
-                    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning); } catch {}
-                    try {
-                      const headers = await getAuthHeaders();
-                      const r = await fetch(`${BACKEND_URL}/api/nogo-zones`, {
-                        method: 'DELETE',
-                        headers,
-                      });
-                      if (!r.ok) {
-                        Alert.alert('Block Road', `Wipe failed (HTTP ${r.status})`);
-                        return;
-                      }
-                      const data = await r.json().catch(() => ({}));
-                      await loadNogoZones();
-                      Alert.alert('No-Go Zones Cleared', `${data?.deleted ?? 'All'} zones removed. Re-run Optimise to see the new path.`);
-                    } catch (e: any) {
-                      Alert.alert('Block Road', e?.message || 'Network error');
-                    }
-                  },
-                },
-              ]
-            );
-          },
+          onPress: () => { wipeAllNogoZones(); },
         },
       ]
     );
-  }, [loadNogoZones]);
+  }, [loadNogoZones, wipeAllNogoZones]);
 
   useEffect(() => { void loadNogoZones(); }, [loadNogoZones]);
 
@@ -3718,12 +3717,19 @@ export default function RouteScreen() {
         </TouchableOpacity>
 
         {/* No-Go Zone toggle: tap → "block road" mode → next map tap creates a
-            30 m red zone snapped to the nearest road. Active state = solid red. */}
+            30 m red zone snapped to the nearest road. Active state = solid red.
+            
+            Long-press behaviour:
+              • If there are zones (count > 0) → opens the "Wipe All" confirmation
+                so the escape hatch is always one-action-away (no need to find a
+                zone to tap, which is impossible on a screen that hasn't panned to one).
+              • If there are zero zones → falls back to the hidden OTA-debug check
+                (forceOtaCheck) so we don't lose that diagnostic. */}
         <TouchableOpacity
           data-testid="block-road-toggle-btn"
           testID="block-road-toggle-btn"
           onPress={toggleBlockRoadMode}
-          onLongPress={forceOtaCheck}
+          onLongPress={nogoZones.length > 0 ? wipeAllNogoZones : forceOtaCheck}
           delayLongPress={800}
           activeOpacity={0.85}
           style={{
