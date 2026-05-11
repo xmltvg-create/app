@@ -83,56 +83,19 @@ queensland.osm.pbf
 queensland.osrm*
 osrm-backend/
 
-# Credential files only — .env files are INTENTIONALLY TRACKED so Emergent
-# can auto-update them with production values during deploy. Do NOT add
-# `.env`, `.env.*`, or `*.env` patterns to this file. The deployment_agent
-# has been observed re-appending them automatically; if you re-run that
-# agent, audit this file afterwards.
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
-credentials.json
-*.pem
-*.key
-.credentials
--e 
-# Environment and credential files
-.env
-.env.*
-*.env
+# ─────────────────────────────────────────────────────────────────────
+# .env files are INTENTIONALLY TRACKED. Do NOT add `.env`, `.env.*`,
+# or `*.env` patterns to this file. Emergent's deploy pipeline relies
+# on the .env files being present in the repo bundle — blocking them
+# silently strips production env values and causes deploys to roll back
+# to the previous image without surfacing an error.
+#
+# KNOWN ISSUE: the deployment_agent tool has been observed re-appending
+# `.env` blocking patterns automatically on each invocation. If you
+# run that agent and then notice deploys silently dropping changes,
+# audit this file and remove any `.env*` lines that crept back in.
+# This has burned ~6 deploys in a single session before being caught.
+# ─────────────────────────────────────────────────────────────────────
 credentials.json
 *.pem
 *.key
