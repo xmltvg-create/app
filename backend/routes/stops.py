@@ -168,23 +168,73 @@ async def confirm_route(
         )
         for index, stop_id in enumerate(ids)
     )
-    # Live re-stamp contract (changed 2026-05-09 per user request): every
-    # re-confirm overwrites `original_sequence` so the on-screen badges
-    # always match the freshly-optimised drive order. The earlier
-    # Sharpie-lock contract (write-once with `$or: [None, $exists:false]`)
-    # was confusing drivers who'd re-optimise mid-shift and see badges
-    # frozen at the original numbers while the polyline danced around
-    # them. The trade-off: physical box numbering ("write a permanent
-    # marker on each parcel") is no longer guaranteed stable across
-    # re-optimises. If a driver pre-labels boxes, they should re-confirm
-    # AFTER labelling, not before.
-    ops.extend(
-        UpdateOne(
-            {"id": stop_id, "user_id": current_user.user_id},
-            {"$set": {"original_sequence": index + 1}},
-        )
-        for index, stop_id in enumerate(ids)
+    # Smart Sharpie-preserve contract (changed 2026-05-10 per user request):
+    # The 2026-05-09 "always re-stamp" contract is now scoped to FIRST
+    # confirm only. Once the driver has started delivering (≥1 completed
+    # stop), a re-confirm preserves every existing `original_sequence`
+    # so the physically-marked box numbers stay valid, and ONLY late
+    # freight (stops with no Sharpie yet) gets newly-assigned numbers.
+    #
+    # Why this matters: drivers Sharpie-mark each parcel BEFORE leaving
+    # the depot. The 05-09 contract overwrote those numbers on every
+    # /routes/confirm hit, so when a driver re-optimised mid-shift and
+    # tapped Start to resume, the boxes physically marked "12, 13, 14"
+    # would now appear as "47, 48, 49" on-screen — they'd hunt for ages.
+    # First-time confirm still works exactly as before (no completed
+    # stops → full stamp), so the Sharpie-Lock UX is unchanged for the
+    # happy path of "pre-label → confirm → drive".
+    completed_count = await db.stops.count_documents(
+        {"user_id": current_user.user_id, "completed": True},
     )
+    is_resume = completed_count > 0
+
+    if is_resume:
+        # Pull existing original_sequence values so we know who's locked.
+        existing_rows = await db.stops.find(
+            {"user_id": current_user.user_id, "id": {"$in": ids}},
+            {"_id": 0, "id": 1, "original_sequence": 1},
+        ).to_list(len(ids))
+        existing_by_id = {
+            r["id"]: r.get("original_sequence")
+            for r in existing_rows
+        }
+        # Next stamp number for new late freight: max-existing + 1.
+        # `[None]` guard handles the "no stamps yet" edge case cleanly.
+        max_locked = max(
+            (v for v in existing_by_id.values() if isinstance(v, int)),
+            default=0,
+        )
+        next_stamp = max_locked + 1
+        late_freight_count = 0
+        for stop_id in ids:
+            current = existing_by_id.get(stop_id)
+            if isinstance(current, int):
+                continue  # already Sharpie-locked — preserve
+            ops.append(
+                UpdateOne(
+                    {"id": stop_id, "user_id": current_user.user_id},
+                    {"$set": {"original_sequence": next_stamp}},
+                )
+            )
+            next_stamp += 1
+            late_freight_count += 1
+        logger.info(
+            "[confirm_route] user=%s resume=True locked_preserved=%d "
+            "late_freight_stamped=%d (next_stamp_after=%d)",
+            current_user.user_id,
+            sum(1 for v in existing_by_id.values() if isinstance(v, int)),
+            late_freight_count,
+            next_stamp - 1,
+        )
+    else:
+        # First confirm of this route — full 1..N stamp, just like before.
+        ops.extend(
+            UpdateOne(
+                {"id": stop_id, "user_id": current_user.user_id},
+                {"$set": {"original_sequence": index + 1}},
+            )
+            for index, stop_id in enumerate(ids)
+        )
     result = await db.stops.bulk_write(ops, ordered=False)
 
     # Re-read the just-stamped rows so we return the SERVER's truth — the
