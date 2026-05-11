@@ -6083,28 +6083,27 @@ async def optimize_route(
                 # rather drive 90s longer than do an obvious cross-suburb
                 # zig-zag mid-cluster (cf. the Parklands Blvd 68→69→70
                 # spike report from 2026-04-25). The effective threshold is
-                # `max(slack_seconds, before_s * slack_ratio)` — so a 1-hour
-                # route can grow by the larger of the two budgets.
+                # `max(90s, before_s * 0.03)` — so a 1-hour route can grow
+                # by up to ~108s (3%), capped on the upper end by the route
+                # length itself. Manual /tighten endpoints stay strict
+                # (slack=0) so an explicit user tap never makes them strictly
+                # slower.
                 #
-                # Large routes (≥150 stops) get a wider budget (240 s / 5 %
-                # vs the default 90 s / 3 %) because: (a) more spikes →
-                # more individual fixes that each cost a few seconds, so
-                # the cumulative road-time impact stacks up faster on the
-                # OSRM verifier even though each fix is individually cheap;
-                # (b) cosmetic zig-zags on a 200-stop manifest are far more
-                # visually offensive on the driver's screen than on a tiny
-                # 30-stop route; (c) we trust the 50-pass alternating
-                # relocate/2-opt convergence — if it took a fix, the fix
-                # has real geometric value, not just an arbitrary swap.
-                # Manual /tighten endpoints stay strict (slack=0) so an
-                # explicit user tap never makes them strictly slower.
-                if len(optimized_stops) >= 150:
-                    slack_s, slack_r = 240, 0.05
-                else:
-                    slack_s, slack_r = 90, 0.03
+                # 2026-05-11 — REVERTED from a wider (240 s / 5 %) tier on
+                # ≥150-stop routes. Empirically the wider tier let OSRM
+                # accept 2-opt swaps that displaced individual stops into
+                # neighbouring clusters on big production runs ("specific
+                # stops out of order that obviously shouldn't be"). The
+                # tightener has no cluster-locality guard, so the slack
+                # budget IS the cluster-locality guard — a small budget
+                # restricts moves to within-cluster relocations. Single
+                # tier across all route sizes restores the working
+                # baseline. If we ever want to allow wider cleanups on
+                # big routes, the right fix is a cluster-locality guard
+                # in the move generator, NOT a wider OSRM slack.
                 chosen, _b, _a, rolled_back = await _osrm_verify_relocation(
                     optimized_stops, cleaned,
-                    slack_seconds=slack_s, slack_ratio=slack_r,
+                    slack_seconds=90, slack_ratio=0.03,
                 )
                 if not rolled_back:
                     optimized_stops = chosen
