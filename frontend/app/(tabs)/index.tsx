@@ -310,6 +310,11 @@ export default function RouteScreen() {
   const handleNogoZoneClick = useCallback((id: string, name: string) => {
     // Confirm-then-delete. Driver may tap a red zone by accident while
     // panning; the confirm step prevents accidental removal.
+    //
+    // The 3rd button "Remove ALL" is the escape hatch when a driver has
+    // accumulated stale zones from old roadworks/closures that are now
+    // forcing the optimiser into unnecessary detours every day. Clearing
+    // them in one tap is much better than tapping each one in turn.
     Alert.alert(
       'Remove No-Go Zone?',
       name ? `Delete "${name}"?\nThe optimizer will no longer avoid this area.` : 'The optimizer will no longer avoid this area.',
@@ -334,6 +339,42 @@ export default function RouteScreen() {
             } catch (e: any) {
               Alert.alert('Block Road', e?.message || 'Network error');
             }
+          },
+        },
+        {
+          text: 'Remove ALL',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Remove ALL No-Go Zones?',
+              'This will wipe every no-go zone you have saved. The optimizer will go back to its full road network. This cannot be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Wipe All',
+                  style: 'destructive',
+                  onPress: async () => {
+                    try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning); } catch {}
+                    try {
+                      const headers = await getAuthHeaders();
+                      const r = await fetch(`${BACKEND_URL}/api/nogo-zones`, {
+                        method: 'DELETE',
+                        headers,
+                      });
+                      if (!r.ok) {
+                        Alert.alert('Block Road', `Wipe failed (HTTP ${r.status})`);
+                        return;
+                      }
+                      const data = await r.json().catch(() => ({}));
+                      await loadNogoZones();
+                      Alert.alert('No-Go Zones Cleared', `${data?.deleted ?? 'All'} zones removed. Re-run Optimise to see the new path.`);
+                    } catch (e: any) {
+                      Alert.alert('Block Road', e?.message || 'Network error');
+                    }
+                  },
+                },
+              ]
+            );
           },
         },
       ]

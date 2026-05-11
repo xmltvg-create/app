@@ -237,6 +237,28 @@ async def delete_nogo_zone(
     return {"deleted": True}
 
 
+@router.delete("/nogo-zones")
+async def delete_all_nogo_zones(current_user=Depends(_current_user)):
+    """Nuke every no-go zone owned by the current user.
+
+    Useful when:
+      * The driver decides the whole feature is more trouble than it's
+        worth (zones placed around long-since-resolved roadworks now
+        forcing the optimiser to take detours forever).
+      * Pre-shift cleanup so the next day's manifest starts unconstrained.
+
+    Returns `{deleted: N}` with the exact count purged. No 404 when the
+    user had zero zones — the operation is idempotent."""
+    from server import db  # noqa: WPS433
+    result = await db.nogo_zones.delete_many({"user_id": current_user.user_id})
+    logger.info(
+        "[nogo-zones] user=%s purged ALL zones (count=%d)",
+        current_user.user_id, result.deleted_count,
+    )
+    return {"deleted": result.deleted_count}
+
+
+
 # ── intersection helpers (sync, callable from the matrix builder) ────────
 
 def _zones_to_shapely(zones: List[dict]):
