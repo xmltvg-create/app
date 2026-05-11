@@ -140,3 +140,83 @@ def test_iterative_tighten_idempotent_on_clean_route():
     cleaned, moves = _iterative_haversine_tighten(seq)
     assert moves == []
     assert [s["id"] for s in cleaned] == [s["id"] for s in seq]
+
+
+# ─────────────────────────────────────────────────────────────────────
+# Cluster-locality guard regression tests
+# ─────────────────────────────────────────────────────────────────────
+# Shipped 2026-05-11 alongside the slack-tier revert. The 2-opt move
+# generator now rejects any swap whose longest NEW edge is more than
+# 1.5× the longest OLD edge it replaces. This blocks the pathological
+# pattern where 2-opt collapses two medium "bridge" edges (e.g., 5 km
+# + 5 km between two clusters) into one tiny + one giant edge (e.g.,
+# 1 km + 8 km). The total path shrinks (haversine math accepts) but
+# the giant new edge crosses a cluster boundary and drops a stop into
+# the wrong cluster.
+#
+# These tests were specifically constructed to land on the locality
+# constraint: legitimate cleanups (where new max ≤ old max) still
+# fire, but cross-cluster swaps that violate the 1.5× cap are blocked.
+
+
+def test_two_opt_rejects_cross_cluster_swap_that_creates_giant_new_edge():
+    """Pathological 2-opt swap: improves sum but creates a new edge
+    1.6× the longest old edge (i.e., a cross-cluster bridge). Locality
+    guard must reject; sequence stays unchanged.
+
+    Geometry (km, then mapped to lat/lng at the equator where 1°≈111 km):
+      a=(0,0), b=(3,4), c=(1,0), d=(2.32,-4.82)
+        d_ab = 5,  d_cd = 5,  d_bd = 8,  d_ac = 1
+      Sum old = 10, sum new = 9   →  basic 2-opt would accept.
+      max old = 5, max new = 8    →  ratio 1.6 > 1.5 → guard rejects.
+    """
+    KM_PER_DEG = 111.0
+    seq = [
+        _stop("a", 0.0, 0.0),
+        _stop("b", 3.0 / KM_PER_DEG, 4.0 / KM_PER_DEG),
+        _stop("c", 0.0, 1.0 / KM_PER_DEG),
+        _stop("d", -4.82 / KM_PER_DEG, 2.32 / KM_PER_DEG),
+    ]
+    out, swaps = _two_opt_pass(seq)
+    assert swaps == 0, (
+        f"locality guard failed to reject cross-cluster swap (swaps={swaps})"
+    )
+    assert [s["id"] for s in out] == ["a", "b", "c", "d"]
+
+
+def test_two_opt_accepts_within_cluster_swap_under_locality_cap():
+    """Sanity: a swap whose new max is well under 1.5× the old max
+    must STILL fire. This guards against the locality guard becoming
+    too aggressive and blocking legitimate within-cluster cleanups.
+
+    Use the existing interleaved A-B-C-D-E pattern (already covered
+    in test_two_opt_fixes_interleaved_sequence) but assert explicitly
+    that swaps > 0 — i.e., the guard didn't accidentally veto a
+    short-edge cleanup."""
+    seq = [
+        _stop("A", 0.0, 0.000),
+        _stop("B", 0.0, 0.030),
+        _stop("C", 0.0, 0.060),
+        _stop("D", 0.0, 0.010),
+        _stop("E", 0.0, 0.020),
+    ]
+    out, swaps = _two_opt_pass(seq)
+    assert swaps >= 1
+    assert _haversine_path_km(out) < _haversine_path_km(seq) - 1e-6
+
+
+def test_locality_multiplier_constant_pinned():
+    """The LOCALITY_MULTIPLIER inside _two_opt_pass must stay at 1.5.
+
+    The exact value matters: 1.0 would be too strict (block legitimate
+    cleanups that lengthen one edge slightly), and >2.0 would re-open
+    the cross-cluster regression. 1.5 was chosen because the worst
+    legitimate case observed in production was a ~1.2× edge lengthening
+    inside a single cluster, leaving comfortable headroom above before
+    cross-cluster pathologies kick in (typically ≥1.8×)."""
+    import inspect
+    src = inspect.getsource(_two_opt_pass)
+    assert "LOCALITY_MULTIPLIER = 1.5" in src, (
+        "LOCALITY_MULTIPLIER drifted from 1.5 — either re-tighten or "
+        "update this regression with empirical justification."
+    )

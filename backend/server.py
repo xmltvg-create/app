@@ -6220,6 +6220,18 @@ def _two_opt_pass(seq: List[dict]) -> Tuple[List[dict], int]:
     # Cap scans defensively — pathological data could otherwise loop
     # near-forever. Real routes converge in 1-3 scans.
     max_scans = 50
+    # Cluster-locality guard: reject any swap whose longest NEW edge is
+    # more than 1.5× the longest OLD edge it replaces. This blocks the
+    # 2026-05-11 regression where 2-opt would collapse two medium edges
+    # (e.g. 20 km + 20 km, the natural bridges between two clusters)
+    # into one tiny + one giant edge (e.g. 0.1 km + 39 km). The total
+    # path shrinks, so the haversine improvement check passes, but the
+    # giant new edge crosses a cluster boundary and drops a stop into
+    # the wrong cluster. By capping per-edge growth, we keep the
+    # solver inside the cluster graph the solver itself produced.
+    # 1.5× allows legitimate "lengthen one edge slightly to remove a
+    # zig-zag" within a cluster while rejecting cross-cluster jumps.
+    LOCALITY_MULTIPLIER = 1.5
     while improved and swaps < max_scans * n:
         improved = False
         cur_len = _haversine_path_km(current)
@@ -6257,6 +6269,15 @@ def _two_opt_pass(seq: List[dict]) -> Tuple[List[dict], int]:
                 # that would otherwise let two equivalent tours flip back
                 # and forth forever.
                 if d_ac + d_bd + 1e-9 < d_ab + d_cd:
+                    # Cluster-locality guard (see top of function). Reject
+                    # any swap whose longest new edge exceeds 1.5× the
+                    # longest old edge it replaces. Prevents 2-opt from
+                    # creating cross-cluster bridges that haversine-sum
+                    # tolerates but drivers visibly hate.
+                    max_old = d_ab if d_ab > d_cd else d_cd
+                    max_new = d_ac if d_ac > d_bd else d_bd
+                    if max_new > max_old * LOCALITY_MULTIPLIER:
+                        continue
                     current = current[: i + 1] + current[i + 1 : j + 1][::-1] + current[j + 1 :]
                     swaps += 1
                     improved = True
