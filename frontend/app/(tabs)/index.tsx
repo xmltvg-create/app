@@ -59,6 +59,7 @@ import { findResumeLegIndex } from '../../src/utils/resumeNavigation';
 import { useNavigationTTS } from '../../src/hooks/useNavigationTTS';
 import { useNavigationCamera } from '../../src/hooks/useNavigationCamera';
 import { useGeofenceArrival, GeofenceStop } from '../../src/hooks/useGeofenceArrival';
+import { LastMilePrecisionHUD } from '../../src/components/LastMilePrecisionHUD';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SIDEBAR_WIDTH = Math.min(320, SCREEN_WIDTH * 0.85);
@@ -3746,6 +3747,21 @@ export default function RouteScreen() {
             {blockRoadMode ? 'Tap road to block' : `Block road${nogoZones.length ? ' · ' + nogoZones.length : ''}`}
           </Text>
         </TouchableOpacity>
+
+        {/* Last-mile precision HUD — appears at top-centre of the map when
+            the driver enters the 150 m approach radius of the upcoming
+            stop. Read-only chip showing "X m · Y o'clock" so the driver
+            knows which side of the van the door is on without taking
+            eyes off the road. Renders inside mapContainer so it sits
+            above the map but below the NavigationPanel z-index. */}
+        <LastMilePrecisionHUD
+          enabled={viewMode === 'navigating' && isNavigating}
+          driverLat={currentLocation?.latitude}
+          driverLng={currentLocation?.longitude}
+          driverHeading={currentLocation?.heading}
+          targetLat={geofenceActiveStop?.latitude}
+          targetLng={geofenceActiveStop?.longitude}
+        />
 
       </View>
 

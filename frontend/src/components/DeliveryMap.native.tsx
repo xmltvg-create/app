@@ -1046,6 +1046,49 @@ function initLayers() {
 
   map.addSource('stops', {type: 'geojson', data: {type:'FeatureCollection',features:[]}});
 
+  // ── Driveway hint dots ────────────────────────────────────────────────
+  // Two layers fed by ONE source. Each Feature is a LineString whose start
+  // coord is the stop's address centroid (where the pin sits) and end
+  // coord is the driver-friendly access point (kerb, driveway entrance,
+  // loading dock) captured by the reverse-geocode pipeline. The line
+  // layer paints a hair-thin dashed connector; a separate circle layer
+  // paints a small dot at the END vertex of every line. We chose
+  // LineString-with-endpoint-circle over two separate sources because
+  // it's one Mongo round-trip, one setData call, and the dot moves
+  // automatically when the pin coord updates (e.g. after a Map Fix tap).
+  // Sits BELOW the numbered pin layer so it never competes for the
+  // driver's primary hit-target.
+  map.addSource('driveway-hints', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({
+    id: 'driveway-hints-line', type: 'line', source: 'driveway-hints',
+    paint: {
+      'line-color': '#a855f7',          // purple — matches late-freight pin family
+      'line-width': 1.5,
+      'line-opacity': 0.7,
+      'line-dasharray': [2, 2],
+    },
+    layout: {'line-join': 'round', 'line-cap': 'round'},
+  });
+  // Driveway dot — small filled circle at the END of each LineString
+  // (the access point). MapLibre paints circles at every coord by default,
+  // so we use a tiny "endpoint-only" projection by pointing the layer at
+  // the same source with a (geometry-type == "Point") filter — but since
+  // Mapbox/MapLibre cannot filter LineString endpoints natively, we ship
+  // a TWIN feature per stop in the driveway source: one LineString for the
+  // dashed line, one Point at the access coord for the dot. Both share the
+  // same (properties.stopId) so they batch together.
+  map.addLayer({
+    id: 'driveway-hints-dot', type: 'circle', source: 'driveway-hints',
+    filter: ['==', ['geometry-type'], 'Point'],
+    paint: {
+      'circle-color': '#a855f7',
+      'circle-radius': 4.5,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+      'circle-opacity': 0.95,
+    },
+  });
+
   // ── Next-stop pulse ring ─────────────────────────────────────────────────
   // A single-feature source, updated from RN whenever the current leg index
   // changes. Two circle layers on top of the source give a ring effect:
@@ -1395,6 +1438,51 @@ function processMessage(d) {
       });
       var fc = {type:'FeatureCollection',features:freshFeatures};
       map.getSource('stops').setData(fc);
+
+      // ── Driveway hints feed ───────────────────────────────────────────
+      // For every stop that carries (access_lat, access_lng) properties,
+      // emit a paired (LineString, Point) into the driveway-hints source:
+      //   - LineString from centroid -> access point -> paints the dashed
+      //     connector via the driveway-hints-line layer.
+      //   - Point at the access point -> paints the small purple dot via
+      //     the driveway-hints-dot layer (which filters geometry-type).
+      // Stops without an access point contribute zero features, so the
+      // wire cost is proportional to the geocode coverage. Skips stops
+      // already marked completed — once delivered, the hint clutters the
+      // map without informing the remaining decisions.
+      try {
+        var dhFeatures = [];
+        (d.features||[]).forEach(function(f){
+          var p = f.properties || {};
+          if (p.completed) return;
+          var alat = p.access_lat;
+          var alng = p.access_lng;
+          if (typeof alat !== 'number' || typeof alng !== 'number') return;
+          if (!f.geometry || !f.geometry.coordinates) return;
+          var clng = f.geometry.coordinates[0];
+          var clat = f.geometry.coordinates[1];
+          if (typeof clng !== 'number' || typeof clat !== 'number') return;
+          // Skip degenerate hints where the access point is essentially
+          // ON the centroid (Mapbox sometimes returns access = centroid
+          // for businesses without a kerb). A 5 m threshold is below
+          // GPS noise but above floating-point round-off.
+          var dLat = (alat - clat) * 111000;
+          var dLng = (alng - clng) * 111000 * Math.cos(clat * Math.PI / 180);
+          if (Math.sqrt(dLat*dLat + dLng*dLng) < 5) return;
+          dhFeatures.push({
+            type: 'Feature',
+            properties: {stopId: p.id, kind: 'connector'},
+            geometry: {type: 'LineString', coordinates: [[clng, clat], [alng, alat]]},
+          });
+          dhFeatures.push({
+            type: 'Feature',
+            properties: {stopId: p.id, kind: 'access'},
+            geometry: {type: 'Point', coordinates: [alng, alat]},
+          });
+        });
+        var dhSrc = map.getSource('driveway-hints');
+        if (dhSrc) dhSrc.setData({type:'FeatureCollection',features:dhFeatures});
+      } catch(e) { post({type:'log',msg:'driveway-hints update failed: '+e.message}); }
 
       // Force symbol layer to re-evaluate icon-image expression
       map.triggerRepaint();
@@ -1973,39 +2061,66 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
     let fp = '';
     for (let i = 0; i < stops.length; i++) {
       const s = stops[i] as any;
+      const meta = s.geocode_metadata;
+      const anp = meta && meta.access_navigation_point;
+      const accessLat = anp && typeof anp.lat === 'number' ? anp.lat : null;
+      const accessLng = anp && typeof anp.lng === 'number' ? anp.lng : null;
       fp += s.id + ':'
         + (s.completed ? '1' : '0') + ':'
         + (s.pending ? '1' : '0') + ':'
         + (typeof s.order === 'number' ? s.order : '_') + ':'
         + (typeof s.original_sequence === 'number' ? s.original_sequence : '_') + ':'
         + (typeof s.longitude === 'number' ? s.longitude.toFixed(5) : '_') + ':'
-        + (typeof s.latitude === 'number' ? s.latitude.toFixed(5) : '_') + '|';
+        + (typeof s.latitude === 'number' ? s.latitude.toFixed(5) : '_') + ':'
+        // Access-point coords also pinned into the fingerprint so the
+        // driveway-hints layer refreshes the moment the backend stamps
+        // a new `access_navigation_point` (e.g. after the user taps
+        // Map Fix on a problematic stop). 5-decimal precision matches
+        // the centroid rounding above.
+        + (typeof accessLat === 'number' ? accessLat.toFixed(5) : '_') + ':'
+        + (typeof accessLng === 'number' ? accessLng.toFixed(5) : '_') + '|';
     }
     if (fp === stopsFingerprintRef.current) return;
     stopsFingerprintRef.current = fp;
 
-    const features = stops.map(s => ({
-      type: 'Feature' as const,
-      geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
-      properties: {
-        id: s.id,
-        order: s.order,
-        // Sharpie-marker badge — written ONCE on first /routes/confirm,
-        // never overwritten. The WebView sprite generator (see
-        // processMessage(updateStops) above) renders this value as the
-        // pin number when present and renders the `stop-unconfirmed`
-        // sprite (a dash) when absent. NO FALLBACK to `order` / `order+1`
-        // / list index — the painted pin must never display a transient
-        // drive-order value that could later disagree with the locked
-        // Sharpie value the driver wrote on the box.
-        original_sequence: typeof (s as { original_sequence?: number | null }).original_sequence === 'number'
-          ? (s as { original_sequence?: number | null }).original_sequence ?? null
-          : null,
-        completed: !!s.completed,
-        name: s.name || '',
-        pending: !!(s as any).pending,
-      },
-    }));
+    const features = stops.map(s => {
+      const meta = (s as { geocode_metadata?: { access_navigation_point?: { lat?: number; lng?: number } | null } }).geocode_metadata;
+      const anp = meta && meta.access_navigation_point;
+      const accessLat = anp && typeof anp.lat === 'number' && !Number.isNaN(anp.lat) ? anp.lat : null;
+      const accessLng = anp && typeof anp.lng === 'number' && !Number.isNaN(anp.lng) ? anp.lng : null;
+      return {
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
+        properties: {
+          id: s.id,
+          order: s.order,
+          // Sharpie-marker badge — written ONCE on first /routes/confirm,
+          // never overwritten. The WebView sprite generator (see
+          // processMessage(updateStops) above) renders this value as the
+          // pin number when present and renders the `stop-unconfirmed`
+          // sprite (a dash) when absent. NO FALLBACK to `order` / `order+1`
+          // / list index — the painted pin must never display a transient
+          // drive-order value that could later disagree with the locked
+          // Sharpie value the driver wrote on the box.
+          original_sequence: typeof (s as { original_sequence?: number | null }).original_sequence === 'number'
+            ? (s as { original_sequence?: number | null }).original_sequence ?? null
+            : null,
+          completed: !!s.completed,
+          name: s.name || '',
+          pending: !!(s as any).pending,
+          // Driveway hint: when the backend's reverse-geocode pipeline
+          // captured an `access_navigation_point` (typically the kerb-side
+          // GPS coord where a courier would actually park, distinct from
+          // the address-centroid that lands on the rooftop), pass both
+          // coords through. The WebView paints a tiny dot at the access
+          // point + a hair-thin dashed connector back to the centroid pin
+          // so drivers can SEE which side of the lot to approach from
+          // before they're already past it.
+          access_lat: accessLat,
+          access_lng: accessLng,
+        },
+      };
+    });
     sendMsg({ type: 'updateStops', features });
   }, [stops, mapReady, sendMsg]);
 
