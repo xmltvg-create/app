@@ -61,8 +61,9 @@ export interface DeliveryMapRef {
    *  Compute once at the parent: `stops.some(s => s.original_sequence != null)`.
    *  - `false` (planning): pins missing `original_sequence` show
    *    `String(order + 1)` in BLUE — the proposed drive order.
-   *  - `true` (locked):   pins missing `original_sequence` show "❗"
-   *    in AMBER — late freight that arrived after lock-in. */
+   *  - `true` (locked):   pins missing `original_sequence` show "★"
+   *    (Unicode BLACK STAR) in PURPLE — late freight that arrived after
+   *    lock-in. */
   setRouteConfirmed: (confirmed: boolean) => void;
   sendMessage: (msg: object) => void;
   /** Force-clear the cached fingerprint so the next stops-effect tick
@@ -1353,8 +1354,10 @@ function processMessage(d) {
         //      number the driver wrote on the box). Painted RED.
         //   B. Late Freight — route is confirmed (window._routeConfirmed
         //      flipped via setRouteConfirmed message) but THIS stop has no
-        //      original_sequence. Painted AMBER with "❗" label so the
-        //      driver immediately spots a parcel that arrived after lock.
+        //      original_sequence. Painted PURPLE with "★" (Unicode BLACK
+        //      STAR, U+2605) so the driver immediately spots a parcel
+        //      that arrived after lock — never confused with the numeric
+        //      planning-mode labels.
         //   C. Planning-Mode Fallback — route NOT confirmed yet. Show the
         //      proposed drive-order index ("order + 1") so drivers can
         //      review the optimised sequence on the map before pressing
@@ -1365,8 +1368,8 @@ function processMessage(d) {
           label = origSeq;
           ringColor = '#e53e31';   // red — locked Sharpie
         } else if (window._routeConfirmed === true) {
-          label = '!';             // late freight (canvas-rendered ❗)
-          ringColor = '#f59e0b';   // amber-500 — late-freight warning
+          label = '\u2605';        // ★ Unicode BLACK STAR — late freight
+          ringColor = '#a855f7';   // purple-500 — late-freight warning
         } else if (typeof order === 'number' && !isNaN(order)) {
           label = order + 1;
           ringColor = '#1d4ed8';   // blue — tentative drive order

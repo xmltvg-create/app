@@ -155,7 +155,7 @@ const GroupedStopsList: React.FC<{
                 {stop.completed ? (
                   <Ionicons name="checkmark" size={14} color="#fff" />
                 ) : isLateFreight ? (
-                  <Ionicons name="alert" size={14} color="#fff" testID={`late-freight-badge-${stop.id}`} />
+                  <Ionicons name="star" size={14} color="#fff" testID={`late-freight-badge-${stop.id}`} />
                 ) : (
                   <Text style={styles.stopIndexText}>{pinNum ?? '—'}</Text>
                 )}
@@ -204,7 +204,7 @@ const GroupedStopsList: React.FC<{
                 !group.allCompleted && groupIsLateFreight && styles.stopIndexLateFreight,
               ]}>
                 {groupIsLateFreight && !group.allCompleted ? (
-                  <Ionicons name="alert" size={14} color="#fff" testID={`late-freight-badge-${group.key}`} />
+                  <Ionicons name="star" size={14} color="#fff" testID={`late-freight-badge-${group.key}`} />
                 ) : (
                   <Text style={styles.stopIndexText}>{groupHeadPin ?? '—'}</Text>
                 )}
@@ -1038,14 +1038,16 @@ const styles = StyleSheet.create({
   stopIndexCompleted: {
     backgroundColor: '#10b981',
   },
-  // Late-freight badge: solid amber-500 with a darker amber-700 border so
+  // Late-freight badge: solid purple-500 with a darker purple-700 border so
   // it visually pops out of the suburb-tinted standard badges. Matches
-  // the amber-500 ring used by the map's 3-state pin painter
-  // (`DeliveryMap.native.tsx::1369`) so map + sidebar tell the same story.
+  // the purple-500 ring + ★ Unicode BLACK STAR used by the map's 3-state
+  // pin painter (`DeliveryMap.native.tsx::1369`) so map + sidebar tell
+  // the same story. Purple chosen because red/amber/blue/green are all
+  // already in use (locked Sharpie / planning / completed states).
   stopIndexLateFreight: {
-    backgroundColor: '#f59e0b',
+    backgroundColor: '#a855f7',
     borderWidth: 1.5,
-    borderColor: '#b45309',
+    borderColor: '#7e22ce',
   },
   stopIndexText: {
     color: '#fff',

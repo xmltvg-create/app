@@ -71,8 +71,9 @@ export type StopWithOrder = StopLike & { order?: number | null };
  *      Sharpie-marker value the driver wrote on the box.
  *   B. **Late Freight** — if `original_sequence` is missing AND the
  *      route as a whole has been confirmed (`isRouteConfirmed` true),
- *      return the late-freight icon `'❗️'`. The stop arrived after
- *      lock-in and has no slot in the original sequence.
+ *      return the late-freight glyph `'★'` (Unicode BLACK STAR, U+2605).
+ *      The stop arrived after lock-in and has no slot in the original
+ *      sequence — painted PURPLE on the map and badge.
  *   C. **Planning-Mode Fallback** — if the route hasn't been confirmed
  *      yet, return `String(index + 1)` so drivers can review the
  *      proposed sequence numbers on the map before pressing Confirm.
@@ -91,7 +92,7 @@ export function stopPinLabel(
   }
   // B. Late Freight — confirmed route but this stop has no slot.
   if (isRouteConfirmed) {
-    return '❗️';
+    return '\u2605';  // ★ Unicode BLACK STAR — kept in sync with map painter
   }
   // C. Planning-Mode Fallback — proposed optimisation order.
   return String(index + 1);
