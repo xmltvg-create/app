@@ -1,4 +1,4 @@
-# PathPilot — Product Requirements Document
+# RouTeD — Product Requirements Document
 
 ## 2026-05-12 — Optimize "Network request failed" carrier-drop hardening
 
@@ -1258,7 +1258,7 @@ Route optimizer delivery app for logistics. Drivers import stop lists (XLS/manua
 
 
 - [x] **Hackathon: fancy front page** (2026-04-28):
-  - Rewrote `/app/frontend/app/index.tsx` from the generic light-blue PathPilot Route Planner splash into a dark "mission control" cockpit screen.
+  - Rewrote `/app/frontend/app/index.tsx` from the generic light-blue RouTeD Route Planner splash into a dark "mission control" cockpit screen.
   - New decorative component `/app/frontend/src/components/RouteTraceBackground.tsx` — three SVG paths perpetually trace themselves across the canvas via Reanimated `strokeDashoffset` worklets (60fps, runs even during OAuth round-trip). Stop pins at endpoints pulse softly.
   - Layered design: solid bg → animated traces → orange + lime radial glows (faked via offset linear gradients) → content → footer with `LivePulse` dot.
   - Headline "14 solvers. / One perfect route." with accent-coloured second line. Three stat chips (14 SOLVERS · 60 FPS · OSRM + VROOM). Pill-shaped Google CTA with accent-orange ring + scale-on-press, ghost "Watch the 25-second demo" secondary, "See live solver benchmarks →" tertiary.

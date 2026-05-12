@@ -7,7 +7,7 @@ Guided Local Search metaheuristic. Pairs with `osrm_matrix_service.py` to
 give a fully self-contained optimisation pipeline.
 
 ⚠️  SINGLE-DRIVER BY DEFAULT
-    PathPilot is a solo-courier app: every real production route runs with
+    RouTeD is a solo-courier app: every real production route runs with
     ONE driver / ONE vehicle, which reduces the VRP to a TSP-with-time-
     windows. This module therefore defaults to `num_vehicles=1`. Multi-
     vehicle mode is retained ONLY for offline experiments / CLI benchmarks;
@@ -153,7 +153,7 @@ class VRPSolver:
     depot : int, default 0
         Node index of the depot. Every vehicle starts + ends here.
     num_vehicles : int, default **1** (single-driver TSP-TW)
-        Fleet size upper bound. **Keep at 1 for PathPilot end-user routes** —
+        Fleet size upper bound. **Keep at 1 for RouTeD end-user routes** —
         this app is solo-courier, multi-vehicle would split the route across
         phantom drivers. Only raise for offline fleet-benchmarking experiments.
     vehicle_capacity : int, optional
@@ -174,7 +174,7 @@ class VRPSolver:
             raise ValueError("num_vehicles must be ≥ 1")
         if num_vehicles > 1:
             logger.warning(
-                "VRPSolver: num_vehicles=%d (multi-driver). PathPilot is "
+                "VRPSolver: num_vehicles=%d (multi-driver). RouTeD is "
                 "single-driver — multi-vehicle splits routes across phantom "
                 "drivers. Use only for offline benchmarks.", num_vehicles,
             )

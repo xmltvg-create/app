@@ -314,7 +314,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <View style={styles.sidebarHeader}>
         <Animated.View style={{ opacity: contentOpacity, flex: 1 }}>
           {sidebarExpanded && (
-            <Text style={styles.sidebarTitle}>PathPilot</Text>
+            <Text style={styles.sidebarTitle}>RouTeD</Text>
           )}
         </Animated.View>
         <View style={styles.headerButtons}>

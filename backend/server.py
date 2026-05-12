@@ -805,14 +805,14 @@ async def export_route_gpx(route_id: str, current_user: User = Depends(get_curre
         raise HTTPException(status_code=404, detail="Route not found")
 
     stops = route.get("stops") or []
-    name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
+    name = _escape_xml(route.get("name") or f"RouTeD route {route_id[:8]}")
 
     # GPX 1.1 — waypoints only (no <trkseg>). A full trackline would duplicate
     # the routing engine's output and many GPS devices treat trackpoints very
     # differently from user-planned routes; waypoints are the universal truth.
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<gpx version="1.1" creator="PathPilot" xmlns="http://www.topografix.com/GPX/1/1">',
+        '<gpx version="1.1" creator="RouTeD" xmlns="http://www.topografix.com/GPX/1/1">',
         f"  <metadata><name>{name}</name></metadata>",
     ]
     for s in stops:
@@ -842,7 +842,7 @@ async def export_route_kml(route_id: str, current_user: User = Depends(get_curre
         raise HTTPException(status_code=404, detail="Route not found")
 
     stops = route.get("stops") or []
-    name = _escape_xml(route.get("name") or f"PathPilot route {route_id[:8]}")
+    name = _escape_xml(route.get("name") or f"RouTeD route {route_id[:8]}")
 
     # KML — placemarks for each stop only (no <LineString> track). GIS tools
     # and Google Earth will render clean pins the user can reorder / click;

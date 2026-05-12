@@ -166,7 +166,7 @@ export default function BillingScreen() {
       </TouchableOpacity>
 
       <View style={styles.header}>
-        <Text style={styles.title}>PathPilot Pro</Text>
+        <Text style={styles.title}>RouTeD Pro</Text>
         <Text style={styles.subtitle}>
           Unlock the multi-engine optimiser, cluster tightening, no-go zones,
           and full route history.

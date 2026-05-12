@@ -116,7 +116,7 @@ export default function ProfileScreen() {
             <Ionicons name="sparkles-outline" size={20} color="#d97706" />
           </View>
           <View style={styles.menuContent}>
-            <Text style={styles.menuText}>PathPilot Pro</Text>
+            <Text style={styles.menuText}>RouTeD Pro</Text>
             <Text style={styles.menuSubtext}>Manage subscription or start a 7-day free trial</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color="#64748b" />

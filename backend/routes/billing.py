@@ -1,4 +1,4 @@
-"""Stripe subscription billing — Pro paywall for PathPilot.
+"""Stripe subscription billing — Pro paywall for RouTeD.
 
 Owns `/api/billing/{checkout,portal,status,webhook}` plus the
 `require_pro` FastAPI dependency that other modules import to gate

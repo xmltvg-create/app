@@ -228,7 +228,7 @@ export default function DemoScreen() {
       `${scenario.headline.stop_count} stops across the Sunshine Coast.`,
       `As dispatched: ${Math.round(scenario.headline.naive_km)} kilometres,`,
       `${Math.round(scenario.headline.naive_minutes)} minutes of driving.`,
-      `PathPilot delivers the same route in ${Math.round(scenario.headline.total_km)} kilometres.`,
+      `RouTeD delivers the same route in ${Math.round(scenario.headline.total_km)} kilometres.`,
       `That's ${Math.round(scenario.headline.saved_minutes)} minutes back to the driver — every day.`,
     ];
     lines.forEach((line) => {
@@ -333,14 +333,14 @@ export default function DemoScreen() {
           colors={['transparent', 'rgba(15,23,42,0.95)']}
           style={styles.overviewCard}
         >
-          <Text style={styles.overviewKicker}>PathPilot · live demo</Text>
+          <Text style={styles.overviewKicker}>RouTeD · live demo</Text>
           <Text style={styles.overviewHeadline}>
             {scenario.headline.saved_km} km · {Math.round(scenario.headline.saved_minutes)} min back to the driver
           </Text>
           <Text style={styles.overviewSub}>
             50 stops across the Sunshine Coast. Same route a dispatcher would
             hand my driver: {scenario.headline.naive_km} km. Same 50 stops
-            after PathPilot's optimiser: {scenario.headline.total_km} km.
+            after RouTeD's optimiser: {scenario.headline.total_km} km.
             That's {scenario.headline.saved_pct}% less driving — every day.
           </Text>
           <TouchableOpacity
@@ -398,7 +398,7 @@ export default function DemoScreen() {
             </View>
             <Ionicons name="arrow-forward" size={20} color="#94a3b8" />
             <View style={styles.finishedStatBlock}>
-              <Text style={styles.finishedStatLabel}>PathPilot</Text>
+              <Text style={styles.finishedStatLabel}>RouTeD</Text>
               <Text style={[styles.finishedStatValue, styles.statAfter]}>
                 {scenario.headline.total_km} km
               </Text>
