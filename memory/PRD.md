@@ -1,5 +1,49 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-12 — Optimize "Network request failed" carrier-drop hardening
+
+- [x] **User report**: Production EAS APK, 180-stop manifest, weak 4G
+  signal — Optimize fails with banner "Optimization failed — Network
+  request failed — Check your connection… API: floating-map-ui.emergent.host".
+  Production backend itself is healthy (200 ms healthz, auth-gated
+  `/api/optimize/jobs` rejects 401 in 200 ms).
+
+- [x] **Diagnosis**: React Native's `fetch()` throws
+  `TypeError: Network request failed` whenever a single TCP retry
+  exhausts mid-flight — typical on weak 4G/edge. The async-job
+  pattern shipped 2026-05-10 made the SERVER side bulletproof against
+  Cloudflare 524, but the CLIENT still had zero retry on the kickoff
+  POST and the poll GETs. One carrier blip ended the whole attempt
+  even though both ends were healthy.
+
+- [x] **Fix** (`frontend/src/store/stopsStore.ts::optimizeRoute`):
+  - **Kickoff retry**: 3 attempts with 0 / 1 s / 3 s backoff. Only
+    retries on the transient-drop signature (`Network request failed`,
+    `timeout`, `aborted`) — not on HTTP errors or auth failures,
+    which won't get better with a wait. Worst case: a duplicate job
+    insert that TTLs out unread.
+  - **Poll retry**: same 3-attempt 0 / 1.5 s / 4 s backoff on every
+    poll iteration. Critical for the FINAL poll on a 200+ stop route
+    where the response body is 2-5 MB — a 4G drop mid-download
+    previously surfaced as `Network request failed` instead of just
+    re-polling the (idempotent) same job_id.
+  - **Stage-aware error messages**: kickoff failures now say
+    `"Kickoff failed after N attempt(s): <orig>"`; poll failures
+    include `job_id` prefix. Future bug reports tell us instantly
+    whether the kickoff or the polling stage is the bottleneck.
+
+- [x] **No backend change required** — the server's job-store +
+  TTL-cleanup pattern already supports idempotent re-reads (a `done`
+  job stays in Mongo for the full 10 min TTL window).
+
+- [x] **Action required from user**: Push an OTA update so the
+  client-side retry actually reaches the device:
+  ```
+  yarn --cwd /app/frontend update:prod
+  ```
+  The runtime version (1.0.0) is unchanged — no EAS rebuild needed.
+
+
 ## 2026-05-12 — LKH rebuilt + installer arch-mismatch self-heal
 
 - [x] **Action**: Rebuilt LKH from source on this aarch64 container

@@ -666,10 +666,57 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       // rolling deploy, the first authenticated insert into Atlas can
       // briefly take 5-15 s. 60 s leaves comfortable headroom while still
       // bailing out fast if the origin is genuinely unreachable.
-      const kickoff = await authFetch(`${BACKEND_URL}/api/optimize/jobs`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }, 60_000);
+      //
+      // Kickoff retry: drivers on weak 4G/edge see RN's
+      // `TypeError: Network request failed` whenever a single TCP retry
+      // exhausts mid-send. The kickoff body is tiny (~200 B) but a single
+      // drop ends the whole optimise attempt. Two retries (1 s, 3 s
+      // backoff) catch the typical "carrier hiccup" pattern without
+      // adding meaningful latency on a healthy network. Idempotent at
+      // the server side: a duplicate kickoff just creates a 2nd job_id
+      // that gets TTL'd out. Worst case is a wasted Mongo insert.
+      let kickoff: Response | null = null;
+      let lastKickoffError: any = null;
+      const KICKOFF_BACKOFF_MS = [0, 1_000, 3_000];
+      for (let attempt = 0; attempt < KICKOFF_BACKOFF_MS.length; attempt++) {
+        if (KICKOFF_BACKOFF_MS[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, KICKOFF_BACKOFF_MS[attempt]));
+        }
+        try {
+          kickoff = await authFetch(`${BACKEND_URL}/api/optimize/jobs`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }, 60_000);
+          break; // got a Response object — let the !ok branch below decide
+        } catch (fetchErr: any) {
+          lastKickoffError = fetchErr;
+          // Only retry on the carrier-drop signature. Don't retry on
+          // anything that looks like a deliberate abort or programmer
+          // error — those won't get better with a wait.
+          const msg = String(fetchErr?.message || fetchErr || '');
+          const isTransient =
+            msg.includes('Network request failed') ||
+            msg.includes('timeout') ||
+            msg.includes('aborted');
+          if (!isTransient || attempt === KICKOFF_BACKOFF_MS.length - 1) {
+            // Either non-retryable, or we've exhausted our attempts.
+            const stagedMsg = msg
+              ? `Kickoff failed after ${attempt + 1} attempt(s): ${msg}`
+              : `Kickoff failed after ${attempt + 1} attempt(s)`;
+            set({
+              lastOptimizeError: { status: null, message: stagedMsg },
+            });
+            throw new Error(stagedMsg);
+          }
+          // Otherwise loop continues to next attempt.
+        }
+      }
+      if (!kickoff) {
+        // Shouldn't reach here — the loop either returns a Response or throws.
+        const fallback = String(lastKickoffError?.message || 'Kickoff failed');
+        set({ lastOptimizeError: { status: null, message: fallback } });
+        throw new Error(fallback);
+      }
 
       if (!kickoff.ok) {
         let detail = '';
@@ -724,12 +771,47 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       let result: OptimizeResult | null = null;
       // First poll fires immediately so a fast solve (small route) still
       // feels instant; subsequent polls back off to the interval cadence.
+      // Each individual poll is wrapped in a transient-error retry: if the
+      // 4G connection drops mid-response (especially the FINAL poll that
+      // carries the full 2-5 MB result body on a 200-stop manifest), we
+      // re-fetch the same job_id rather than giving up the whole route.
+      // Server is idempotent — re-reading a `done` job returns the same
+      // result; re-reading a `running` job returns `running`.
       while (Date.now() - startedAt < POLL_MAX_MS) {
-        const poll = await authFetch(
-          `${BACKEND_URL}/api/optimize/jobs/${jobId}`,
-          { method: 'GET' },
-          POLL_TIMEOUT_MS,
-        );
+        let poll: Response | null = null;
+        let pollErr: any = null;
+        const POLL_RETRY_BACKOFF_MS = [0, 1_500, 4_000];
+        for (let attempt = 0; attempt < POLL_RETRY_BACKOFF_MS.length; attempt++) {
+          if (POLL_RETRY_BACKOFF_MS[attempt] > 0) {
+            await new Promise((r) => setTimeout(r, POLL_RETRY_BACKOFF_MS[attempt]));
+          }
+          try {
+            poll = await authFetch(
+              `${BACKEND_URL}/api/optimize/jobs/${jobId}`,
+              { method: 'GET' },
+              POLL_TIMEOUT_MS,
+            );
+            break;
+          } catch (e: any) {
+            pollErr = e;
+            const msg = String(e?.message || e || '');
+            const isTransient =
+              msg.includes('Network request failed') ||
+              msg.includes('timeout') ||
+              msg.includes('aborted');
+            if (!isTransient || attempt === POLL_RETRY_BACKOFF_MS.length - 1) {
+              const stagedMsg = `Poll failed (job_id=${jobId.slice(0, 8)}…) ` +
+                `after ${attempt + 1} attempt(s): ${msg}`;
+              set({ lastOptimizeError: { status: null, message: stagedMsg } });
+              throw new Error(stagedMsg);
+            }
+          }
+        }
+        if (!poll) {
+          const fallback = String(pollErr?.message || 'Poll failed');
+          set({ lastOptimizeError: { status: null, message: fallback } });
+          throw new Error(fallback);
+        }
         if (!poll.ok) {
           // 404 = job TTL'd out (10 min server-side) or a transient
           // gateway hiccup. Surface as a regular failure.
