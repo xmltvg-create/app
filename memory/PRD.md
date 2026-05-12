@@ -1,5 +1,41 @@
 # RouTeD — Product Requirements Document
 
+## 2026-05-12 — cluster_first OSRM leak fix
+
+- [x] **Bug**: `cluster_first_optimize` (server.py:3717) called
+  `calculate_duration_matrix` directly for the per-cluster matrix when
+  `inner_algorithm='ortools'`. That helper is the Mapbox/haversine
+  FALLBACK path — its docstring literally says "Used as FALLBACK when
+  OSRM is unavailable". Result: cluster_first silently degraded to
+  haversine straight-line distances for any cluster with >25 stops
+  (Mapbox Matrix API limit), and hit Mapbox first on every smaller
+  cluster even though the local OSRM was healthy and free. Bug present
+  since cluster_first was added.
+
+- [x] **Fix** (`backend/server.py::cluster_first_optimize` line 3717):
+  - Call `_osrm_duration_matrix` FIRST — same primary source the main
+    `/optimize` pipeline uses at line 5120.
+  - Fall back to `calculate_duration_matrix` (Mapbox→haversine) only
+    when OSRM returns None.
+  - Non-ortools inner algorithms unchanged (they already use
+    `calculate_road_distance_matrix`, which has its own OSRM-first
+    branch internally at line 2812).
+
+- [x] **Tests** (`backend/tests/test_cluster_first_osrm.py`, 3 cases
+  all green): OSRM-first when healthy, fallback when OSRM returns None,
+  non-ortools branch unchanged.
+
+- [x] **Production scope**: cluster_first is NOT in the frontend
+  picker (trimmed to Auto/VROOM/OR-Tools/LKH cascade on 2026-05-10),
+  but the algorithm is still callable via `?algorithm=cluster_first`
+  on direct API requests. The fix ensures any caller — including
+  Auto's internal cascade fallback if VROOM ever errors — gets
+  OSRM-quality matrices on cluster_first.
+
+- [x] **Action required from user**: Redeploy backend. Pure backend
+  change, no OTA needed.
+
+
 ## 2026-05-12 — Optimize "Network request failed" carrier-drop hardening
 
 - [x] **User report**: Production EAS APK, 180-stop manifest, weak 4G

@@ -3714,8 +3714,20 @@ async def cluster_first_optimize(
         # OR-Tools inner algorithm uses DURATION (seconds) for time-optimal routing.
         # Other algorithms use road DISTANCE (km).
         if inner_algorithm == "ortools":
-            cluster_matrix = await calculate_duration_matrix(cluster_stops)
+            # Try OSRM duration matrix first — same primary source as the main
+            # `/optimize` pipeline (server.py line 5120). `calculate_duration_matrix`
+            # below is the Mapbox/haversine FALLBACK path; calling it directly
+            # silently degraded routing quality whenever a cluster had >25 stops
+            # (Mapbox Matrix API limit → haversine straight-line distances), or
+            # whenever Mapbox was rate-limited. Now cluster_first gets the same
+            # road-aware OSRM data as VROOM/OR-Tools/LKH on the top-level path.
+            cluster_matrix = await _osrm_duration_matrix(cluster_stops)
+            if not cluster_matrix:
+                cluster_matrix = await calculate_duration_matrix(cluster_stops)
         else:
+            # `calculate_road_distance_matrix` already tries OSRM first internally
+            # (see server.py line 2812), so non-ortools inner algorithms have
+            # always had the OSRM-first path. No change needed here.
             cluster_matrix = await calculate_road_distance_matrix(cluster_stops)
 
         # Determine entry point: closest stop to previous cluster's exit
