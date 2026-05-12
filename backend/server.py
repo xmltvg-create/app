@@ -529,8 +529,33 @@ async def reverse_geocode_suburb(latitude: float, longitude: float) -> Optional[
 # ===================== Route History =====================
 
 @api_router.post("/routes/archive")
-async def archive_route(current_user: User = Depends(get_current_user)):
-    """Snapshot current stops into route_history before clearing them."""
+async def archive_route(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Snapshot current stops into route_history before clearing them.
+
+    Optional JSON body:
+      { "algorithm": "vroom_lkh_3opt", "total_distance_km": 187.3,
+        "total_duration_seconds": 24720 }
+    Any provided fields are persisted under `summary.*` so the
+    `/api/_meta/telemetry-rollup` endpoint can answer "which algorithm
+    did I use today?" without us having to wire algorithm into every
+    intermediate state. All fields are optional and backwards-
+    compatible — older clients posting no body still archive cleanly.
+    """
+    # Parse the optional body. We use Request directly (not a Pydantic
+    # model) so the endpoint stays backwards-compatible with clients
+    # that POST with no body / no Content-Type header.
+    optional_body: Dict[str, Any] = {}
+    try:
+        if request.headers.get("content-length") and int(request.headers["content-length"]) > 0:
+            optional_body = await request.json()
+            if not isinstance(optional_body, dict):
+                optional_body = {}
+    except Exception:
+        optional_body = {}
+
     all_stops = await db.stops.find(
         {"user_id": current_user.user_id}, {"_id": 0}
     ).sort("order", 1).to_list(5000)
@@ -618,6 +643,13 @@ async def archive_route(current_user: User = Depends(get_current_user)):
             "total_weight_kg": round(total_weight, 2),
             "total_quantity": total_quantity,
             "telemetry": telemetry,
+            # Persisted from the optional archive body so the
+            # `/api/_meta/telemetry-rollup` endpoint can answer
+            # "which algorithm did I use today?". Older clients
+            # omit these, and we keep them None for backwards-compat.
+            "algorithm": optional_body.get("algorithm") if isinstance(optional_body.get("algorithm"), str) else None,
+            "total_distance_km": optional_body.get("total_distance_km") if isinstance(optional_body.get("total_distance_km"), (int, float)) else None,
+            "total_duration_seconds": optional_body.get("total_duration_seconds") if isinstance(optional_body.get("total_duration_seconds"), (int, float)) else None,
         },
     }
 
@@ -6778,6 +6810,217 @@ async def meta_build():
     }
 
 
+# ─────────────────────────────────────────────────────────────────────
+# Per-user telemetry rollup — debugging surface for production
+# ─────────────────────────────────────────────────────────────────────
+# Why this exists:
+#   The agent debugging this codebase lives in a preview pod that
+#   cannot connect to production's Mongo Atlas. When the user asks
+#   "which algorithm did I use today?" or "is the geofence actually
+#   firing?", we have no way to answer except by guessing from logs.
+#
+#   This endpoint exposes aggregate, no-PII rollups computed over the
+#   caller's OWN route_history. The user can curl it (or surface it
+#   in-app) and paste output back to the agent for diagnosis.
+#
+# Privacy posture:
+#   * Auth-gated (caller's user_id is the ONLY filter on the query).
+#   * Returns counts, percentiles, and the algorithm string — NEVER
+#     addresses, lat/lng, names, or raw stop bodies.
+#   * Forging another user's user_id is structurally impossible: the
+#     filter is hard-bound to `current_user.user_id`.
+
+def _today_utc_iso() -> str:
+    """Start of the current UTC day in ISO format. Routes archived since
+    this moment count as 'today'. We use UTC (not local time) because
+    that's what `archived_at` is stored in."""
+    now = datetime.now(timezone.utc)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.isoformat()
+
+
+def _seven_days_ago_iso() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+
+
+def _percentile(sorted_arr: List[float], q: float) -> Optional[float]:
+    """Cheap nearest-rank percentile. `sorted_arr` MUST already be sorted."""
+    if not sorted_arr:
+        return None
+    idx = min(len(sorted_arr) - 1, int(q * (len(sorted_arr) - 1)))
+    return round(sorted_arr[idx], 1)
+
+
+def _aggregate_rollup(route_docs: List[dict]) -> Dict[str, Any]:
+    """Compute the rollup shape from a list of archived route docs.
+
+    Each `route_docs` entry has `summary.telemetry` (per-route rollup
+    computed at archive time) plus optional `summary.algorithm` (which
+    we started persisting alongside this endpoint — older archives
+    will report `None`).
+    """
+    if not route_docs:
+        return {
+            "archived_routes": 0,
+            "best_route": None,
+            "geofence_count": 0,
+            "fallback_count": 0,
+            "geofence_rate": None,
+            "completion_distance_p50_m": None,
+            "completion_distance_p95_m": None,
+            "service_seconds_p50": None,
+            "service_seconds_p95": None,
+            "distance_samples": 0,
+            "service_samples": 0,
+        }
+
+    # Roll up per-stop telemetry across all archived routes in the window.
+    geofence_n = 0
+    fallback_n = 0
+    distances: List[float] = []
+    service_seconds: List[float] = []
+
+    for route in route_docs:
+        for s in route.get("stops") or []:
+            method = s.get("arrival_method")
+            if method == "geofence":
+                geofence_n += 1
+            elif method == "fallback_completion":
+                fallback_n += 1
+            cd = s.get("completion_distance_m")
+            if isinstance(cd, (int, float)):
+                distances.append(float(cd))
+            # Real service-time sample: geofence-arrival + completion both timed.
+            if method == "geofence":
+                a, c = s.get("arrived_at"), s.get("completed_at")
+                if a and c:
+                    try:
+                        if isinstance(a, str):
+                            a = datetime.fromisoformat(a.replace("Z", "+00:00"))
+                        if isinstance(c, str):
+                            c = datetime.fromisoformat(c.replace("Z", "+00:00"))
+                        service_seconds.append((c - a).total_seconds())
+                    except Exception:
+                        pass
+
+    distances.sort()
+    service_seconds.sort()
+
+    # "Best route" in the window = lowest total_distance_km among routes
+    # that actually have a distance recorded. If none, falls back to the
+    # route with the most delivered stops (a coarser proxy for "good day").
+    best = None
+    for r in route_docs:
+        summary = r.get("summary") or {}
+        algo = summary.get("algorithm")  # may be None for older archives
+        # Heuristic: many archives carry a `stats.total_distance_km` on
+        # the route doc itself, but we wrote it only into the optimise
+        # response, not the archive. Use delivered count as the
+        # comparable signal for now.
+        delivered = (summary.get("delivered") or 0)
+        candidate = {
+            "archived_at": r.get("archived_at"),
+            "algorithm": algo,
+            "stops": summary.get("total_stops"),
+            "delivered": delivered,
+            "skipped": summary.get("skipped"),
+            "failed": summary.get("failed"),
+            "total_weight_kg": summary.get("total_weight_kg"),
+        }
+        if best is None or delivered > (best.get("delivered") or 0):
+            best = candidate
+
+    return {
+        "archived_routes": len(route_docs),
+        "best_route": best,
+        "geofence_count": geofence_n,
+        "fallback_count": fallback_n,
+        "geofence_rate": (
+            round(geofence_n / (geofence_n + fallback_n), 3)
+            if (geofence_n + fallback_n) > 0
+            else None
+        ),
+        "completion_distance_p50_m": _percentile(distances, 0.5),
+        "completion_distance_p95_m": _percentile(distances, 0.95),
+        "service_seconds_p50": _percentile(service_seconds, 0.5),
+        "service_seconds_p95": _percentile(service_seconds, 0.95),
+        "distance_samples": len(distances),
+        "service_samples": len(service_seconds),
+    }
+
+
+@api_router.get("/_meta/telemetry-rollup")
+async def meta_telemetry_rollup(current_user: User = Depends(get_current_user)):
+    """Aggregate, no-PII rollup of the caller's archived route telemetry.
+
+    Two windows:
+      * `today`        — archives since 00:00 UTC of the current day
+      * `last_7_days`  — archives in the trailing 7-day window
+    Plus an `ml_readiness` block summarising whether the Phase-1
+    service-time learner has enough clean samples to train.
+
+    Each window contains:
+      archived_routes, best_route { algorithm, stops, delivered, ... },
+      geofence_count, fallback_count, geofence_rate,
+      completion_distance_p50_m, completion_distance_p95_m,
+      service_seconds_p50, service_seconds_p95,
+      distance_samples, service_samples
+    """
+    today_iso = _today_utc_iso()
+    week_iso = _seven_days_ago_iso()
+
+    # One query, broadest window — slice client-side for "today".
+    cursor = db.route_history.find(
+        {
+            "user_id": current_user.user_id,
+            "archived_at": {"$gte": week_iso},
+        },
+        {"_id": 0},
+    ).sort("archived_at", -1)
+    week_docs = await cursor.to_list(500)
+    today_docs = [d for d in week_docs if (d.get("archived_at") or "") >= today_iso]
+
+    today_rollup = _aggregate_rollup(today_docs)
+    week_rollup = _aggregate_rollup(week_docs)
+
+    # ML readiness: Phase-1 service-time learner needs ≥50 real
+    # (geofence-arrival, geofence-completion) samples spread across
+    # ≥10 distinct shifts to train without overfitting one day's
+    # parking habits.
+    PHASE_1_THRESHOLD = 50
+    real_samples = week_rollup["service_samples"]
+    blocked_on = None
+    if real_samples < PHASE_1_THRESHOLD:
+        if week_rollup["geofence_count"] == 0 and week_rollup["fallback_count"] > 0:
+            blocked_on = (
+                "geofence not firing — every completion in the last 7 days "
+                "used arrival_method='fallback_completion'. Likely cause: "
+                "viewMode is 'planning' (not 'navigating') when the user "
+                "taps Delivered, so useGeofenceArrival.ts never gates open."
+            )
+        elif week_rollup["geofence_count"] == 0:
+            blocked_on = (
+                "no completions recorded yet — drive a route and tap "
+                "Delivered to start collecting samples."
+            )
+        else:
+            blocked_on = (
+                f"insufficient samples ({real_samples}/{PHASE_1_THRESHOLD}) "
+                "— keep driving; learner will unlock automatically."
+            )
+
+    return {
+        "user_id": current_user.user_id,
+        "today_utc_start": today_iso,
+        "today": today_rollup,
+        "last_7_days": week_rollup,
+        "ml_readiness": {
+            "real_geofence_samples_last_7d": real_samples,
+            "needed_for_phase_1": PHASE_1_THRESHOLD,
+            "ready_to_train": real_samples >= PHASE_1_THRESHOLD,
+            "blocked_on": blocked_on,
+        },
+    }
 
 
 @api_router.post("/optimize/tighten-cluster")

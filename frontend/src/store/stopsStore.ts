@@ -315,6 +315,15 @@ interface StopsStore {
    *  stops" — the most-common cause of "import worked but list is empty"
    *  reports has been a 401 here that the catch block swallowed. */
   lastFetchError: { status: number | null; message: string } | null;
+  /** Snapshot of the most recent successful optimise — forwarded to
+   *  `/api/routes/archive` so the archive carries the algorithm and
+   *  totals into `route_history.summary`. Lets `/api/_meta/telemetry-rollup`
+   *  answer "which profile did I use today?" without us having to
+   *  thread algorithm through every intermediate state. Cleared on
+   *  archive success. Null before the first Optimise of a session. */
+  lastAlgorithm: string | null;
+  lastDistanceKm: number | null;
+  lastDurationSec: number | null;
   /** Set of stop IDs marked as loaded into the van by the barcode scanner.
    *  Lives only in memory — single-pass audit per loading session, resets
    *  when the app is force-closed. Surfaced as a green "✓ Loaded" chip on
@@ -486,6 +495,9 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
   outlierReport: null,
   lastOptimizeError: null,
   lastFetchError: null,
+  lastAlgorithm: null,
+  lastDistanceKm: null,
+  lastDurationSec: null,
   loadedStopIds: new Set<string>(),
   markStopLoaded: (stopId: string) => {
     // Re-create the Set every time so React reference equality detects
@@ -758,6 +770,15 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
       set({
         stops: result.stops,
         clusterWarnings: result.cluster_warnings ?? [],
+        // Snapshot of the most recent optimise — forwarded to
+        // /api/routes/archive so route_history.summary.algorithm
+        // answers "which profile did I use?" after the fact.
+        // Cleared on logout / archive.
+        lastAlgorithm: result.algorithm ?? null,
+        lastDistanceKm: typeof result.total_distance_km === 'number' ? result.total_distance_km : null,
+        lastDurationSec: typeof (result as any).total_duration_seconds === 'number'
+          ? (result as any).total_duration_seconds
+          : null,
       });
       return result;
     } catch (error: any) {
@@ -1123,11 +1144,26 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
   archiveRoute: async () => {
     try {
+      const { lastAlgorithm, lastDistanceKm, lastDurationSec } = useStopsStore.getState();
+      // Body is optional — backend defaults all three to null in
+      // route_history.summary when fields are missing. Empty {} would
+      // also work; we send the snapshot when we have it so the
+      // telemetry-rollup endpoint can answer "which algorithm did I
+      // use today?" without further code changes.
+      const body: Record<string, unknown> = {};
+      if (lastAlgorithm) body.algorithm = lastAlgorithm;
+      if (typeof lastDistanceKm === 'number') body.total_distance_km = lastDistanceKm;
+      if (typeof lastDurationSec === 'number') body.total_duration_seconds = lastDurationSec;
       const response = await authFetch(`${BACKEND_URL}/api/routes/archive`, {
         method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json' },
       });
       if (response.ok) {
         const data = await response.json();
+        // Clear the snapshot so a stale value can't leak into the
+        // NEXT archive after the driver moves on to a fresh manifest.
+        set({ lastAlgorithm: null, lastDistanceKm: null, lastDurationSec: null });
         return data.archived === true;
       }
       return false;
