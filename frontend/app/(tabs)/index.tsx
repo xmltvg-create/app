@@ -140,8 +140,13 @@ export default function RouteScreen() {
   const [showAlgorithmPicker, setShowAlgorithmPicker] = useState(false);
   const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  // Trimmed to the 4 surfaced options (2026-05-12). Setter callers use
+  // `as any` already (see line ~4042, ~4093) so this narrow type is
+  // purely advisory — it documents what the picker is allowed to
+  // produce. The backend still accepts any legacy algorithm id so
+  // deep-links with stale values keep working.
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<
-    'auto' | 'alns' | 'ortools' | 'vroom' | 'pyvrp' | 'nearest_neighbor' | 'greedy_2opt' | 'two_opt' | 'three_opt' | 'ils' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute'
+    'auto' | 'vroom' | 'ortools' | 'vroom_lkh_3opt'
   >('auto');
   
   // Navigation state
@@ -516,25 +521,18 @@ export default function RouteScreen() {
   const lastAutoRerouteAtRef = useRef<number>(0);
   
   // Algorithm info
+  // Algorithm selector — trimmed from 18 → 4 on 2026-05-12 per user
+  // request ("vroom + ortools + one more"). Backend still understands
+  // every legacy algorithm id, so accidental deep-links to e.g.
+  // `?algorithm=timefold` keep working. We just don't surface them in
+  // the driver-facing picker. If we ever want to delete the unused
+  // solver code from server.py for maintenance reasons that's a
+  // follow-up — UI trim is the safe first step.
   const algorithms = [
-    { id: 'auto', name: '🤖 Auto Select', desc: 'Best algorithm for your route size' },
-    { id: 'nearest_neighbor', name: '🚀 Basic Routing', desc: 'Fast greedy nearest-neighbor — predictable, super-node aware' },
-    { id: 'greedy_2opt', name: '⚡ Basic + 2-Opt Polish', desc: 'Greedy seed + 2-opt refinement — halves the gap to VROOM (~+50 ms)' },
-    { id: 'vroom_lkh_3opt', name: '🏆 VROOM+LKH+3opt', desc: 'Full pipeline - highest quality' },
-    { id: 'vroom_ortools', name: '⚡ VROOM→OR-Tools', desc: 'VROOM warm-start + GLS refinement (recommended)' },
-    { id: 'timefold', name: '☕ Timefold (Java)', desc: 'Java constraint solver - time windows, capacity' },
-    { id: 'vroom', name: '🚀 VROOM', desc: 'Industry VRP solver + OSRM durations' },
-    { id: 'lkh', name: '🔬 LKH-3', desc: 'Lin-Kernighan-Helsgott - near-optimal TSP' },
-    { id: 'alns', name: '⚡ Hybrid Metaheuristic', desc: 'ALNS + SA + Local Search - best quality' },
-    { id: 'ortools', name: '🧠 OR-Tools', desc: 'Google OR-Tools TSP with duration matrix' },
-    { id: 'pyvrp', name: '🧬 PyVRP (HGS)', desc: 'Hybrid Genetic Search — fastest drop-off sequencing' },
-    { id: 'mapbox', name: '🗺️ Mapbox Optimize', desc: 'Road-based, up to 12 stops' },
-    { id: 'two_opt', name: '🔄 2-Opt', desc: 'Segment reversal - good quality' },
-    { id: 'three_opt', name: '🔄 3-Opt', desc: '3-edge reconnection - better than 2-opt' },
-    { id: 'simulated_annealing', name: '🔥 Simulated Annealing', desc: 'Meta-heuristic - medium routes' },
-    { id: 'ils', name: '⚡ ILS (Iterated Local Search)', desc: 'Double-bridge kicks + 2-opt/Or-opt - beats SA' },
-    { id: 'genetic', name: '🧬 Genetic Algorithm', desc: 'Evolutionary - complex routes' },
-    { id: 'clarke_wright', name: '🏭 Clarke-Wright', desc: 'VRP savings - depot routes' },
+    { id: 'auto', name: '🤖 Auto Select', desc: 'Best for your route size — VROOM+LKH+3opt at 11+ stops, VROOM under' },
+    { id: 'vroom_lkh_3opt', name: '🏆 VROOM + LKH-3', desc: 'Full pipeline — highest quality (slowest)' },
+    { id: 'vroom', name: '🚀 VROOM', desc: 'Industry-standard VRP — fast, great default' },
+    { id: 'ortools', name: '🧠 OR-Tools', desc: 'Google constraint solver — handles time windows + capacity' },
   ];
   
   // Animation values

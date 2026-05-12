@@ -237,7 +237,10 @@ interface RefinementSection {
 }
 
 interface OptimizeOptions {
-  algorithm?: 'auto' | 'nearest_neighbor' | 'two_opt' | 'simulated_annealing' | 'genetic' | 'clarke_wright' | 'mapbox' | 'generoute';
+  // Backend accepts any of ~14 legacy ids — keep `string` so future
+  // additions don't require a type sweep. The picker is narrowed
+  // separately in index.tsx so the UI surface stays tight.
+  algorithm?: string;
   currentLatitude?: number;
   currentLongitude?: number;
   useCurrentLocation?: boolean;
