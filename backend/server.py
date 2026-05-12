@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import errno
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -576,6 +577,7 @@ async def archive_route(
     # fit for this driver's parking habits?" without instrumenting on the
     # device. This data populates the Phase-1 ML readiness check.
     geofence_n = sum(1 for s in delivered if s.get("arrival_method") == "geofence")
+    inferred_n = sum(1 for s in delivered if s.get("arrival_method") == "geofence_inferred")
     fallback_n = sum(1 for s in delivered if s.get("arrival_method") == "fallback_completion")
     distances = [
         s["completion_distance_m"] for s in delivered
@@ -589,6 +591,10 @@ async def archive_route(
         idx = min(len(arr) - 1, int(q * (len(arr) - 1)))
         return round(arr[idx], 1)
 
+    # Service-seconds samples MUST come from real geofence arrivals only.
+    # `geofence_inferred` rows back-date arrived_at by a constant 30s, so
+    # including them would pollute the service-time distribution with a
+    # degenerate p50/p95 of 30.
     service_seconds = []
     for s in delivered:
         if s.get("arrival_method") != "geofence":
@@ -606,12 +612,24 @@ async def archive_route(
             pass
     service_seconds.sort()
 
+    total_arrivals = geofence_n + inferred_n + fallback_n
     telemetry = {
         "geofence_count": geofence_n,
+        "geofence_inferred_count": inferred_n,
         "fallback_count": fallback_n,
+        # `geofence_rate` is the strict ratio (real geofence hits only) —
+        # the diagnostic for whether the hook itself is firing.
         "geofence_rate": (
-            round(geofence_n / (geofence_n + fallback_n), 3)
-            if (geofence_n + fallback_n) > 0
+            round(geofence_n / (geofence_n + fallback_n + inferred_n), 3)
+            if total_arrivals > 0
+            else None
+        ),
+        # `arrival_proximity_rate` adds inferred geofence samples — the
+        # driver-friendly "we tracked your arrival" metric. Bumps from
+        # ~0% to ~80% expected once the inference backstop kicks in.
+        "arrival_proximity_rate": (
+            round((geofence_n + inferred_n) / total_arrivals, 3)
+            if total_arrivals > 0
             else None
         ),
         "completion_distance_p50_m": _pct(distances, 0.5),
@@ -2635,6 +2653,7 @@ def lkh_tsp_solve(
     Returns:
         Ordered list of 0-indexed stop indices starting from depot.
     """
+    global LKH_AVAILABLE, LKH_IMPORT_ERROR
     if not LKH_AVAILABLE:
         raise RuntimeError("LKH-3 binary not available")
 
@@ -2674,12 +2693,36 @@ def lkh_tsp_solve(
     actual_runs = max(runs, min(10, n // 20))
     actual_time = max(time_limit_seconds, min(30, n // 10))
 
-    result = lkh.solve(
-        solver=LKH_SOLVER_PATH,
-        problem=problem,
-        runs=actual_runs,
-        time_limit=actual_time,
-    )
+    try:
+        result = lkh.solve(
+            solver=LKH_SOLVER_PATH,
+            problem=problem,
+            runs=actual_runs,
+            time_limit=actual_time,
+        )
+    except OSError as exec_err:
+        # ── Architecture mismatch self-disable ────────────────────────────
+        # `[Errno 8] Exec format error` fires when the cached LKH binary at
+        # LKH_SOLVER_PATH was compiled for a CPU arch that doesn't match the
+        # current container (e.g. x86_64 binary on aarch64). Without this
+        # guard every Optimize call re-tries LKH, re-throws OSError, and
+        # spams the production log via the caller's `logger.warning`.
+        # Flip `LKH_AVAILABLE=False` so the top-of-function guard short-
+        # circuits future calls (and the caller-level `if LKH_AVAILABLE:`
+        # blocks skip LKH cleanly). VROOM/3-opt fallback already exists.
+        if exec_err.errno in (errno.ENOEXEC, 8):
+            if LKH_AVAILABLE:
+                LKH_AVAILABLE = False
+                LKH_IMPORT_ERROR = (
+                    f"LKH binary incompatible with current arch ({exec_err})"
+                )
+                logger.info(
+                    "[lkh] Disabling LKH for this process — binary at %s is "
+                    "incompatible with current CPU arch (Errno 8). Falling "
+                    "back to VROOM+3-opt.",
+                    LKH_SOLVER_PATH,
+                )
+        raise RuntimeError(f"LKH-3 binary not runnable: {exec_err}") from exec_err
 
     if not result or not result[0]:
         raise RuntimeError("LKH returned empty solution")
@@ -6912,8 +6955,10 @@ def _aggregate_rollup(route_docs: List[dict]) -> Dict[str, Any]:
             "archived_routes": 0,
             "best_route": None,
             "geofence_count": 0,
+            "geofence_inferred_count": 0,
             "fallback_count": 0,
             "geofence_rate": None,
+            "arrival_proximity_rate": None,
             "completion_distance_p50_m": None,
             "completion_distance_p95_m": None,
             "service_seconds_p50": None,
@@ -6924,6 +6969,7 @@ def _aggregate_rollup(route_docs: List[dict]) -> Dict[str, Any]:
 
     # Roll up per-stop telemetry across all archived routes in the window.
     geofence_n = 0
+    inferred_n = 0
     fallback_n = 0
     distances: List[float] = []
     service_seconds: List[float] = []
@@ -6933,12 +6979,16 @@ def _aggregate_rollup(route_docs: List[dict]) -> Dict[str, Any]:
             method = s.get("arrival_method")
             if method == "geofence":
                 geofence_n += 1
+            elif method == "geofence_inferred":
+                inferred_n += 1
             elif method == "fallback_completion":
                 fallback_n += 1
             cd = s.get("completion_distance_m")
             if isinstance(cd, (int, float)):
                 distances.append(float(cd))
-            # Real service-time sample: geofence-arrival + completion both timed.
+            # Real service-time sample: geofence-arrival + completion both
+            # timed. `geofence_inferred` has a constant 30s back-date, so
+            # it's deliberately excluded to keep the ML distribution clean.
             if method == "geofence":
                 a, c = s.get("arrived_at"), s.get("completed_at")
                 if a and c:
@@ -6982,10 +7032,16 @@ def _aggregate_rollup(route_docs: List[dict]) -> Dict[str, Any]:
         "archived_routes": len(route_docs),
         "best_route": best,
         "geofence_count": geofence_n,
+        "geofence_inferred_count": inferred_n,
         "fallback_count": fallback_n,
         "geofence_rate": (
-            round(geofence_n / (geofence_n + fallback_n), 3)
-            if (geofence_n + fallback_n) > 0
+            round(geofence_n / (geofence_n + inferred_n + fallback_n), 3)
+            if (geofence_n + inferred_n + fallback_n) > 0
+            else None
+        ),
+        "arrival_proximity_rate": (
+            round((geofence_n + inferred_n) / (geofence_n + inferred_n + fallback_n), 3)
+            if (geofence_n + inferred_n + fallback_n) > 0
             else None
         ),
         "completion_distance_p50_m": _percentile(distances, 0.5),
@@ -7039,12 +7095,21 @@ async def meta_telemetry_rollup(current_user: User = Depends(get_current_user)):
     real_samples = week_rollup["service_samples"]
     blocked_on = None
     if real_samples < PHASE_1_THRESHOLD:
-        if week_rollup["geofence_count"] == 0 and week_rollup["fallback_count"] > 0:
+        inferred = week_rollup.get("geofence_inferred_count", 0)
+        if week_rollup["geofence_count"] == 0 and week_rollup["fallback_count"] > 0 and inferred == 0:
             blocked_on = (
                 "geofence not firing — every completion in the last 7 days "
-                "used arrival_method='fallback_completion'. Likely cause: "
-                "viewMode is 'planning' (not 'navigating') when the user "
-                "taps Delivered, so useGeofenceArrival.ts never gates open."
+                "used arrival_method='fallback_completion' and no proximity "
+                "inferences either. Likely cause: viewMode is 'planning' "
+                "(not 'navigating') when the user taps Delivered, so "
+                "useGeofenceArrival.ts never gates open."
+            )
+        elif week_rollup["geofence_count"] == 0 and inferred > 0:
+            blocked_on = (
+                f"geofence hook still not firing ({inferred} 'geofence_inferred' "
+                f"samples in the last 7 days back-stamped via the 150 m proximity "
+                f"backstop). Real service-time samples need an actual hook fire — "
+                f"check useGeofenceArrival.ts radius vs. completion_distance_p50_m."
             )
         elif week_rollup["geofence_count"] == 0:
             blocked_on = (

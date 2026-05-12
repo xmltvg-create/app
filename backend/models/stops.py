@@ -74,8 +74,12 @@ class Stop(BaseModel):
     # How `arrived_at` was obtained, so the ML service-time learner can
     # weight or filter samples:
     #   "geofence"            — driver crossed the 100 m radius (high quality)
-    #   "fallback_completion" — null at /complete time, stamped to
-    #                           completed_at - 30 s (degraded, last-resort)
+    #   "geofence_inferred"   — `arrived_at` was null at /complete time but
+    #                           the driver was in nav mode AND within 150 m
+    #                           of the centroid; we back-date arrival by 30 s
+    #                           and trust the sample for ML (mid quality).
+    #   "fallback_completion" — pure backstop: tapped from planning list, or
+    #                           too far, or no GPS. Down-weight or filter.
     #   None                  — never set (legacy rows or stop not yet completed)
     arrival_method: Optional[str] = None
     # Sharpie-marker number — the 1-indexed badge the driver wrote on the

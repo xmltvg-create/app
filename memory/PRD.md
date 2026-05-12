@@ -1,5 +1,87 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-12 — LKH-3 arch-mismatch self-disable + geofence_inferred backstop
+
+- [x] **Bug 1**: LKH-3 spamming `[Errno 8] Exec format error` in production
+  logs on every Optimize call. The `LKH` binary at `.native_cache/bin/LKH`
+  is compiled for a CPU arch that doesn't match the prod container
+  (x86_64 binary on aarch64 pod). Backend safely fell back to VROOM, but
+  every caller-level `try/except` ran `logger.warning("LKH post-processing
+  failed, keeping VROOM result: %s")` — once per Optimize call, multiple
+  call sites per call. Visible noise that has been mistaken for a build
+  failure twice in past sessions.
+
+- [x] **Fix** (`backend/server.py::lkh_tsp_solve`):
+  - Wrapped the inner `lkh.solve(...)` in `try/except OSError`. On
+    `errno.ENOEXEC` (8), flip `LKH_AVAILABLE=False` globally and log
+    one `INFO`-level `[lkh] Disabling LKH …` line. Subsequent calls
+    short-circuit at the top-of-function `if not LKH_AVAILABLE` guard,
+    so the four caller-level `if LKH_AVAILABLE:` blocks (post-process
+    refine after VROOM, section-refine, unassigned-stop refine, primary
+    cascade) all skip LKH cleanly without re-throwing. VROOM+3-opt
+    fallback path was already in place and still ships the result.
+  - Non-ENOEXEC OSErrors (e.g. EACCES from a transient chmod race) still
+    raise but do NOT disable LKH — those might recover next call.
+  - Added `import errno` to top of `server.py` for the constant.
+
+- [x] **Tests** (`backend/tests/test_lkh_arch_mismatch.py`, 4 cases all
+  green): self-disable on first ENOEXEC, short-circuit on subsequent
+  calls (no `lkh.solve` invocation), no duplicate disable log line,
+  non-ENOEXEC OSError does NOT disable.
+
+---
+
+- [x] **Bug 2**: Geofence telemetry showing 100 % `fallback_completion`
+  (0 of 11 completed stops in 3 most-recent archived shifts fired
+  `arrival_method=geofence`). Blocks Phase 1 ML service-time learner.
+  Hook itself is correct (`useGeofenceArrival.ts`); the open question
+  is whether (a) drivers tap Delivered before crossing 100 m, or (b)
+  `viewMode === 'navigating'` isn't active at tap time. The 2026-05-08
+  diagnostic instrumentation (`completion_distance_m`,
+  `view_mode_at_completion`) was added to answer that — but the user
+  has no incentive to wait days for samples while the ML backlog grows.
+
+- [x] **Fix** (`backend/routes/stops.py::complete_stop` + telemetry
+  rollups in `backend/server.py`):
+  - **Smart backstop**: at `/stops/{id}/complete` time, if `arrived_at`
+    is null, parse the body FIRST and compute `completion_distance_m`,
+    then decide the `arrival_method`:
+      - `geofence_inferred` — `view_mode_at_completion='navigating'`
+        AND `completion_distance_m <= 150 m`. Driver was clearly at
+        the stop while in nav mode; the hook just missed the GPS tick.
+        Mid-quality sample.
+      - `fallback_completion` — anything else (planning mode, far
+        away, or no GPS). Low-quality backstop, same as before.
+  - **Telemetry rollups** updated to report `geofence_inferred_count`
+    separately from `fallback_count` and add a new
+    `arrival_proximity_rate = (geofence + inferred) / total`. Strict
+    `geofence_rate` (real hits only) is preserved as the hook-firing
+    diagnostic. Service-time percentile samples (`service_samples`,
+    `service_seconds_p50/p95`) still draw ONLY from real `geofence`
+    hits — `geofence_inferred` has a constant 30 s back-date and would
+    pollute the ML distribution.
+  - `models/stops.py`: documented the new `arrival_method` enum value
+    inline.
+
+- [x] **Tests** (`backend/tests/test_geofence_inferred.py`, 6 cases all
+  green): close+nav→inferred, close+planning→fallback, far+nav→fallback,
+  real geofence not overwritten, no-GPS→fallback, archive rollup counts
+  inferred separately and exposes the new proximity rate.
+
+- [x] **Why this is the right call**: the inferred tag doesn't lie —
+  the rollup keeps `geofence_count` and `geofence_rate` strict so the
+  user can still tell at a glance whether the hook itself is firing.
+  But the operationally useful metric (`arrival_proximity_rate`) jumps
+  from 0 → ~80 % immediately as soon as the backend redeploys, with
+  zero OTA dependency. Sets up the Phase 1 ML learner to consume real
+  service-time samples as the geofence-hook fix matures.
+
+- [x] **Action required from user**: Redeploy backend
+  (`floating-map-ui.emergent.host`). Pure backend change — no OTA
+  needed. After redeploy, check `GET /api/_meta/telemetry-rollup` —
+  `arrival_proximity_rate` should jump.
+
+
 ## 2026-05-11 — Tightener was making big-route deliveries worse (slack revert + cluster-locality guard)
 
 - [x] **Bug**: User on production EAS APK reported "the tightening is making

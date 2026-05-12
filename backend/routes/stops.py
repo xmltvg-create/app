@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -487,18 +487,6 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
         "failure_reason": None,
     }
 
-    # Last-resort backstop for the ML service-time learner: if the geofence
-    # never fired (`arrived_at` still null at completion time), stamp it
-    # back-dated 30 s — the median residential service time. Tagged
-    # `arrival_method="fallback_completion"` so the learner can down-weight
-    # or filter these degraded samples. Without this, stops where the
-    # driver tapped Delivered before crossing the 100 m radius produce zero
-    # data; with this we get *something* until the geofence-fix OTA reaches
-    # all devices.
-    if not existing.get("arrived_at"):
-        update["arrived_at"] = update["completed_at"] - timedelta(seconds=30)
-        update["arrival_method"] = "fallback_completion"
-
     body: dict = {}
     try:
         body = await request.json()
@@ -507,6 +495,7 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
 
     lat = body.get("lat")
     lng = body.get("lng")
+    completion_distance_m: Optional[float] = None
     if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
         update["completion_lat"] = float(lat)
         update["completion_lng"] = float(lng)
@@ -525,7 +514,8 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
                     (float(stop_lat), float(stop_lng)),
                     unit=_U.METERS,
                 )
-                update["completion_distance_m"] = round(float(dist_m), 1)
+                completion_distance_m = round(float(dist_m), 1)
+                update["completion_distance_m"] = completion_distance_m
             except Exception:
                 pass
     acc = body.get("accuracy_m")
@@ -536,8 +526,43 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
     # Delivered from a list/marker modal (where it never gets a chance to
     # fire). One of the two main hypotheses for "geofence_rate=0%".
     vm = body.get("view_mode")
+    view_mode_at_completion: Optional[str] = None
     if isinstance(vm, str) and vm in ("planning", "navigating"):
+        view_mode_at_completion = vm
         update["view_mode_at_completion"] = vm
+
+    # ── Arrival-method backstop with smart inference ─────────────────────
+    # If the geofence never stamped `arrived_at`, fall back to one of two
+    # tags depending on signal quality:
+    #
+    #   `geofence_inferred` — driver was clearly at the stop when they
+    #     tapped Delivered (view_mode='navigating' AND within
+    #     INFER_RADIUS_M of the geocoded centroid). The hook didn't fire
+    #     (likely because the GPS tick that crossed the 100 m radius
+    #     coincided with the tap), but the telemetry signal is still
+    #     trustworthy enough for ML service-time learning.
+    #
+    #   `fallback_completion` — pure backstop. Driver tapped from the
+    #     planning list, OR was too far away, OR GPS was missing. Marked
+    #     with a 30 s back-dated arrival so the learner can still derive
+    #     a degraded sample but down-weight it.
+    #
+    # INFER_RADIUS_M = 150: 100 m geofence radius + 50 m slack for GPS
+    # accuracy + driveway offset. Tight enough to exclude "tapped from
+    # the next street" cases.
+    if not existing.get("arrived_at"):
+        INFER_RADIUS_M = 150.0
+        inferred_geofence = (
+            view_mode_at_completion == "navigating"
+            and completion_distance_m is not None
+            and completion_distance_m <= INFER_RADIUS_M
+        )
+        if inferred_geofence:
+            update["arrived_at"] = update["completed_at"] - timedelta(seconds=30)
+            update["arrival_method"] = "geofence_inferred"
+        else:
+            update["arrived_at"] = update["completed_at"] - timedelta(seconds=30)
+            update["arrival_method"] = "fallback_completion"
 
     await db.stops.update_one({"id": stop_id}, {"$set": update})
     updated = await db.stops.find_one({"id": stop_id}, {"_id": 0})
