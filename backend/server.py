@@ -1668,16 +1668,50 @@ async def process_import(
     ).to_list(length=None)
     auto_archived_count = 0
     if completed:
+        # Compute the same summary block /api/routes/archive writes so
+        # HistoryModal renders these auto-archives identically to
+        # explicit user-triggered archives. Previously this writer used
+        # a `stats: {stops_count, auto_archived_reason}` shape that the
+        # modal couldn't render (it expected `summary.total_stops` etc.)
+        # — the user saw an error on first tap of the History icon.
+        # 2026-05-12: aligned to the canonical schema.
+        delivered_count = sum(1 for s in completed if s.get("completed"))
+        skipped_count = sum(1 for s in completed if s.get("delivery_status") == "skipped")
+        failed_count = sum(1 for s in completed if s.get("delivery_status") == "failed")
+        total_weight = sum(float(s.get("weight_kg") or 0) for s in completed)
+        total_quantity = sum(int(s.get("quantity") or 0) for s in completed)
+        archived_at_iso = datetime.now(timezone.utc).isoformat()
+        # `started_at` heuristic: earliest non-null arrived_at on any
+        # completed stop, falling back to earliest created_at, falling
+        # back to archived_at.
+        candidate_starts = [s.get("arrived_at") for s in completed if s.get("arrived_at")]
+        if not candidate_starts:
+            candidate_starts = [s.get("created_at") for s in completed if s.get("created_at")]
+        started_at_iso = min(candidate_starts).isoformat() if candidate_starts and hasattr(min(candidate_starts), "isoformat") else (
+            min(candidate_starts) if candidate_starts else archived_at_iso
+        )
         archive_doc = {
             "id": str(uuid.uuid4()),
             "user_id": current_user.user_id,
+            "archived_at": archived_at_iso,
+            "started_at": started_at_iso,
+            "finished_at": archived_at_iso,
             "stops": completed,
-            "stats": {
-                "stops_count": len(completed),
+            "summary": {
+                "total_stops": len(completed),
+                "delivered": delivered_count,
+                "skipped": skipped_count,
+                "failed": failed_count,
+                "pending": 0,
+                "total_weight_kg": round(total_weight, 2),
+                "total_quantity": total_quantity,
+                "algorithm": None,
+                "total_distance_km": None,
+                "total_duration_seconds": None,
+                # Preserved so we can still tell auto-archives apart in
+                # diagnostics — just moved off the rendered surface.
                 "auto_archived_reason": "import_process_overwrite",
             },
-            "created_at": min((s.get("created_at") for s in completed if s.get("created_at")), default=datetime.now(timezone.utc)),
-            "completed_at": datetime.now(timezone.utc),
         }
         await db.route_history.insert_one(archive_doc)
         auto_archived_count = len(completed)

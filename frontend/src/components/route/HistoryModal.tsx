@@ -27,8 +27,70 @@ interface RouteSummary {
     pending: number;
     total_weight_kg: number;
     total_quantity: number;
+    algorithm?: string | null;
+    total_distance_km?: number | null;
+    total_duration_seconds?: number | null;
   };
 }
+
+/**
+ * Normalise raw `route_history` rows from the backend into the canonical
+ * `RouteSummary` shape this modal expects.
+ *
+ * Two schemas exist in production:
+ *   A) Legacy auto-archive from `/api/import/process` — fields:
+ *      `{ id, user_id, created_at, completed_at, stats: { stops_count, auto_archived_reason } }`
+ *      (the modal previously crashed on these because `summary` was `undefined`).
+ *   B) Canonical archive from `/api/routes/archive` — fields:
+ *      `{ id, user_id, archived_at, started_at, finished_at,
+ *         summary: { total_stops, delivered, skipped, failed, pending, ... } }`
+ *
+ * This adapter folds A into B so the renderer never sees `undefined`.
+ * Schema-B docs pass through unchanged.
+ */
+const normaliseRoute = (raw: any): RouteSummary => {
+  // Schema B already has `summary` populated — minimal coercion only.
+  if (raw && raw.summary && typeof raw.summary === 'object') {
+    return {
+      id: String(raw.id ?? ''),
+      archived_at: raw.archived_at ?? raw.completed_at ?? raw.created_at ?? '',
+      started_at: raw.started_at,
+      finished_at: raw.finished_at,
+      summary: {
+        total_stops: Number(raw.summary.total_stops ?? 0),
+        delivered: Number(raw.summary.delivered ?? 0),
+        skipped: Number(raw.summary.skipped ?? 0),
+        failed: Number(raw.summary.failed ?? 0),
+        pending: Number(raw.summary.pending ?? 0),
+        total_weight_kg: Number(raw.summary.total_weight_kg ?? 0),
+        total_quantity: Number(raw.summary.total_quantity ?? 0),
+        algorithm: raw.summary.algorithm ?? null,
+        total_distance_km: raw.summary.total_distance_km ?? null,
+        total_duration_seconds: raw.summary.total_duration_seconds ?? null,
+      },
+    };
+  }
+  // Schema A — `stats` block instead of `summary`. We don't know how many
+  // were skipped/failed (the importer only counted total stops), so show
+  // the imported count under `total_stops` and leave the rest at zero.
+  const stats = (raw && raw.stats) || {};
+  return {
+    id: String(raw?.id ?? ''),
+    archived_at: raw?.completed_at ?? raw?.created_at ?? '',
+    summary: {
+      total_stops: Number(stats.stops_count ?? 0),
+      delivered: 0,
+      skipped: 0,
+      failed: 0,
+      pending: 0,
+      total_weight_kg: 0,
+      total_quantity: 0,
+      algorithm: null,
+      total_distance_km: null,
+      total_duration_seconds: null,
+    },
+  };
+};
 
 interface AggregateStats {
   total_routes: number;
@@ -76,7 +138,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose, on
       ]);
       if (histRes.ok) {
         const h = await histRes.json();
-        setRoutes(h.routes || []);
+        // Normalise raw rows — production has TWO schemas (see
+        // normaliseRoute comment block) and the renderer below assumes
+        // the canonical `summary.*` shape. Without normalisation the
+        // modal crashed on the older `stats`-shaped rows because
+        // `r.summary` was undefined.
+        const raw = Array.isArray(h.routes) ? h.routes : [];
+        setRoutes(raw.map(normaliseRoute));
       }
       if (statsRes.ok) {
         setStats(await statsRes.json());
