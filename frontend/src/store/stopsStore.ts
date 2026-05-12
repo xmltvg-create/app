@@ -309,7 +309,7 @@ interface StopsStore {
    *  errors, null for network/timeout). The screen reads this to render
    *  an Alert with an actionable message instead of the spinner just
    *  silently disappearing. */
-  lastOptimizeError: { status: number | null; message: string } | null;
+  lastOptimizeError: { status: number | null; message: string; upgradeRequired?: boolean } | null;
   /** Surfaced when GET /api/stops fails (401 expired session, 5xx, network).
    *  UI reads this so a silent failure doesn't masquerade as "you have no
    *  stops" — the most-common cause of "import worked but list is empty"
@@ -670,10 +670,25 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
 
       if (!kickoff.ok) {
         let detail = '';
+        let parsed: any = null;
         try {
-          const j = await kickoff.json();
-          detail = typeof j?.detail === 'string' ? j.detail : '';
+          parsed = await kickoff.json();
+          detail = typeof parsed?.detail === 'string'
+            ? parsed.detail
+            : (typeof parsed?.detail?.message === 'string' ? parsed.detail.message : '');
         } catch { /* response body wasn't JSON — ignore */ }
+        // 402 Payment Required → paywall. Surface a structured error
+        // the UI can branch on (push /billing instead of toasting "failed").
+        if (kickoff.status === 402 && parsed?.detail?.upgrade_required === true) {
+          set({
+            lastOptimizeError: {
+              status: 402,
+              message: parsed.detail.message || 'Pro subscription required.',
+              upgradeRequired: true,
+            },
+          });
+          throw new Error('PAYWALL:subscription_required');
+        }
         set({
           lastOptimizeError: {
             status: kickoff.status,

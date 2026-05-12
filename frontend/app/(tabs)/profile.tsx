@@ -109,6 +109,21 @@ export default function ProfileScreen() {
 
         <TouchableOpacity
           style={styles.menuItem}
+          onPress={() => router.push('/billing' as any)}
+          testID="profile-billing-menu-item"
+        >
+          <View style={[styles.menuIcon, { backgroundColor: '#fef3c7' }]}>
+            <Ionicons name="sparkles-outline" size={20} color="#d97706" />
+          </View>
+          <View style={styles.menuContent}>
+            <Text style={styles.menuText}>PathPilot Pro</Text>
+            <Text style={styles.menuSubtext}>Manage subscription or start a 7-day free trial</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color="#64748b" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.menuItem}
           onPress={() => router.push('/android-auto')}
           testID="profile-android-auto-menu-item"
         >

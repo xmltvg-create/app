@@ -6671,12 +6671,26 @@ async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_u
         )
 
 
+# Pro paywall gate for the heavy optimisation pipeline. Imported here
+# (not at module top) because routes.billing.require_pro defers its
+# `from server import db, get_current_user` to request time, but we
+# still need the symbol bound at decorator-evaluation time.
+from routes.billing import require_pro as _billing_require_pro
+
 @api_router.post("/optimize/jobs", status_code=202)
 async def create_optimize_job(
     request: OptimizationRequest = OptimizationRequest(),
     current_user: User = Depends(get_current_user),
+    _pro=Depends(_billing_require_pro),
 ):
     """Kick off an optimize run in the background and return a job_id.
+
+    Gated behind the Pro paywall (`require_pro`) because this endpoint
+    runs the heavy multi-engine optimizer (VROOM, LKH-3, OR-Tools,
+    etc.). Free users get a 402 Payment Required with an
+    `upgrade_required: true` detail; the RN client surfaces the
+    paywall sheet from that signal. Admins (STRIPE_ADMIN_USER_IDS env
+    var) bypass the check.
 
     The driver's client (RN app) polls `/api/optimize/jobs/{job_id}` until
     `status` is `done` (then reads `result`) or `error` (then reads
@@ -9069,6 +9083,18 @@ api_router.include_router(map_assets_router)
 from routes.demo import router as demo_router
 api_router.include_router(demo_router)
 
+# ── Stripe billing / Pro paywall ─────────────────────────────────────────
+# /api/billing/{status,checkout,portal,webhook}. Owns the subscription
+# lifecycle and exports `make_require_pro()` — the dependency that other
+# endpoints use to gate Pro features. Indexes are created in the startup
+# hook below alongside the rest of the Mongo bootstrap.
+from routes.billing import (
+    router as billing_router,
+    _ensure_indexes as _ensure_billing_indexes,
+    make_require_pro,
+)
+api_router.include_router(billing_router)
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 
@@ -9167,6 +9193,9 @@ async def startup_db_client():
         # job_id keeps `update_one`/`find_one` accurate. Wired here (not on
         # the kickoff hot path) so the user-facing POST is pure-insert.
         await _ensure_optimize_jobs_indexes()
+        # Billing: subscriptions + processed_webhook_events collections.
+        # Idempotent; safe to re-run on every cold start.
+        await _ensure_billing_indexes(db)
         logger.info("MongoDB indexes created/verified")
     except Exception as idx_err:
         logger.warning(f"Index creation warning (non-fatal): {idx_err}")

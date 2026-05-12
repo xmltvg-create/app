@@ -59,11 +59,26 @@ def auth_user(backend_alive):
          "latitude": -26.67, "longitude": 153.12, "order": 2},
     ]
     db.stops.insert_many(stops)
+    # Seed a trialing subscription so the paywall (added 2026-05-12)
+    # doesn't 402 these tests. They predate billing and are testing
+    # the kickoff/poll mechanics, not the gate.
+    db.subscriptions.update_one(
+        {"user_id": user_id},
+        {"$set": {
+            "user_id": user_id,
+            "email": f"{user_id}@x.com",
+            "status": "trialing",
+            "plan_id": "monthly",
+            "pro_flag": True,
+        }},
+        upsert=True,
+    )
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     yield {"headers": headers, "user_id": user_id, "token": token, "db": db}
     db.users.delete_one({"user_id": user_id})
     db.user_sessions.delete_one({"session_token": token})
     db.stops.delete_many({"user_id": user_id})
+    db.subscriptions.delete_many({"user_id": user_id})
 
 
 def test_kickoff_is_fast_and_returns_job_id(auth_user):
