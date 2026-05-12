@@ -75,10 +75,71 @@ def _lkh_is_installed() -> bool:
     return os.path.isfile(LKH_BIN_PATH) and os.access(LKH_BIN_PATH, os.X_OK)
 
 
-def _install_lkh_sync() -> bool:
-    if _lkh_is_installed():
-        logger.info("[lkh-installer] already present at %s — skipping", LKH_BIN_PATH)
+def _lkh_binary_runnable() -> bool:
+    """Verify the cached LKH binary is actually executable on this CPU.
+
+    `_lkh_is_installed()` only checks the file exists + has +x; that's a
+    necessary but insufficient signal. A binary compiled for a different
+    arch (e.g. an x86_64 LKH cached on a PVC then mounted into an aarch64
+    pod after a fork) still passes the +x check but raises
+    `OSError [Errno 8] Exec format error` the moment subprocess tries to
+    exec it. Run a 1-byte stdin invocation and look specifically for that
+    failure mode — anything else (LKH printing its banner, exiting with
+    a non-zero status because the input is junk) means the binary runs.
+    """
+    if not _lkh_is_installed():
+        return False
+    try:
+        subprocess.run(
+            [LKH_BIN_PATH],
+            input=b"",
+            timeout=5,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         return True
+    except OSError as exc:
+        # errno 8 == ENOEXEC == "Exec format error". Cached binary is wrong arch.
+        import errno as _errno
+        if exc.errno in (_errno.ENOEXEC, 8):
+            logger.warning(
+                "[lkh-installer] cached binary at %s is incompatible with this "
+                "CPU arch (errno=ENOEXEC). Triggering rebuild from source.",
+                LKH_BIN_PATH,
+            )
+            return False
+        # Anything else (PermissionError, FileNotFoundError) — treat as not runnable
+        # but don't log loudly; the rebuild path will handle it.
+        return False
+    except subprocess.TimeoutExpired:
+        # Binary started executing — it ran past exec(), just hung waiting for
+        # input. That's a "runs fine" signal for our purposes.
+        return True
+    except Exception:
+        # Any other failure mode (e.g. broken pipe on a tiny print) still means
+        # the binary executed. Treat as runnable.
+        return True
+
+
+def _install_lkh_sync() -> bool:
+    if _lkh_is_installed() and _lkh_binary_runnable():
+        logger.info("[lkh-installer] runnable binary present at %s — skipping", LKH_BIN_PATH)
+        return True
+
+    # Either no binary or one that won't exec on this CPU — wipe + recompile.
+    if os.path.isfile(LKH_BIN_PATH):
+        try:
+            os.remove(LKH_BIN_PATH)
+            logger.info("[lkh-installer] removed stale/incompatible binary at %s", LKH_BIN_PATH)
+        except Exception as e:
+            logger.warning("[lkh-installer] could not remove stale binary: %s", e)
+    # Also clear the /usr/local/bin/LKH symlink if it points at the same stale file.
+    try:
+        alias = "/usr/local/bin/LKH"
+        if os.path.islink(alias) and not os.path.exists(os.path.realpath(alias)):
+            os.unlink(alias)
+    except Exception:
+        pass
 
     for tool in ("gcc", "make"):
         if subprocess.call(["which", tool], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
@@ -280,7 +341,7 @@ def _load_timefold_sync() -> bool:
 # Public API — background thread launchers
 # =============================================================================
 def ensure_lkh_installed_background(on_complete=None) -> None:
-    if _lkh_is_installed():
+    if _lkh_is_installed() and _lkh_binary_runnable():
         if on_complete:
             on_complete(True)
         return

@@ -1,5 +1,46 @@
 # PathPilot — Product Requirements Document
 
+## 2026-05-12 — LKH rebuilt + installer arch-mismatch self-heal
+
+- [x] **Action**: Rebuilt LKH from source on this aarch64 container
+  (`/app/backend/.native_cache/bin/LKH`, 1.8 MB, ELF aarch64). Local
+  smoke test `lkh_tsp_solve(...)` on a 4×4 matrix returns a valid tour.
+
+- [x] **Durable fix** so future forks don't re-introduce the
+  `[Errno 8] Exec format error` spam:
+  - `install_native_solvers.py::_lkh_binary_runnable()` — new probe
+    that does a 5-second timeout-bounded exec of the cached binary,
+    catches `OSError(errno.ENOEXEC, 8)`, and returns False on
+    arch mismatch (and True on timeout = exec succeeded).
+  - `_install_lkh_sync()` now wipes a non-runnable cached binary
+    AND the dangling `/usr/local/bin/LKH` symlink, then recompiles.
+  - `ensure_lkh_installed_background()` short-circuits only when
+    runnable=True; otherwise schedules a rebuild.
+  - `server.py` startup block — after the synchronous `os.path.isfile`
+    check, runs `_lkh_binary_runnable()`. If False, flips
+    `LKH_AVAILABLE=False`, logs a single WARNING, and schedules
+    the rebuild thread. The lazy self-disable inside `lkh_tsp_solve`
+    stays as defense-in-depth.
+
+- [x] **Tests** (`backend/tests/test_lkh_installer.py`, 4 cases all
+  green): runnable returns True for fresh aarch64 binary, False for
+  missing path, False on ENOEXEC, True on timeout. Plus the 4 cases
+  in `test_lkh_arch_mismatch.py` still green.
+
+- [x] **Why this lasts**: every container boot (cold start, fork,
+  restart) verifies the binary is exec-able for THIS CPU before
+  trusting it. Production pods that previously inherited a stale
+  binary from a PVC will now rebuild it locally on first boot
+  (one-time ~20 s background compile), and `LKH_AVAILABLE` flips
+  to True when complete. No more Exec-format-error spam, and
+  Optimize calls actually get the LKH refinement pass instead of
+  silently degrading to VROOM+3-opt.
+
+- [x] **Action required from user**: Redeploy backend. On first pod
+  boot in the new image, the LKH installer will run as a daemon
+  thread (~20 s) — the pod is fully serving traffic the whole time.
+
+
 ## 2026-05-12 — LKH-3 arch-mismatch self-disable + geofence_inferred backstop
 
 - [x] **Bug 1**: LKH-3 spamming `[Errno 8] Exec format error` in production

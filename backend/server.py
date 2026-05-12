@@ -67,10 +67,29 @@ except Exception as _pyvrp_exc:
 # Interleaving" bug was reachable through any fallback path.
 from solvers.coord_clustering import cluster_aware_solve  # noqa: E402
 
-# Self-heal: if the LKH binary is missing (the case in the production Docker
-# image), trigger a background compile. When it finishes, flip LKH_AVAILABLE
-# back to True so subsequent /api/benchmark requests include LKH again.
-if not LKH_AVAILABLE:
+# Self-heal: if the LKH binary is missing OR present-but-not-runnable on
+# this CPU (e.g. an x86_64 binary cached on a PVC then mounted into an
+# aarch64 pod after a fork), trigger a background compile. When it
+# finishes, flip LKH_AVAILABLE back to True so subsequent /api/benchmark
+# requests include LKH again.
+_lkh_needs_install = not LKH_AVAILABLE
+if LKH_AVAILABLE:
+    try:
+        from install_native_solvers import _lkh_binary_runnable as _lkh_check
+        if not _lkh_check():
+            _lkh_needs_install = True
+            LKH_AVAILABLE = False
+            LKH_IMPORT_ERROR = (
+                f"LKH binary at {LKH_SOLVER_PATH} present but not runnable "
+                "on this CPU — scheduling rebuild."
+            )
+            logging.getLogger(__name__).warning(LKH_IMPORT_ERROR)
+    except Exception:
+        # If the runnability probe itself errors out, fall back to the
+        # lazy self-disable in lkh_tsp_solve — don't block server startup.
+        pass
+
+if _lkh_needs_install:
     try:
         from install_native_solvers import ensure_lkh_installed_background
 
