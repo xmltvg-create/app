@@ -136,9 +136,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await AsyncStorage.setItem('session_token', sessionToken);
         setUser(userData);
       } else {
-        const errorData = await response.text();
-        console.error('Login failed:', errorData);
-        throw new Error('Login failed');
+        // ── Diagnostic surface ─────────────────────────────────────────
+        // Parse the backend's specific failure mode so the login screen
+        // can show it verbatim instead of the generic "Login failed".
+        // Most common shapes seen here:
+        //   {"detail": "Invalid session (upstream 404)"}   — session_id
+        //     already consumed (duplicate exchange / OTA-reload ghost)
+        //   {"detail": "Invalid session (upstream 5xx)"}   — Emergent
+        //     auth service hiccup
+        //   {"detail": "Authentication failed (TimeoutException)"} —
+        //     network blip between our backend and demobackend
+        //   {"detail": "Signups disabled. ..."}            — whitelist
+        //     rejected an unknown email
+        // Without this branch the user just sees "Login failed" with
+        // no way to tell us which one fired.
+        let serverDetail = '';
+        try {
+          const j = await response.json();
+          serverDetail = typeof j?.detail === 'string' ? j.detail : '';
+        } catch {
+          try { serverDetail = await response.text(); } catch { /* ignore */ }
+        }
+        console.error('Login failed:', response.status, serverDetail);
+        const e: any = new Error(`Login failed (HTTP ${response.status}): ${serverDetail}`);
+        e.status = response.status;
+        e.detail = serverDetail;
+        throw e;
       }
     } catch (error) {
       console.error('Login error:', error);

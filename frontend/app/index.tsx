@@ -119,9 +119,25 @@ export default function LoginScreen() {
       // flushed into this closure yet. Re-check AsyncStorage after a tick.
       const token = await AsyncStorage.getItem('session_token').catch(() => null);
       if (token) return;
+      // ── Diagnostic message ───────────────────────────────────────────
+      // AuthContext.login now attaches `.status` and `.detail` to the
+      // thrown error (see AuthContext.tsx::login). Surface them verbatim
+      // so the user can read the exact backend response back to support:
+      //   - "Invalid session (upstream 404)"  → session_id was consumed
+      //     before reaching the exchange (duplicate handler / stale
+      //     deep link from OTA-reload)
+      //   - "Invalid session (upstream 5xx)"  → Emergent auth service hiccup
+      //   - "Authentication failed (TimeoutException)" → our backend
+      //     couldn't reach demobackend.emergentagent.com in time
+      //   - "Signups disabled..."  → email not whitelisted
+      const status = typeof error?.status === 'number' ? error.status : null;
+      const detail: string = (typeof error?.detail === 'string' && error.detail)
+        ? error.detail
+        : (error?.message || 'unknown error');
+      const debugLine = status ? `\n\nDebug (HTTP ${status}): ${detail}` : `\n\nDebug: ${detail}`;
       Alert.alert(
         'Sign-in failed',
-        'We could not complete the sign-in. Please tap "Continue with Google" again.',
+        `We could not complete the sign-in. Please tap "Continue with Google" again.${debugLine}`,
       );
     } finally {
       inFlightRef.current = null;

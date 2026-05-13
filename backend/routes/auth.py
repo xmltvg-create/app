@@ -57,13 +57,36 @@ async def exchange_session(request: Request, response: Response):
                 headers={"X-Session-ID": session_id},
             )
             if auth_response.status_code != 200:
-                raise HTTPException(status_code=401, detail="Invalid session")
+                # Surface the upstream status code so we can distinguish
+                # "session_id already consumed by a duplicate handler"
+                # (demobackend → 404) from "Emergent auth service down"
+                # (502/503) from a generic 401. Without this we can't tell
+                # whether to fix the dedupe guard or wait for upstream to
+                # recover. Body is intentionally NOT echoed to avoid
+                # leaking provider internals to the client.
+                upstream_status = auth_response.status_code
+                logger.warning(
+                    "[auth] demobackend returned %s for session-id exchange "
+                    "(session_id_len=%d)",
+                    upstream_status, len(session_id or ""),
+                )
+                raise HTTPException(
+                    status_code=401,
+                    detail=f"Invalid session (upstream {upstream_status})",
+                )
             user_data = auth_response.json()
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"Auth exchange error: {e}")
-            raise HTTPException(status_code=401, detail="Authentication failed")
+            # Network / TLS / timeout failures to demobackend. Keep the
+            # message short so it fits in the mobile Alert dialog, but
+            # specific enough that we can grep for it.
+            err_class = type(e).__name__
+            logger.error("[auth] exchange exception (%s): %s", err_class, e)
+            raise HTTPException(
+                status_code=401,
+                detail=f"Authentication failed ({err_class})",
+            )
 
     session_data = SessionDataResponse(**user_data)
 
