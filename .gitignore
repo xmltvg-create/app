@@ -120,3 +120,6 @@ credentials.json
 *.pem
 *.key
 .credentials
+play-service-account.json
+frontend/play-service-account.json
+*.play-service-account.json

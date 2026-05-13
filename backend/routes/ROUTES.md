@@ -9,7 +9,7 @@ existing block of endpoints without breaking the live app.
 ## Why this exists
 
 `server.py` grew past 7.5k lines. Every change began risking context
-exhaustion on fork handoffs, and unrelated bugs were cross-referencing
+exhaustion on fork handoffs, and unrelated bugs were cross-referenced 
 the same file. Splitting by domain keeps each module under ~1.5k lines
 and independently testable.
 
