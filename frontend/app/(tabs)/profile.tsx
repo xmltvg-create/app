@@ -17,7 +17,53 @@ import { TelemetryCard } from '../../src/components/TelemetryCard';
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const { stops, clearStops } = useStopsStore();
+  const { stops, clearStops, archiveCurrentRoute } = useStopsStore();
+  const [archiving, setArchiving] = React.useState(false);
+
+  const completedCount = React.useMemo(
+    () => stops.filter((s) => s.completed).length,
+    [stops],
+  );
+
+  // Save the current shift's completed stops into route_history so
+  // telemetry-rollup can include them. Auto-archive ALSO fires on the
+  // next manifest upload (server.py::import_process), but most drivers
+  // want to see the day's numbers before they move on to tomorrow's
+  // manifest. This is the only UI entry point for the existing
+  // /api/routes/archive endpoint until that path is shipped.
+  const handleSaveRoute = () => {
+    if (completedCount === 0) {
+      Alert.alert(
+        'Nothing to save',
+        'You have no completed stops in this shift. Mark some as Delivered first, then come back.',
+      );
+      return;
+    }
+    Alert.alert(
+      'Save Route',
+      `Archive ${completedCount} completed stop${completedCount === 1 ? '' : 's'} into your route history? This rolls them into telemetry so the geofence + ML metrics catch up.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Save',
+          onPress: async () => {
+            setArchiving(true);
+            try {
+              const ok = await archiveCurrentRoute();
+              Alert.alert(
+                ok ? 'Saved' : 'Save failed',
+                ok
+                  ? `Archived ${completedCount} stops to History. Pull-to-refresh the Telemetry tile below to see the updated numbers.`
+                  : 'Could not save the route. Check your connection and try again.',
+              );
+            } finally {
+              setArchiving(false);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   const handleLogout = () => {
     Alert.alert('Logout', 'Are you sure you want to logout?', [
@@ -97,6 +143,35 @@ export default function ProfileScreen() {
           surfaces three traffic-light metrics (arrival proximity, geofence
           hook firing, Phase 1 ML readiness). Wired here so the driver
           sees data quality at a glance without curling URLs. */}
+      {/* Save Route button — calls /api/routes/archive to roll the
+          current shift's completed stops into route_history so they
+          start counting in the telemetry rollup below. Without this
+          drivers had no way to trigger archive other than uploading
+          the next day's manifest (which auto-archives via
+          server.py::import_process). */}
+      <TouchableOpacity
+        style={[styles.saveRouteButton, completedCount === 0 && styles.saveRouteButtonDisabled]}
+        onPress={handleSaveRoute}
+        disabled={archiving || completedCount === 0}
+        testID="profile-save-route-button"
+        accessibilityLabel={`Save Route. ${completedCount} stops to archive.`}
+      >
+        <Ionicons
+          name={archiving ? 'hourglass-outline' : 'cloud-upload-outline'}
+          size={18}
+          color={completedCount === 0 ? '#94a3b8' : '#fff'}
+        />
+        <Text
+          style={[styles.saveRouteText, completedCount === 0 && styles.saveRouteTextDisabled]}
+        >
+          {archiving
+            ? 'Saving…'
+            : completedCount === 0
+              ? 'Nothing to save'
+              : `Save Route to History (${completedCount} stops)`}
+        </Text>
+      </TouchableOpacity>
+
       <TelemetryCard />
 
       {/* Menu Items */}
@@ -311,5 +386,32 @@ const styles = StyleSheet.create({
   },
   footer: {
     height: 40,
+  },
+  saveRouteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: '#10b981',  // emerald-500 — the only "save my work" button on this screen
+  },
+  saveRouteButtonDisabled: {
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  saveRouteText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 15,
+    letterSpacing: 0.2,
+  },
+  saveRouteTextDisabled: {
+    color: '#94a3b8',
+    fontWeight: '600',
   },
 });
