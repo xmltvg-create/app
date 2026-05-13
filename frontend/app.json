@@ -15,7 +15,7 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Track your route in real-time",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "bundleIdentifier": "com.xmltvg.pathpilot",
+      "bundleIdentifier": "com.routed.app",
       "runtimeVersion": "1.0.0"
     },
     "android": {
@@ -30,7 +30,7 @@
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION"
       ],
-      "package": "com.xmltvg.pathpilot",
+      "package": "com.routed.app",
       "versionCode": 2,
       "runtimeVersion": "1.0.0"
     },
