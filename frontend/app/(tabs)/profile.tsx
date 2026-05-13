@@ -17,7 +17,7 @@ import { TelemetryCard } from '../../src/components/TelemetryCard';
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const { stops, clearStops, archiveCurrentRoute } = useStopsStore();
+  const { stops, clearStops, archiveRoute } = useStopsStore();
   const [archiving, setArchiving] = React.useState(false);
   const [saveResult, setSaveResult] = React.useState<{ ok: boolean; message: string } | null>(null);
 
@@ -47,7 +47,7 @@ export default function ProfileScreen() {
     setArchiving(true);
     setSaveResult(null);
     try {
-      const ok = await archiveCurrentRoute();
+      const ok = await archiveRoute();
       if (ok) {
         setSaveResult({
           ok: true,
