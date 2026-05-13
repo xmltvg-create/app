@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore } from '../../src/store/stopsStore';
+import { TelemetryCard } from '../../src/components/TelemetryCard';
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
@@ -91,6 +92,12 @@ export default function ProfileScreen() {
           <Text style={styles.statLabel}>With Time Window</Text>
         </View>
       </View>
+
+      {/* Telemetry tile — rolls up the last 7 days of archived routes and
+          surfaces three traffic-light metrics (arrival proximity, geofence
+          hook firing, Phase 1 ML readiness). Wired here so the driver
+          sees data quality at a glance without curling URLs. */}
+      <TelemetryCard />
 
       {/* Menu Items */}
       <View style={styles.menuSection}>
