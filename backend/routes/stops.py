@@ -85,6 +85,28 @@ async def get_stops(current_user=Depends(_current_user)):
         {"$project": {"_seq_rank": 0}},
     ])
     stops = await cursor.to_list(1000)
+
+    # ML Phase 2 auto-snap: enrich each stop with display_latitude/longitude
+    # = raw centroid + learned per-suburb offset. ONE Mongo round-trip per
+    # /stops call (model is tiny ~2 KB). Non-fatal: any error leaves the
+    # raw coords as the display coords (current behaviour preserved).
+    try:
+        bs_doc = await db.ml_building_side_models.find_one(
+            {"user_id": current_user.user_id},
+            {"_id": 0},
+        )
+        if bs_doc:
+            from ml.building_side_corrector import predict_corrected_centroid
+            for s in stops:
+                corrected = predict_corrected_centroid(s, bs_doc)
+                if corrected:
+                    s["display_latitude"] = corrected[0]
+                    s["display_longitude"] = corrected[1]
+    except Exception:
+        # Best-effort enrichment — never block the stop list on a
+        # malformed model.
+        pass
+
     return [Stop(**s) for s in stops]
 
 

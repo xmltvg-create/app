@@ -45,6 +45,15 @@ class Stop(BaseModel):
     suburb: Optional[str] = None  # Suburb/area for grouping
     latitude: float
     longitude: float
+    # ML Phase 2: building-side corrected centroid (raw lat/lng + per-suburb
+    # learned offset). Set ONLY by GET /api/stops when the user has a trained
+    # building-side model that produces a meaningful offset for this stop's
+    # suburb. Frontend renders pins at display_* when present (kerb-side),
+    # falling back to raw latitude/longitude (rooftop centroid) otherwise.
+    # Not persisted — recomputed on every fetch so retraining propagates
+    # without a Mongo migration.
+    display_latitude: Optional[float] = None
+    display_longitude: Optional[float] = None
     priority: str = "medium"  # high, medium, low
     time_window: Optional[TimeWindow] = None
     notes: Optional[str] = None

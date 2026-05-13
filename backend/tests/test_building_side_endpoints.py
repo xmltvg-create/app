@@ -253,3 +253,122 @@ def test_correction_skipped_when_close_to_raw_centroid(client):
     body = r.json()
     assert body["arrival_method"] == "geofence_inferred"
     assert body.get("completion_distance_corrected_m") is None
+
+
+# ── Auto-snap (display_latitude/longitude in GET /api/stops) ────────────
+
+
+def test_get_stops_includes_display_coords_when_model_trained(client):
+    """After training, GET /api/stops returns display_latitude/longitude
+    on each stop set to (raw + suburb offset)."""
+    # Wipe accumulated route_history from prior tests so the median isn't
+    # polluted by previous d_lng=0.0 samples.
+    server = client._server
+    import asyncio
+    async def _wipe():
+        await server.db.route_history.delete_many({"user_id": client._uid})
+        await server.db.ml_building_side_models.delete_many({"user_id": client._uid})
+    try:
+        client.portal.call(_wipe)
+    except AttributeError:
+        asyncio.run(_wipe())
+
+    _seed_archived_route_with_offsets(client, suburb="kerb-suburb", n=5,
+                                       d_lat=0.0014, d_lng=0.0002)
+    r_train = client.post("/api/_meta/ml/building-side/train")
+    assert r_train.status_code == 200, r_train.text
+
+    # Create a NEW planning stop in the same suburb
+    stop = _create_stop(client, -26.85, 153.25, address="Snap Lane",
+                        suburb="kerb-suburb")
+
+    # GET /api/stops should now include display coords for it
+    r = client.get("/api/stops")
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    target = next((s for s in rows if s["id"] == stop["id"]), None)
+    assert target is not None
+    # Raw centroid preserved
+    assert abs(target["latitude"] - (-26.85)) < 1e-9
+    assert abs(target["longitude"] - 153.25) < 1e-9
+    # Display coords = raw + offset
+    assert target.get("display_latitude") is not None
+    assert target.get("display_longitude") is not None
+    assert abs(target["display_latitude"] - (-26.85 + 0.0014)) < 1e-5
+    assert abs(target["display_longitude"] - (153.25 + 0.0002)) < 1e-5
+
+
+def test_get_stops_omits_display_coords_when_no_model(client):
+    """Without a trained model, display_latitude/longitude must be None
+    (cold-start users see no autosnap)."""
+    server = client._server
+    import asyncio
+    async def _wipe():
+        await server.db.ml_building_side_models.delete_many({"user_id": client._uid})
+    try:
+        client.portal.call(_wipe)
+    except AttributeError:
+        asyncio.run(_wipe())
+
+    stop = _create_stop(client, -26.86, 153.26, address="Cold Lane",
+                        suburb="kerb-suburb")
+    r = client.get("/api/stops")
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    target = next((s for s in rows if s["id"] == stop["id"]), None)
+    assert target is not None
+    assert target.get("display_latitude") is None
+    assert target.get("display_longitude") is None
+
+
+def test_get_stops_omits_display_coords_for_unknown_suburb(client):
+    """When the suburb has no learned bucket AND the global offset is
+    zero, no autosnap is published (would just duplicate the raw)."""
+    # Train with one suburb that has a CLEAR signal, so global offset is
+    # non-zero. Create stop in a DIFFERENT suburb — predict_corrected_centroid
+    # will fall back to the global offset and emit display coords. To test
+    # the "no offset" case we need a model whose global is exactly (0, 0):
+    # all samples cancel out.
+    server = client._server
+    import asyncio
+
+    # Plant a model directly via Mongo (cleaner than synthesising offset
+    # samples that cancel out).
+    async def _plant_zero_global():
+        await server.db.ml_building_side_models.replace_one(
+            {"user_id": client._uid},
+            {
+                "user_id": client._uid,
+                "version": 1,
+                "trained_at": "2026-01-01T00:00:00+00:00",
+                "sample_count": 5,
+                "global_delta_lat": 0.0,
+                "global_delta_lng": 0.0,
+                "global_offset_metres": 0.0,
+                "suburbs": {
+                    "known_suburb": {
+                        "delta_lat": 0.0014,
+                        "delta_lng": 0.0,
+                        "offset_metres": 155.0,
+                        "n": 5,
+                    },
+                },
+            },
+            upsert=True,
+        )
+    try:
+        client.portal.call(_plant_zero_global)
+    except AttributeError:
+        asyncio.run(_plant_zero_global())
+
+    # Stop in an UNKNOWN suburb → no suburb bucket → falls back to
+    # zero global → no autosnap.
+    stop = _create_stop(client, -26.87, 153.27, address="Unknown Lane",
+                        suburb="unknown_suburb")
+    r = client.get("/api/stops")
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    target = next((s for s in rows if s["id"] == stop["id"]), None)
+    assert target is not None
+    assert target.get("display_latitude") is None
+    assert target.get("display_longitude") is None

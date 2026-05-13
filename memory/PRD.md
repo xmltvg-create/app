@@ -1,5 +1,49 @@
 # RouTeD — Product Requirements Document
 
+## 2026-05-13 — Phase 2 ML auto-snap: pin placement uses corrected centroid
+
+- [x] **Goal**: Building-side corrector now powers visual pin placement,
+  not just the geofence_inferred acceptance check. Mapbox rooftop
+  centroid → kerb-side delivery point, automatically, every time the
+  stop list loads. Drivers immediately SEE the corrector working
+  instead of just trusting the model behind the scenes.
+
+- [x] **Implementation**:
+  - `models/stops.py`: new optional `display_latitude` and
+    `display_longitude` fields on `Stop`. NOT persisted — recomputed on
+    every `GET /api/stops` call so retraining propagates without a
+    Mongo migration.
+  - `routes/stops.py::get_stops`: loads the user's
+    `ml_building_side_models` doc once, calls
+    `predict_corrected_centroid` per stop, stamps display coords only
+    when the prediction is meaningful (non-zero offset). ONE Mongo
+    round-trip total. Best-effort: any error leaves raw coords as the
+    display coords (no regression for users without a trained model).
+  - `frontend/src/components/DeliveryMap.native.tsx`: WebView pin
+    rendering prefers `display_latitude/longitude` when present,
+    falling back to raw `latitude/longitude`. Both the fingerprint hash
+    and the feature geometry use the new fields, so retraining triggers
+    an instant pin refresh.
+  - `frontend/src/store/stopsStore.ts`: `Stop` interface widened with
+    `display_latitude?`, `display_longitude?` so consumers can opt-in.
+
+- [x] **Tests** — 3 new in `test_building_side_endpoints.py`:
+  - `test_get_stops_includes_display_coords_when_model_trained` — after
+    training, GET /api/stops returns display coords = raw + offset
+  - `test_get_stops_omits_display_coords_when_no_model` — cold start,
+    display fields are None
+  - `test_get_stops_omits_display_coords_for_unknown_suburb` — when
+    suburb has no bucket AND global offset is zero, no autosnap
+
+- [x] **Action required from user**: Redeploy backend + OTA push:
+  ```
+  yarn --cwd /app/frontend update:prod --message "Phase 2 auto-snap"
+  ```
+  After redeploy + force-close-reopen, pins snap to the kerb on every
+  stop list refresh (no driver action required — just train the model
+  once).
+
+
 ## 2026-05-13 — Phase 2 ML: Building-Side Corrector shipped
 
 - [x] **Goal**: Mapbox returns rooftop centroids; drivers park at the

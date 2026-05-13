@@ -2065,13 +2065,20 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       const anp = meta && meta.access_navigation_point;
       const accessLat = anp && typeof anp.lat === 'number' ? anp.lat : null;
       const accessLng = anp && typeof anp.lng === 'number' ? anp.lng : null;
+      // ML Phase 2 auto-snap: prefer display_latitude/longitude when
+      // backend has stamped them (kerb-side via learned suburb offset),
+      // else fall back to raw rooftop centroid.
+      const displayLat = (s as { display_latitude?: number | null }).display_latitude;
+      const displayLng = (s as { display_longitude?: number | null }).display_longitude;
+      const pinLat = typeof displayLat === 'number' ? displayLat : s.latitude;
+      const pinLng = typeof displayLng === 'number' ? displayLng : s.longitude;
       fp += s.id + ':'
         + (s.completed ? '1' : '0') + ':'
         + (s.pending ? '1' : '0') + ':'
         + (typeof s.order === 'number' ? s.order : '_') + ':'
         + (typeof s.original_sequence === 'number' ? s.original_sequence : '_') + ':'
-        + (typeof s.longitude === 'number' ? s.longitude.toFixed(5) : '_') + ':'
-        + (typeof s.latitude === 'number' ? s.latitude.toFixed(5) : '_') + ':'
+        + (typeof pinLng === 'number' ? pinLng.toFixed(5) : '_') + ':'
+        + (typeof pinLat === 'number' ? pinLat.toFixed(5) : '_') + ':'
         // Access-point coords also pinned into the fingerprint so the
         // driveway-hints layer refreshes the moment the backend stamps
         // a new `access_navigation_point` (e.g. after the user taps
@@ -2090,7 +2097,7 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       const accessLng = anp && typeof anp.lng === 'number' && !Number.isNaN(anp.lng) ? anp.lng : null;
       return {
         type: 'Feature' as const,
-        geometry: { type: 'Point' as const, coordinates: [s.longitude, s.latitude] },
+        geometry: { type: 'Point' as const, coordinates: [pinLng, pinLat] },
         properties: {
           id: s.id,
           order: s.order,

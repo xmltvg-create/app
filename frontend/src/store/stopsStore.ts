@@ -18,6 +18,12 @@ export interface Stop {
   suburb?: string;
   latitude: number;
   longitude: number;
+  /** ML Phase 2 auto-snap: corrected centroid for pin rendering (raw
+   *  centroid + learned suburb offset). Set by GET /api/stops when the
+   *  user has a trained building-side model. Frontend prefers these
+   *  for map pin placement, falling back to latitude/longitude. */
+  display_latitude?: number | null;
+  display_longitude?: number | null;
   priority: string;
   time_window?: TimeWindow;
   notes?: string;
