@@ -1266,10 +1266,27 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         set({ lastAlgorithm: null, lastDistanceKm: null, lastDurationSec: null });
         return data.archived === true;
       }
-      return false;
-    } catch (error) {
+      // Surface the upstream failure to the caller so the UI can show
+      // the actual reason (HTTP status + detail) instead of just a
+      // silent `false`. Previously this branch swallowed everything,
+      // making the Profile "Save Route" button feel unresponsive.
+      let detail = '';
+      try {
+        const j = await response.json();
+        detail = typeof j?.detail === 'string' ? j.detail : '';
+      } catch {
+        try { detail = await response.text(); } catch { /* ignore */ }
+      }
+      const e: any = new Error(`Archive failed (HTTP ${response.status}): ${detail}`);
+      e.status = response.status;
+      e.detail = detail || `HTTP ${response.status}`;
+      throw e;
+    } catch (error: any) {
       console.error('Archive route error:', error);
-      return false;
+      // Re-throw so the caller (Profile screen) can show the exact
+      // failure mode. The legacy `return false` swallowed everything
+      // and produced a silent button click.
+      throw error;
     }
   },
 

@@ -19,6 +19,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { stops, clearStops, archiveCurrentRoute } = useStopsStore();
   const [archiving, setArchiving] = React.useState(false);
+  const [saveResult, setSaveResult] = React.useState<{ ok: boolean; message: string } | null>(null);
 
   const completedCount = React.useMemo(
     () => stops.filter((s) => s.completed).length,
@@ -31,7 +32,11 @@ export default function ProfileScreen() {
   // want to see the day's numbers before they move on to tomorrow's
   // manifest. This is the only UI entry point for the existing
   // /api/routes/archive endpoint until that path is shipped.
-  const handleSaveRoute = () => {
+  //
+  // No confirm dialog — the big emerald button IS the confirm. We just
+  // call the endpoint, flash the inline status, and surface the exact
+  // error if it fails so the driver isn't stuck wondering "did it work?".
+  const handleSaveRoute = async () => {
     if (completedCount === 0) {
       Alert.alert(
         'Nothing to save',
@@ -39,30 +44,33 @@ export default function ProfileScreen() {
       );
       return;
     }
-    Alert.alert(
-      'Save Route',
-      `Archive ${completedCount} completed stop${completedCount === 1 ? '' : 's'} into your route history? This rolls them into telemetry so the geofence + ML metrics catch up.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Save',
-          onPress: async () => {
-            setArchiving(true);
-            try {
-              const ok = await archiveCurrentRoute();
-              Alert.alert(
-                ok ? 'Saved' : 'Save failed',
-                ok
-                  ? `Archived ${completedCount} stops to History. Pull-to-refresh the Telemetry tile below to see the updated numbers.`
-                  : 'Could not save the route. Check your connection and try again.',
-              );
-            } finally {
-              setArchiving(false);
-            }
-          },
-        },
-      ],
-    );
+    setArchiving(true);
+    setSaveResult(null);
+    try {
+      const ok = await archiveCurrentRoute();
+      if (ok) {
+        setSaveResult({
+          ok: true,
+          message: `Archived ${completedCount} stops to History. Tap the refresh icon on the Telemetry tile below to see the updated numbers.`,
+        });
+      } else {
+        setSaveResult({
+          ok: false,
+          message:
+            'Save returned false. Possible causes: backend redeploy needed, or completed stops were already archived. Check Telemetry tile to confirm.',
+        });
+      }
+    } catch (err: any) {
+      console.error('[profile] Save Route error:', err);
+      const status = err?.status ?? '?';
+      const detail = err?.detail ?? err?.message ?? 'unknown error';
+      setSaveResult({
+        ok: false,
+        message: `Save failed (HTTP ${status}): ${detail}`,
+      });
+    } finally {
+      setArchiving(false);
+    }
   };
 
   const handleLogout = () => {
@@ -171,6 +179,34 @@ export default function ProfileScreen() {
               : `Save Route to History (${completedCount} stops)`}
         </Text>
       </TouchableOpacity>
+
+      {/* Inline result panel — shows the actual outcome of the last
+          Save Route attempt. Green for success, red for failure, with
+          the verbatim backend error so the driver can paste it to
+          support instead of "nothing happened". */}
+      {saveResult ? (
+        <View
+          style={[
+            styles.saveResultPanel,
+            saveResult.ok ? styles.saveResultOk : styles.saveResultFail,
+          ]}
+          testID="profile-save-result"
+        >
+          <Ionicons
+            name={saveResult.ok ? 'checkmark-circle' : 'alert-circle'}
+            size={16}
+            color={saveResult.ok ? '#065f46' : '#991b1b'}
+          />
+          <Text
+            style={[
+              styles.saveResultText,
+              { color: saveResult.ok ? '#065f46' : '#991b1b' },
+            ]}
+          >
+            {saveResult.message}
+          </Text>
+        </View>
+      ) : null}
 
       <TelemetryCard />
 
@@ -413,5 +449,30 @@ const styles = StyleSheet.create({
   saveRouteTextDisabled: {
     color: '#94a3b8',
     fontWeight: '600',
+  },
+  saveResultPanel: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  saveResultOk: {
+    backgroundColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
+  },
+  saveResultFail: {
+    backgroundColor: '#fef2f2',
+    borderColor: '#fecaca',
+  },
+  saveResultText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
   },
 });
