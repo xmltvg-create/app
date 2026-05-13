@@ -28,7 +28,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
-interface TelemetryRollup {
+interface TelemetryWindow {
+  archived_routes: number;
   geofence_count: number;
   geofence_inferred_count: number;
   fallback_count: number;
@@ -38,11 +39,17 @@ interface TelemetryRollup {
   completion_distance_p95_m: number | null;
   service_seconds_p50: number | null;
   service_samples: number;
-  archived_routes: number;
+}
+
+interface TelemetryRollup {
+  user_id?: string;
+  today?: TelemetryWindow;
+  last_7_days: TelemetryWindow;
   ml_readiness?: {
+    real_geofence_samples_last_7d: number;
+    needed_for_phase_1: number;
+    ready_to_train: boolean;
     blocked_on: string | null;
-    threshold_samples: number;
-    current_samples: number;
   };
 }
 
@@ -116,7 +123,7 @@ export const TelemetryCard: React.FC = () => {
     );
   }
 
-  if (error || !data) {
+  if (error || !data || !data.last_7_days) {
     return (
       <View style={styles.card} testID="telemetry-card-error">
         <View style={styles.headerRow}>
@@ -131,14 +138,23 @@ export const TelemetryCard: React.FC = () => {
     );
   }
 
-  const proximity = data.arrival_proximity_rate;
+  // Backend nests the rollup under `last_7_days` (with a parallel `today`
+  // window and an `ml_readiness` block at the top level). All component
+  // rows read off this single `w` reference so we never accidentally pull
+  // from the wrong window.
+  const w = data.last_7_days;
+
+  const proximity = w.arrival_proximity_rate;
   const proximityColor = tier(proximity, 0.7, 0.3);
-  const realRate = data.geofence_rate;
+  const realRate = w.geofence_rate;
   const realColor = tier(realRate, 0.5, 0.15);
 
-  const totalArrivals = data.geofence_count + data.geofence_inferred_count + data.fallback_count;
-  const mlSamples = data.ml_readiness?.current_samples ?? data.service_samples ?? 0;
-  const mlReadyPct = mlSamples / PHASE_1_THRESHOLD;
+  const totalArrivals = (w.geofence_count || 0) + (w.geofence_inferred_count || 0) + (w.fallback_count || 0);
+
+  const mlBlock = data.ml_readiness;
+  const mlSamples = mlBlock?.real_geofence_samples_last_7d ?? w.service_samples ?? 0;
+  const mlThreshold = mlBlock?.needed_for_phase_1 ?? PHASE_1_THRESHOLD;
+  const mlReadyPct = mlThreshold > 0 ? mlSamples / mlThreshold : 0;
   const mlColor = mlReadyPct >= 1 ? '#10b981' : mlReadyPct >= 0.4 ? '#f59e0b' : '#ef4444';
 
   return (
@@ -152,7 +168,7 @@ export const TelemetryCard: React.FC = () => {
       </View>
 
       <Text style={styles.subline}>
-        {data.archived_routes} {data.archived_routes === 1 ? 'route' : 'routes'} · {totalArrivals} stops completed
+        {w.archived_routes} {w.archived_routes === 1 ? 'route' : 'routes'} archived · {totalArrivals} stops completed
       </Text>
 
       {/* Row 1 — Arrival proximity (driver-friendly headline). */}
@@ -161,7 +177,7 @@ export const TelemetryCard: React.FC = () => {
         <View style={styles.rowText}>
           <Text style={styles.rowLabel}>Arrival proximity</Text>
           <Text style={styles.rowSub}>
-            {data.geofence_count} geofence · {data.geofence_inferred_count} inferred · {data.fallback_count} fallback
+            {w.geofence_count} geofence · {w.geofence_inferred_count} inferred · {w.fallback_count} fallback
           </Text>
         </View>
         <Text style={[styles.rowValue, { color: proximityColor }]} testID="telemetry-arrival-rate">
@@ -175,7 +191,7 @@ export const TelemetryCard: React.FC = () => {
         <View style={styles.rowText}>
           <Text style={styles.rowLabel}>Geofence hook firing</Text>
           <Text style={styles.rowSub}>
-            Tap-distance median {metres(data.completion_distance_p50_m)} · p95 {metres(data.completion_distance_p95_m)}
+            Tap-distance median {metres(w.completion_distance_p50_m)} · p95 {metres(w.completion_distance_p95_m)}
           </Text>
         </View>
         <Text style={[styles.rowValue, { color: realColor }]} testID="telemetry-geofence-rate">
@@ -189,15 +205,25 @@ export const TelemetryCard: React.FC = () => {
         <View style={styles.rowText}>
           <Text style={styles.rowLabel}>Phase 1 ML readiness</Text>
           <Text style={styles.rowSub}>
-            {data.ml_readiness?.blocked_on
-              ? data.ml_readiness.blocked_on.slice(0, 80) + (data.ml_readiness.blocked_on.length > 80 ? '…' : '')
-              : `Service-time learner ready in ${Math.max(0, PHASE_1_THRESHOLD - mlSamples)} more samples`}
+            {mlBlock?.blocked_on
+              ? mlBlock.blocked_on.slice(0, 80) + (mlBlock.blocked_on.length > 80 ? '…' : '')
+              : `Service-time learner ready in ${Math.max(0, mlThreshold - mlSamples)} more samples`}
           </Text>
         </View>
         <Text style={[styles.rowValue, { color: mlColor }]} testID="telemetry-ml-readiness">
-          {mlSamples}/{PHASE_1_THRESHOLD}
+          {mlSamples}/{mlThreshold}
         </Text>
       </View>
+
+      {/* Helper hint — explains the "0 routes" / "0 stops" empty state
+          when the driver has been delivering all day but hasn't archived
+          the route yet. Without this they (rightly) ask "why is this
+          showing 0 when I just did 178?". */}
+      {w.archived_routes === 0 ? (
+        <Text style={styles.helperLine} testID="telemetry-empty-helper">
+          No routes archived in the last 7 days. Tap <Text style={styles.helperBold}>Save Route</Text> on the route screen after a shift to roll your completed stops into telemetry.
+        </Text>
+      ) : null}
     </View>
   );
 };
@@ -268,6 +294,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     minWidth: 56,
     textAlign: 'right',
+  },
+  helperLine: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 10,
+    lineHeight: 17,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  helperBold: {
+    fontWeight: '700',
+    color: '#0f172a',
   },
 });
 
