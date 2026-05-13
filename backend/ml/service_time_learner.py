@@ -241,6 +241,59 @@ def predict_service_time_seconds(
     return float(DEFAULT_SECONDS)
 
 
+# ── Apply to duration matrix ─────────────────────────────────────────────
+
+
+def apply_service_times_to_matrix(
+    duration_matrix: List[List[float]],
+    service_times_per_node: List[float],
+) -> List[List[int]]:
+    """Bake per-node service times INTO an NxN duration matrix.
+
+    Each outgoing edge from node `i` becomes `duration[i][j] + service[i]`
+    for j != i. Self-loops stay 0. The diagonal-preserving trick is key:
+    if we added service[i] to ALL cells of row i (including [i][i]) the
+    self-loop would gain a non-zero cost, which some solvers (notably
+    OR-Tools' RoutingModel) interpret as a forbidden transition.
+
+    Why "outgoing from i" not "incoming to j"?
+    -----------------------------------------
+    Because service time is incurred AFTER arriving at i, before leaving
+    for j. From the optimizer's perspective, that's a delay on the edge
+    leaving i — not on the edge arriving at j. This matters for the
+    final node: an optimizer that adds service-time-on-arrival would
+    count the LAST stop's service time twice (once on entry, once on
+    exit-to-virtual-depot). Outgoing-only sidesteps the bug.
+
+    All solvers in RouTeD's pipeline (VROOM, OR-Tools, LKH, 3-opt,
+    pyvrp) consume this matrix uniformly, so a single transformation
+    here cascades to all algorithms — no per-solver wiring needed.
+
+    Returns a NEW matrix (ints, since downstream solvers expect ints)
+    so the caller can keep the raw OSRM matrix unchanged for telemetry.
+    """
+    if not duration_matrix:
+        return []
+    n = len(duration_matrix)
+    if len(service_times_per_node) != n:
+        raise ValueError(
+            f"service_times_per_node length {len(service_times_per_node)} "
+            f"does not match matrix size {n}"
+        )
+    out: List[List[int]] = []
+    for i in range(n):
+        row_i: List[int] = []
+        s_i = max(0.0, float(service_times_per_node[i]))
+        for j in range(n):
+            d = float(duration_matrix[i][j]) if duration_matrix[i][j] is not None else 0.0
+            if i == j:
+                row_i.append(int(round(d)))   # self-loop stays at 0 (or whatever caller had)
+            else:
+                row_i.append(int(round(d + s_i)))
+        out.append(row_i)
+    return out
+
+
 # ── Summary ──────────────────────────────────────────────────────────────
 
 

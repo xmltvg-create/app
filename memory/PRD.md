@@ -1,5 +1,42 @@
 # RouTeD — Product Requirements Document
 
+## 2026-05-13 — Phase 1.5: ML service times wired into optimize pipeline
+
+- [x] **Goal**: Every solver in the optimize pipeline (VROOM, OR-Tools,
+  LKH-3, the post-VROOM 2-opt refine, ALNS, genetic, ILS, 3-opt, and
+  pyvrp) now consumes the learned per-suburb-per-hour median service
+  times instead of zero. Drivers previously got optimized routes that
+  ignored the fact apartments take 2 min and single houses take 30 s;
+  now the optimizer accounts for it.
+
+- [x] **Strategy**: Bake service times INTO the duration matrix's
+  outgoing edges. One transformation point in `server.py::_optimize`
+  applies uniformly to every solver — no per-solver wiring needed.
+  Travel-from-i-to-j now costs `duration[i][j] + service_time[i]` for
+  i != j; self-loops stay 0.
+
+- [x] **Implementation**:
+  - `ml/service_time_learner.py::apply_service_times_to_matrix(matrix,
+    services)` — pure function, ints out (LKH/OR-Tools require ints),
+    clamps negative values to 0, validates length.
+  - `server.py::optimize_route`: after the duration matrix is built,
+    look up the user's trained model from `ml_service_time_models`,
+    call `predict_service_time_seconds` per stop using `start_time`'s
+    hour, then `apply_service_times_to_matrix`.
+  - Non-fatal: any exception logs a WARNING and falls back to the raw
+    matrix. Cold-start (no trained model) silently no-ops.
+
+- [x] **Tests** (`tests/test_service_time_learner.py` — 5 new cases
+  added, **21 total**, all green): outgoing-edges-only baking,
+  self-loop preservation, length validation, empty input, negative-
+  clamping, int rounding for solver compatibility.
+
+- [x] **Action required**: Redeploy backend. Pure backend change, no
+  OTA needed. After redeploy, every optimize call by users with a
+  trained model will produce routes that respect their suburb-specific
+  service-time patterns.
+
+
 ## 2026-05-12 — cluster_first OSRM leak fix
 
 - [x] **Bug**: `cluster_first_optimize` (server.py:3717) called

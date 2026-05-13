@@ -5147,6 +5147,81 @@ async def optimize_route(
             else:
                 distance_matrix = await calculate_road_distance_matrix(stops)
 
+    # ── ML service-time injection (Phase 1.5) ────────────────────────────
+    # If the user has trained a service-time model (via
+    # POST /api/_meta/ml/train), bake the per-stop predicted service
+    # seconds INTO the duration matrix's outgoing edges. From every
+    # solver's perspective, "leaving node i for j" now costs the actual
+    # travel time PLUS the median service time observed at node i's
+    # suburb-and-hour bucket.
+    #
+    # Why bake into the matrix vs. pass `service=` to each solver?
+    # ----------------------------------------------------------------
+    # VROOM has a `service` param on Job, but OR-Tools needs a
+    # time-dimension callback, LKH/3-opt/genetic only consume a flat
+    # matrix, and the post-optimize 2-opt refines also only see the
+    # matrix. A matrix-baked approach uniformly applies the service
+    # time to ALL solvers without per-solver wiring — change one place,
+    # benefit everywhere. Outgoing-from-i (not incoming-to-j) so the
+    # last stop's service time isn't double-counted on the virtual
+    # exit edge (see service_time_learner.apply_service_times_to_matrix
+    # for the rationale).
+    #
+    # Skips silently when:
+    #   - User has no trained model (cold start before first Train Now)
+    #   - We're on the cluster_first/haversine path (no duration matrix)
+    if duration_matrix and len(stops) > 1:
+        try:
+            ml_doc = await db.ml_service_time_models.find_one(
+                {"user_id": current_user.user_id},
+                {"_id": 0},
+            )
+            if ml_doc:
+                from ml.service_time_learner import (
+                    predict_service_time_seconds,
+                    apply_service_times_to_matrix,
+                )
+                # Start hour drives the (suburb, hour_bucket) lookup. If
+                # the request didn't supply one we fall back to "now"
+                # which matches what `predict_service_time_seconds`
+                # already does internally.
+                from datetime import datetime as _dt, timezone as _tz
+                start_hour = _dt.now(_tz.utc).hour
+                try:
+                    if request.start_time:
+                        # Parse "HH:MM" into hour. parse_start_time
+                        # returns a datetime; we just want the hour.
+                        _sd = parse_start_time(request.start_time)
+                        start_hour = _sd.hour if _sd else start_hour
+                except Exception:
+                    pass
+
+                service_times = [
+                    predict_service_time_seconds(s, ml_doc, completion_hour=start_hour)
+                    for s in stops
+                ]
+                duration_matrix = apply_service_times_to_matrix(
+                    duration_matrix, service_times,
+                )
+                logger.info(
+                    "[ml] Service-time injection: user=%s, %d stops, "
+                    "min=%.0fs, median=%.0fs, max=%.0fs",
+                    current_user.user_id,
+                    len(service_times),
+                    min(service_times),
+                    sorted(service_times)[len(service_times)//2],
+                    max(service_times),
+                )
+        except Exception as _ml_exc:
+            # Non-fatal: optimize MUST still produce a route even if the
+            # learner errors. Logged at warning level so we can grep
+            # the failure pattern without spamming on every request.
+            logger.warning(
+                "[ml] Service-time injection failed (%s) — falling back to "
+                "raw duration matrix without service times.",
+                _ml_exc,
+            )
+
     # ── Local school-zone avoidance (Sunshine Coast / Meridan State College) ──
     # Soft-penalise inbound edges into the Parklands Blvd + W-Little-Mountain
     # box when the driver's wall-clock start time lands inside (or imminently

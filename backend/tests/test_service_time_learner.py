@@ -252,3 +252,64 @@ def test_end_to_end_train_then_predict():
     # samples (~80 s) and NOT the DEFAULT_SECONDS path.
     p_unknown = predict_service_time_seconds({"suburb": "newtown"}, model, completion_hour=10)
     assert 25 <= p_unknown <= 35  # learned from the morning bucket
+
+
+# ── apply_service_times_to_matrix ────────────────────────────────────────
+
+
+def test_apply_service_times_adds_to_outgoing_edges_only():
+    """Each row i's off-diagonal entries get +service[i]. Self-loop stays 0.
+
+    Travel matrix:
+        [[0, 100, 200],
+         [100, 0, 150],
+         [200, 150, 0]]
+    Service times: [10, 0, 30]
+    Result (each off-diagonal cell in row i gets +service[i]):
+        [[0, 110, 210],     # row 0: 100+10, 200+10
+         [100, 0, 150],     # row 1: unchanged (service[1]=0)
+         [230, 180, 0]]     # row 2: 200+30, 150+30
+    """
+    from ml.service_time_learner import apply_service_times_to_matrix
+    travel = [
+        [0, 100, 200],
+        [100, 0, 150],
+        [200, 150, 0],
+    ]
+    services = [10, 0, 30]
+    out = apply_service_times_to_matrix(travel, services)
+
+    assert out[0][0] == 0    # self-loop
+    assert out[0][1] == 110  # 100 + 10
+    assert out[0][2] == 210  # 200 + 10
+    assert out[1][0] == 100  # unchanged
+    assert out[1][2] == 150  # unchanged
+    assert out[2][0] == 230  # 200 + 30
+    assert out[2][1] == 180  # 150 + 30
+
+
+def test_apply_service_times_validates_length():
+    from ml.service_time_learner import apply_service_times_to_matrix
+    with pytest.raises(ValueError, match="does not match"):
+        apply_service_times_to_matrix([[0, 1], [1, 0]], [10])  # 1 service vs 2x2 matrix
+
+
+def test_apply_service_times_handles_empty():
+    from ml.service_time_learner import apply_service_times_to_matrix
+    assert apply_service_times_to_matrix([], []) == []
+
+
+def test_apply_service_times_clamps_negative_to_zero():
+    """Defensive: a buggy bucket median shouldn't subtract from edges."""
+    from ml.service_time_learner import apply_service_times_to_matrix
+    out = apply_service_times_to_matrix([[0, 100], [100, 0]], [-50, 0])
+    assert out[0][1] == 100   # negative service clamped to 0, edge unchanged
+    assert out[1][0] == 100
+
+
+def test_apply_service_times_rounds_to_int_for_solver_compat():
+    """LKH and OR-Tools both want integer matrices. Output must be int."""
+    from ml.service_time_learner import apply_service_times_to_matrix
+    out = apply_service_times_to_matrix([[0.0, 100.4], [100.4, 0.0]], [10.6, 0])
+    assert all(isinstance(c, int) for row in out for c in row)
+    assert out[0][1] == 111   # 100.4 + 10.6 = 111.0 → 111
