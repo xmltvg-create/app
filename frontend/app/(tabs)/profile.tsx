@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore } from '../../src/store/stopsStore';
 import { TelemetryCard } from '../../src/components/TelemetryCard';
+import { MLServiceTimeCard } from '../../src/components/MLServiceTimeCard';
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
@@ -209,6 +210,7 @@ export default function ProfileScreen() {
       ) : null}
 
       <TelemetryCard />
+      <MLServiceTimeCard />
 
       {/* Menu Items */}
       <View style={styles.menuSection}>

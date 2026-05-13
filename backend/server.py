@@ -7167,6 +7167,113 @@ async def meta_telemetry_rollup(current_user: User = Depends(get_current_user)):
     }
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Phase 1 ML — Service-Time Learner
+# ─────────────────────────────────────────────────────────────────────────
+#
+# Pulls every archived route's `arrival_method='geofence'` samples for
+# this user, computes bucketed-median service times by (suburb, hour),
+# stores ONE model doc per user in `ml_service_time_models`. Idempotent
+# — calling train again replaces the model.
+#
+# Why per-user: drivers in suburban Sunshine Coast take different times
+# than drivers doing CBD high-rises. Sharing models across users would
+# poison both. Tiny data volume (~150 samples → ~2 KB JSON per doc)
+# means we can fit every user in a single Mongo collection without
+# special care.
+
+
+@api_router.post("/_meta/ml/train")
+async def train_ml_service_time(current_user: User = Depends(get_current_user)):
+    """Re-train the service-time learner from this user's archived routes.
+
+    Returns the trained model summary + the count of buckets that
+    survived the BUCKET_MIN_SAMPLES filter. The driver can refresh the
+    Profile telemetry tile to see the model is now active.
+    """
+    from ml.service_time_learner import (
+        collect_samples_from_archive,
+        build_model_from_samples,
+        summarize_model,
+        BUCKET_MIN_SAMPLES,
+        DEFAULT_SECONDS,
+    )
+
+    # Pull every archived route for this user (no time window — we
+    # want the broadest sample set). _id excluded so the response can
+    # be returned directly.
+    routes: List[dict] = []
+    cursor = db.route_history.find(
+        {"user_id": current_user.user_id},
+        {"_id": 0, "stops": 1, "archived_at": 1},
+    )
+    async for r in cursor:
+        routes.append(r)
+
+    samples = collect_samples_from_archive(routes)
+    if len(samples) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No real geofence samples found. Drive a route, tap "
+                "Save Route, then train. Geofence_inferred / "
+                "fallback_completion are not used (they have constant "
+                "back-dated arrival times)."
+            ),
+        )
+
+    model = build_model_from_samples(samples)
+
+    # Persist. One doc per user_id, replaced on every retrain so the
+    # collection never grows beyond N(users).
+    await db.ml_service_time_models.replace_one(
+        {"user_id": current_user.user_id},
+        {"user_id": current_user.user_id, **model},
+        upsert=True,
+    )
+
+    summary = summarize_model(model)
+    logger.info(
+        "[ml] Trained service-time model for user=%s: %d samples → "
+        "%d suburbs, global_median=%.1fs, fastest=%s, slowest=%s",
+        current_user.user_id,
+        summary["sample_count"],
+        summary["suburbs_covered"],
+        summary["global_median_seconds"],
+        summary["fastest_bucket_seconds"],
+        summary["slowest_bucket_seconds"],
+    )
+
+    return {
+        "ok": True,
+        "trained_at": model["trained_at"],
+        "sample_count": model["sample_count"],
+        "bucket_count": len(model.get("buckets") or {}),
+        "bucket_min_samples": BUCKET_MIN_SAMPLES,
+        "default_seconds": DEFAULT_SECONDS,
+        "summary": summary,
+    }
+
+
+@api_router.get("/_meta/ml/model")
+async def get_ml_service_time_model(
+    current_user: User = Depends(get_current_user),
+):
+    """Return the current model summary (driver-friendly) for the
+    Profile tile. If no model has been trained, returns trained=false
+    so the UI can show "Train now" instead of metrics."""
+    from ml.service_time_learner import summarize_model
+
+    doc = await db.ml_service_time_models.find_one(
+        {"user_id": current_user.user_id},
+        {"_id": 0},
+    )
+    return {
+        "user_id": current_user.user_id,
+        "model": summarize_model(doc),
+    }
+
+
 @api_router.post("/optimize/tighten-cluster")
 async def tighten_cluster(
     request: TightenClusterRequest,

@@ -53,6 +53,17 @@ interface TelemetryRollup {
   };
 }
 
+interface MLModelSummary {
+  trained: boolean;
+  sample_count: number;
+  suburbs_covered: number;
+  hour_buckets_covered: number;
+  global_median_seconds: number;
+  fastest_bucket_seconds: number | null;
+  slowest_bucket_seconds: number | null;
+  trained_at: string | null;
+}
+
 const PHASE_1_THRESHOLD = 50;
 
 function pct(v: number | null | undefined, decimals = 0): string {
