@@ -147,6 +147,7 @@ export default function RootLayout() {
             <Stack.Screen name="import" options={{ presentation: 'modal' }} />
             <Stack.Screen name="stop-detail" options={{ presentation: 'card' }} />
             <Stack.Screen name="android-auto" options={{ presentation: 'card' }} />
+            <Stack.Screen name="privacy" options={{ presentation: 'card', headerShown: true }} />
           </Stack>
           {otaStatus && (
             <View

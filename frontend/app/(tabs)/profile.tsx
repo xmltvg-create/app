@@ -269,7 +269,7 @@ export default function ProfileScreen() {
           </View>
           <View style={styles.menuContent}>
             <Text style={styles.menuText}>App Version</Text>
-            <Text style={styles.menuSubtext}>1.0.0</Text>
+            <Text style={styles.menuSubtext}>1.0.1</Text>
           </View>
         </View>
 
@@ -282,6 +282,22 @@ export default function ProfileScreen() {
             <Text style={styles.menuSubtext}>AI Route Optimization</Text>
           </View>
         </View>
+
+        <TouchableOpacity
+          style={styles.menuItem}
+          onPress={() => router.push('/privacy')}
+          testID="profile-open-privacy"
+          accessibilityLabel="Open privacy and terms"
+        >
+          <View style={[styles.menuIcon, { backgroundColor: '#f0f9ff' }]}>
+            <Ionicons name="shield-checkmark-outline" size={20} color="#0ea5e9" />
+          </View>
+          <View style={styles.menuContent}>
+            <Text style={styles.menuText}>Privacy & Terms</Text>
+            <Text style={styles.menuSubtext}>What we collect, how we use it</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+        </TouchableOpacity>
       </View>
 
       {/* Logout Button */}
