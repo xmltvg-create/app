@@ -2,7 +2,7 @@
   "expo": {
     "name": "RouTeD",
     "slug": "routed",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "routed",
@@ -27,9 +27,11 @@
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
-        "FOREGROUND_SERVICE"
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
       ],
       "package": "com.xmltvg.pathpilot",
+      "versionCode": 2,
       "runtimeVersion": "1.0.0"
     },
     "androidStatusBar": {
@@ -43,6 +45,17 @@
     "plugins": [
       "expo-router",
       "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "minSdkVersion": 24,
+            "buildToolsVersion": "35.0.0"
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
