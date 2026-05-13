@@ -4798,14 +4798,14 @@ async def generoute_optimize(stops: List[dict], current_latitude: float = None, 
         raise ValueError(f"Generoute optimization failed: {str(e)}")
 
 
-# Local delivery constraints — school-zone avoidance + Sugar Bag Rd injection.
+# Local delivery constraints — Sugar Bag Rd waypoint injection only.
+# (school-zone penalty removed 2026-05-13 per user request; helpers
+# `school_penalty_factor` / `apply_school_zone_penalty` / `is_in_school_zone`
+# remain available in routes/_route_constraints.py if we want to re-enable.)
 from routes._route_constraints import (
-    school_penalty_factor,
-    apply_school_zone_penalty,
     parse_start_time,
     inject_sugar_bag_waypoints,
     needs_sugar_bag_injection,
-    is_in_school_zone,
 )
 
 
@@ -5222,34 +5222,10 @@ async def optimize_route(
                 _ml_exc,
             )
 
-    # ── Local school-zone avoidance (Sunshine Coast / Meridan State College) ──
-    # Soft-penalise inbound edges into the Parklands Blvd + W-Little-Mountain
-    # box when the driver's wall-clock start time lands inside (or imminently
-    # before) either school window. This nudges the solver to cluster
-    # school-zone stops for pickup-/drop-off-free hours without forbidding
-    # them outright. We apply the penalty to BOTH matrices — duration is used
-    # by time-optimal solvers (VROOM, OR-Tools, LKH, Timefold); distance is
-    # used by NN, 2-opt, genetic, clarke_wright, ILS, ALNS. Without both,
-    # ~half the algorithms would silently ignore the school-zone rule.
-    _school_factor = school_penalty_factor(parse_start_time(request.start_time))
-    if _school_factor > 0:
-        _affected = sum(1 for s in stops if is_in_school_zone(s))
-        if duration_matrix is not None:
-            duration_matrix = apply_school_zone_penalty(
-                duration_matrix, stops, _school_factor, unit="seconds"
-            )
-        if distance_matrix is not None:
-            distance_matrix = apply_school_zone_penalty(
-                distance_matrix, stops, _school_factor, unit="meters"
-            )
-        logger.info(
-            "Applied school-zone penalty factor=%.2f to %d of %d stops (duration=%s, distance=%s)",
-            _school_factor,
-            _affected,
-            len(stops),
-            "yes" if duration_matrix is not None else "no",
-            "yes" if distance_matrix is not None else "no",
-        )
+    # ── School-zone penalty removed 2026-05-13 ────────────────────────────
+    # The Meridan State College + Parklands Blvd inbound-edge penalty was
+    # removed per user request. Helpers remain in
+    # routes/_route_constraints.py if we want to revisit.
 
     # ── No-Go Zone penalty ───────────────────────────────────────────────
     # User-defined polygons (real road closures, mistagged footbridges,

@@ -1,5 +1,30 @@
 # RouTeD — Product Requirements Document
 
+## 2026-05-13 — School-zone penalty removed from optimize pipeline
+
+- [x] **Change**: Removed the Meridan State College + Parklands Blvd
+  inbound-edge penalty from `server.py::optimize_route`. Per user
+  request — the penalty was nudging stops in those streets to be
+  visited outside school start/end windows, but the user wanted
+  the optimizer to treat them like any other stop.
+
+- [x] **Scope**:
+  - Dropped imports: `school_penalty_factor`, `apply_school_zone_penalty`,
+    `is_in_school_zone`.
+  - Deleted ~25 lines applying the penalty to both duration and
+    distance matrices.
+  - Helpers stay live in `routes/_route_constraints.py` and
+    `tests/test_route_constraints.py` so we can re-wire if needed.
+  - Sugar Bag Rd waypoint injection (`inject_sugar_bag_waypoints`,
+    `needs_sugar_bag_injection`) unchanged.
+
+- [x] **Verification**: 30 tests across service_time_learner +
+  geofence_inferred + cluster_first_osrm pass. Backend reloaded
+  clean. `/api/healthz` responding.
+
+- [x] **Action required**: Redeploy backend. Pure backend change.
+
+
 ## 2026-05-13 — Phase 1.5: ML service times wired into optimize pipeline
 
 - [x] **Goal**: Every solver in the optimize pipeline (VROOM, OR-Tools,
