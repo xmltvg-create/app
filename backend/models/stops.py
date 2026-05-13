@@ -99,6 +99,12 @@ class Stop(BaseModel):
     # p50/p95 percentiles — the diagnostic for "is the geofence radius
     # the bottleneck?" If p50 > 100m on every route, raise the radius.
     completion_distance_m: Optional[float] = None
+    # When set, the driver was within INFER_RADIUS_M of the ML
+    # building-side corrected centroid (centroid + learned suburb
+    # offset). Stamped at completion time when the raw distance is
+    # too far but the corrected distance is close — proves the
+    # Phase 2 ML model rescued the geofence_inferred classification.
+    completion_distance_corrected_m: Optional[float] = None
     # Whether the driver tapped Delivered from the immersive nav cockpit
     # (where the geofence runs) or from the planning list (where it
     # never gets a chance to fire). One of "planning" or "navigating".

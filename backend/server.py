@@ -7325,6 +7325,102 @@ async def get_ml_service_time_model(
     }
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Phase 2 ML — Building-Side Corrector
+# ─────────────────────────────────────────────────────────────────────────
+#
+# Mapbox centroids land on the rooftop, but drivers park at the kerb. We
+# observe that offset every time a driver taps Delivered with GPS on. The
+# per-suburb median (Δlat, Δlng) is the predicted real arrival point for
+# every new stop in that suburb, even when Mapbox didn't supply an
+# `access_navigation_point`.
+#
+# Same per-user model pattern as Phase 1: one doc per user, replaced on
+# every retrain. Source rows accept both `geofence` AND `geofence_inferred`
+# arrival_method values (both supply real completion GPS); fallback_completion
+# is excluded.
+
+
+@api_router.post("/_meta/ml/building-side/train")
+async def train_ml_building_side(current_user: User = Depends(get_current_user)):
+    """Re-train the building-side corrector from this user's archived
+    routes. Returns the trained model summary + the count of suburbs that
+    survived the BUCKET_MIN_SAMPLES filter."""
+    from ml.building_side_corrector import (
+        collect_samples_from_archive,
+        build_model_from_samples,
+        summarize_model,
+        BUCKET_MIN_SAMPLES,
+        OUTLIER_MAX_METRES,
+    )
+
+    routes: List[dict] = []
+    cursor = db.route_history.find(
+        {"user_id": current_user.user_id},
+        {"_id": 0, "stops": 1, "archived_at": 1},
+    )
+    async for r in cursor:
+        routes.append(r)
+
+    samples = collect_samples_from_archive(routes)
+    if len(samples) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No samples with completion GPS found. Drive a route with "
+                "location services enabled, tap Save Route, then train. "
+                "Only geofence/geofence_inferred stops contribute — "
+                "fallback_completion rows have no GPS."
+            ),
+        )
+
+    model = build_model_from_samples(samples)
+
+    await db.ml_building_side_models.replace_one(
+        {"user_id": current_user.user_id},
+        {"user_id": current_user.user_id, **model},
+        upsert=True,
+    )
+
+    summary = summarize_model(model)
+    logger.info(
+        "[ml/building-side] Trained for user=%s: %d samples → %d suburbs, "
+        "global_offset=%.1fm, largest_suburb_offset=%sm",
+        current_user.user_id,
+        summary["sample_count"],
+        summary["suburbs_covered"],
+        summary["global_offset_metres"],
+        summary["largest_suburb_offset_metres"],
+    )
+
+    return {
+        "ok": True,
+        "trained_at": model["trained_at"],
+        "sample_count": model["sample_count"],
+        "suburb_count": len(model.get("suburbs") or {}),
+        "bucket_min_samples": BUCKET_MIN_SAMPLES,
+        "outlier_max_metres": OUTLIER_MAX_METRES,
+        "summary": summary,
+    }
+
+
+@api_router.get("/_meta/ml/building-side/model")
+async def get_ml_building_side_model(
+    current_user: User = Depends(get_current_user),
+):
+    """Return the current building-side correction model summary."""
+    from ml.building_side_corrector import summarize_model
+
+    doc = await db.ml_building_side_models.find_one(
+        {"user_id": current_user.user_id},
+        {"_id": 0},
+    )
+    return {
+        "user_id": current_user.user_id,
+        "model": summarize_model(doc),
+    }
+
+
 @api_router.post("/optimize/tighten-cluster")
 async def tighten_cluster(
     request: TightenClusterRequest,

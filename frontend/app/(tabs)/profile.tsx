@@ -14,6 +14,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useStopsStore } from '../../src/store/stopsStore';
 import { TelemetryCard } from '../../src/components/TelemetryCard';
 import { MLServiceTimeCard } from '../../src/components/MLServiceTimeCard';
+import { MLBuildingSideCard } from '../../src/components/MLBuildingSideCard';
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
@@ -211,6 +212,7 @@ export default function ProfileScreen() {
 
       <TelemetryCard />
       <MLServiceTimeCard />
+      <MLBuildingSideCard />
 
       {/* Menu Items */}
       <View style={styles.menuSection}>

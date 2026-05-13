@@ -537,25 +537,68 @@ async def complete_stop(stop_id: str, request: Request, current_user=Depends(_cu
     #
     #   `geofence_inferred` — driver was clearly at the stop when they
     #     tapped Delivered (view_mode='navigating' AND within
-    #     INFER_RADIUS_M of the geocoded centroid). The hook didn't fire
-    #     (likely because the GPS tick that crossed the 100 m radius
-    #     coincided with the tap), but the telemetry signal is still
-    #     trustworthy enough for ML service-time learning.
+    #     INFER_RADIUS_M of the geocoded centroid OR within the same
+    #     radius of the learned building-side-corrected centroid). The
+    #     hook didn't fire (likely because the GPS tick that crossed the
+    #     100 m radius coincided with the tap), but the telemetry signal
+    #     is still trustworthy enough for ML service-time learning.
     #
     #   `fallback_completion` — pure backstop. Driver tapped from the
     #     planning list, OR was too far away, OR GPS was missing. Marked
     #     with a 30 s back-dated arrival so the learner can still derive
     #     a degraded sample but down-weight it.
     #
+    # Phase 2 ML (building-side corrector) lets us also infer arrival
+    # when the driver is within INFER_RADIUS_M of the CORRECTED centroid
+    # (centroid + learned per-suburb offset). On large industrial
+    # complexes the offset can exceed 50 m, so a driver parked at the
+    # actual loading dock 130 m from the rooftop centroid still gets
+    # tagged geofence_inferred instead of fallback_completion. We do NOT
+    # widen the raw INFER_RADIUS — the correction is the surgical fix.
+    #
     # INFER_RADIUS_M = 150: 100 m geofence radius + 50 m slack for GPS
     # accuracy + driveway offset. Tight enough to exclude "tapped from
     # the next street" cases.
     if not existing.get("arrived_at"):
         INFER_RADIUS_M = 150.0
+        within_raw = (
+            completion_distance_m is not None
+            and completion_distance_m <= INFER_RADIUS_M
+        )
+        within_corrected = False
+        if (
+            not within_raw
+            and view_mode_at_completion == "navigating"
+            and isinstance(lat, (int, float))
+            and isinstance(lng, (int, float))
+        ):
+            # Try the building-side corrected centroid. Non-fatal: any
+            # error (missing model, no suburb, bad coords) just leaves
+            # within_corrected=False and we fall through to fallback.
+            try:
+                bs_doc = await db.ml_building_side_models.find_one(
+                    {"user_id": current_user.user_id},
+                    {"_id": 0},
+                )
+                if bs_doc:
+                    from ml.building_side_corrector import predict_corrected_centroid
+                    corrected = predict_corrected_centroid(existing, bs_doc)
+                    if corrected:
+                        from haversine import haversine as _hav2, Unit as _U2
+                        d_corr = _hav2(
+                            (float(lat), float(lng)),
+                            (float(corrected[0]), float(corrected[1])),
+                            unit=_U2.METERS,
+                        )
+                        if d_corr <= INFER_RADIUS_M:
+                            within_corrected = True
+                            update["completion_distance_corrected_m"] = round(float(d_corr), 1)
+            except Exception:
+                pass
+
         inferred_geofence = (
             view_mode_at_completion == "navigating"
-            and completion_distance_m is not None
-            and completion_distance_m <= INFER_RADIUS_M
+            and (within_raw or within_corrected)
         )
         if inferred_geofence:
             update["arrived_at"] = update["completed_at"] - timedelta(seconds=30)

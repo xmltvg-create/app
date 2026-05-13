@@ -1,5 +1,80 @@
 # RouTeD — Product Requirements Document
 
+## 2026-05-13 — Phase 2 ML: Building-Side Corrector shipped
+
+- [x] **Goal**: Mapbox returns rooftop centroids; drivers park at the
+  kerb. On suburban streets the offset is 10-20 m, on industrial
+  complexes it can exceed 100 m. We observe the offset every time a
+  driver taps Delivered with GPS on. The per-suburb median (Δlat, Δlng)
+  is the predicted real arrival point for every new stop in that
+  suburb — even when Mapbox didn't supply an `access_navigation_point`.
+
+- [x] **Strategy**: One model per user in `ml_building_side_models`.
+  Replaces on every retrain. Source rows accept both `geofence` AND
+  `geofence_inferred` (both supply real completion GPS); only
+  `fallback_completion` is excluded (constant 30 s back-date, no GPS
+  quality signal). Per-axis median (not centroid) — robust against
+  one driver who parked 300 m away because the gate was locked.
+
+- [x] **Backend implementation**:
+  - `ml/building_side_corrector.py` (already shipped earlier, now wired):
+    pure functions for sample collection, model building (≥5 samples
+    per suburb to publish), prediction (suburb → global → (0,0) fallback
+    chain), and a `predict_corrected_centroid` convenience wrapper.
+  - `server.py` — two new endpoints:
+    - `POST /api/_meta/ml/building-side/train` — re-train from archived
+      routes. Returns model summary + suburb count.
+    - `GET  /api/_meta/ml/building-side/model` — driver-friendly summary
+      for the Profile tile.
+  - `routes/stops.py::complete_stop` — when checking `geofence_inferred`,
+    also try distance from the CORRECTED centroid (centroid + learned
+    suburb offset). Stop is tagged `geofence_inferred` if the driver is
+    within INFER_RADIUS_M of either the raw centroid OR the corrected
+    one. Non-fatal: any error falls through to `fallback_completion`.
+    New diagnostic field `completion_distance_corrected_m` is set ONLY
+    when the correction rescued the classification, so the rescue rate
+    is queryable via Mongo.
+  - `models/stops.py` — added `completion_distance_corrected_m`
+    `Optional[float]` to the Stop model so it round-trips through the
+    response.
+
+- [x] **Tests** — 23 new, all green:
+  - `tests/test_building_side_corrector.py` (17 unit cases): sample
+    filter respects arrival_method, outlier clamp at 250 m, ≥5 samples
+    per suburb required, per-axis median robust against one outlier,
+    prediction fallback chain, summary shape, etc.
+  - `tests/test_building_side_endpoints.py` (6 HTTP integration cases):
+    cold-start GET, 400 on no samples, train+GET reflects offset,
+    correction rescues far completion → `geofence_inferred`,
+    planning mode never rescued, close-to-raw doesn't invoke corrector.
+
+- [x] **Frontend** (`MLBuildingSideCard.tsx`):
+  - Sky-blue card on the Profile screen below the existing
+    MLServiceTimeCard. Three-stat grid (suburbs covered, median offset,
+    largest offset). Train Now / Retrain Now button with idle/busy
+    states + inline success/failure panel — same UX register as the
+    Phase 1 ML card.
+
+- [x] **Why ship now**: Last fork showed `geofence_rate=0%` for 11 of
+  the user's archived stops — every arrival was getting tagged
+  `fallback_completion`. The 2026-05-12 `geofence_inferred` backstop
+  rescued ~80 % of those into `geofence_inferred` based on raw centroid
+  distance. This Phase 2 ML pass closes the remaining gap on industrial
+  complexes / multi-unit buildings where the rooftop centroid is 100 m+
+  from the actual loading bay — driver gets `geofence_inferred` even
+  when 180 m from the rooftop, as long as they're within 150 m of the
+  learned corrected centroid for that suburb.
+
+- [x] **Action required from user**: Redeploy backend. Pure backend
+  change, plus an OTA push for the new Profile card:
+  ```
+  yarn --cwd /app/frontend update:prod --message "Phase 2 ML: Building-side corrector card"
+  ```
+  After redeploy + force-close-reopen on phone, the new card appears on
+  the Profile tab. Drivers tap Train Now once they've archived enough
+  routes with GPS on (≥5 deliveries per suburb).
+
+
 ## 2026-05-13 — School-zone penalty removed from optimize pipeline
 
 - [x] **Change**: Removed the Meridan State College + Parklands Blvd
