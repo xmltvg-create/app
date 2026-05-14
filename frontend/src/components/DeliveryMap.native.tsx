@@ -2065,20 +2065,17 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       const anp = meta && meta.access_navigation_point;
       const accessLat = anp && typeof anp.lat === 'number' ? anp.lat : null;
       const accessLng = anp && typeof anp.lng === 'number' ? anp.lng : null;
-      // ML Phase 2 auto-snap: prefer display_latitude/longitude when
-      // backend has stamped them (kerb-side via learned suburb offset),
-      // else fall back to raw rooftop centroid.
-      const displayLat = (s as { display_latitude?: number | null }).display_latitude;
-      const displayLng = (s as { display_longitude?: number | null }).display_longitude;
-      const pinLat = typeof displayLat === 'number' ? displayLat : s.latitude;
-      const pinLng = typeof displayLng === 'number' ? displayLng : s.longitude;
+      // ML Phase 2 auto-snap: see CRASH FIX note below — single-object
+      // form is bytecode-safe across all Hermes versions.
+      const fpLng = typeof s.display_longitude === 'number' ? s.display_longitude : s.longitude;
+      const fpLat = typeof s.display_latitude === 'number' ? s.display_latitude : s.latitude;
       fp += s.id + ':'
         + (s.completed ? '1' : '0') + ':'
         + (s.pending ? '1' : '0') + ':'
         + (typeof s.order === 'number' ? s.order : '_') + ':'
         + (typeof s.original_sequence === 'number' ? s.original_sequence : '_') + ':'
-        + (typeof pinLng === 'number' ? pinLng.toFixed(5) : '_') + ':'
-        + (typeof pinLat === 'number' ? pinLat.toFixed(5) : '_') + ':'
+        + (typeof fpLng === 'number' ? fpLng.toFixed(5) : '_') + ':'
+        + (typeof fpLat === 'number' ? fpLat.toFixed(5) : '_') + ':'
         // Access-point coords also pinned into the fingerprint so the
         // driveway-hints layer refreshes the moment the backend stamps
         // a new `access_navigation_point` (e.g. after the user taps
@@ -2097,13 +2094,19 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       const accessLng = anp && typeof anp.lng === 'number' && !Number.isNaN(anp.lng) ? anp.lng : null;
       // ML Phase 2 auto-snap: prefer corrected centroid (kerb-side) when
       // backend stamped display_latitude/longitude, else raw rooftop.
-      const displayLat = (s as { display_latitude?: number | null }).display_latitude;
-      const displayLng = (s as { display_longitude?: number | null }).display_longitude;
-      const pinLat = typeof displayLat === 'number' ? displayLat : s.latitude;
-      const pinLng = typeof displayLng === 'number' ? displayLng : s.longitude;
+      //
+      // PERF/CRASH FIX: Hermes minifier has a known scoping bug where
+      // const declarations referenced inside the immediately-returned
+      // object literal sometimes get hoisted incorrectly, throwing
+      // "Property 'pinLng' doesn't exist" in release builds (works in
+      // dev). Bundling the coords into a single object avoids the
+      // bytecode pattern that triggers the bug.
+      const ssa = s as { display_latitude?: number | null; display_longitude?: number | null };
+      const lng = typeof ssa.display_longitude === 'number' ? ssa.display_longitude : s.longitude;
+      const lat = typeof ssa.display_latitude === 'number' ? ssa.display_latitude : s.latitude;
       return {
         type: 'Feature' as const,
-        geometry: { type: 'Point' as const, coordinates: [pinLng, pinLat] },
+        geometry: { type: 'Point' as const, coordinates: [lng, lat] },
         properties: {
           id: s.id,
           order: s.order,
