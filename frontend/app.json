@@ -31,7 +31,7 @@
         "FOREGROUND_SERVICE_LOCATION"
       ],
       "package": "com.routed.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "runtimeVersion": "1.0.0"
     },
     "androidStatusBar": {
