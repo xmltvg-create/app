@@ -2095,6 +2095,12 @@ const DeliveryMapInner = forwardRef<DeliveryMapRef, DeliveryMapProps>(function D
       const anp = meta && meta.access_navigation_point;
       const accessLat = anp && typeof anp.lat === 'number' && !Number.isNaN(anp.lat) ? anp.lat : null;
       const accessLng = anp && typeof anp.lng === 'number' && !Number.isNaN(anp.lng) ? anp.lng : null;
+      // ML Phase 2 auto-snap: prefer corrected centroid (kerb-side) when
+      // backend stamped display_latitude/longitude, else raw rooftop.
+      const displayLat = (s as { display_latitude?: number | null }).display_latitude;
+      const displayLng = (s as { display_longitude?: number | null }).display_longitude;
+      const pinLat = typeof displayLat === 'number' ? displayLat : s.latitude;
+      const pinLng = typeof displayLng === 'number' ? displayLng : s.longitude;
       return {
         type: 'Feature' as const,
         geometry: { type: 'Point' as const, coordinates: [pinLng, pinLat] },
