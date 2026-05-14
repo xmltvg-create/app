@@ -269,7 +269,7 @@ export default function ProfileScreen() {
           </View>
           <View style={styles.menuContent}>
             <Text style={styles.menuText}>App Version</Text>
-            <Text style={styles.menuSubtext}>1.0.1</Text>
+            <Text style={styles.menuSubtext}>1.0.0</Text>
           </View>
         </View>
 
