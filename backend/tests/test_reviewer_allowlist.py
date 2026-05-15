@@ -158,3 +158,72 @@ def test_seed_reviewer_demo_route_creates_six_stops(reviewer_email):
             assert d["name"].startswith("Demo · ")
     finally:
         sync_db.stops.delete_many({"user_id": uid})
+
+
+# ── /api/auth/reviewer-login — Google-less login for Play Store reviewers ──
+
+
+def test_reviewer_login_happy_path(backend_alive, reviewer_email):
+    """Valid email + passcode → 200 with a usable session_token.
+    Token must be accepted by /auth/me and /billing/status."""
+    passcode = _read_env_value("REVIEWER_PASSCODE")
+    if not passcode:
+        pytest.skip("REVIEWER_PASSCODE not configured")
+
+    client = pymongo.MongoClient("mongodb://localhost:27017")
+    db = client["test_database"]
+    # Pre-clean — keep the test independent of leftovers from prior runs.
+    db.users.delete_many({"email": reviewer_email})
+    db.user_sessions.delete_many({"user_id": {"$regex": "^user_"}, "session_token": {"$regex": "^rvw_"}})
+
+    try:
+        r = requests.post(
+            f"{API}/auth/reviewer-login",
+            json={"email": reviewer_email, "passcode": passcode},
+            timeout=5,
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["email"] == reviewer_email
+        assert body["session_token"].startswith("rvw_")
+        assert body["user_id"].startswith("user_")
+
+        # Token immediately works for downstream endpoints.
+        token = body["session_token"]
+        h = {"Authorization": f"Bearer {token}"}
+        me = requests.get(f"{API}/auth/me", headers=h, timeout=5)
+        assert me.status_code == 200, me.text
+        status_r = requests.get(f"{API}/billing/status", headers=h, timeout=5)
+        assert status_r.status_code == 200
+        assert status_r.json()["pro"] is True
+
+        # First login seeded 6 demo stops.
+        seeded = list(db.stops.find({"user_id": body["user_id"]}, {"_id": 0}))
+        assert len(seeded) == 6
+    finally:
+        db.users.delete_many({"email": reviewer_email})
+        db.user_sessions.delete_many({"session_token": {"$regex": "^rvw_"}})
+        db.stops.delete_many({"user_id": {"$regex": "^user_"}, "name": {"$regex": "^Demo · "}})
+
+
+def test_reviewer_login_rejects_wrong_passcode(backend_alive, reviewer_email):
+    r = requests.post(
+        f"{API}/auth/reviewer-login",
+        json={"email": reviewer_email, "passcode": "definitely-wrong"},
+        timeout=5,
+    )
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid reviewer credentials"
+
+
+def test_reviewer_login_rejects_non_allowlisted_email(backend_alive):
+    passcode = _read_env_value("REVIEWER_PASSCODE")
+    if not passcode:
+        pytest.skip("REVIEWER_PASSCODE not configured")
+    r = requests.post(
+        f"{API}/auth/reviewer-login",
+        json={"email": "imposter@example.com", "passcode": passcode},
+        timeout=5,
+    )
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid reviewer credentials"

@@ -272,6 +272,103 @@ async def get_me(request: Request):
     return current_user
 
 
+# Passcode for the no-Google reviewer-login endpoint. Strong random value
+# set in backend/.env. Empty/unset disables the endpoint entirely (503).
+_REVIEWER_PASSCODE = _auth_os.environ.get("REVIEWER_PASSCODE", "")
+
+
+class ReviewerLoginRequest(BaseModel):
+    email: str
+    passcode: str
+
+
+@router.post("/auth/reviewer-login")
+async def reviewer_login(body: ReviewerLoginRequest, response: Response):
+    """No-Google sign-in for Google Play Store reviewers.
+
+    Bypasses the Emergent → Google OAuth round-trip so reviewers don't
+    need a captcha-walled Gmail account during app review. Gated by:
+
+    1. `REVIEWER_PASSCODE` env var must be set (no env, no endpoint).
+    2. `email` must be in `REVIEWER_EMAILS` (the same allowlist used by
+       `routes/billing.py` to grant the Pro paywall bypass).
+    3. `passcode` must match `REVIEWER_PASSCODE` exactly.
+
+    Creates the user record + session_token + (on first login) the
+    Sydney demo route. Returns the same shape as `/auth/session` so the
+    frontend `AuthContext.login` flow can consume it without branching.
+    """
+    from server import db  # noqa: WPS433
+
+    if not _REVIEWER_PASSCODE:
+        raise HTTPException(
+            status_code=503,
+            detail="Reviewer login not configured (REVIEWER_PASSCODE unset).",
+        )
+
+    email = (body.email or "").strip().lower()
+    if email not in _REVIEWER_EMAILS:
+        # Same 401 message for "wrong email" + "wrong passcode" so a
+        # random caller can't enumerate the allowlist.
+        raise HTTPException(status_code=401, detail="Invalid reviewer credentials")
+    if body.passcode != _REVIEWER_PASSCODE:
+        raise HTTPException(status_code=401, detail="Invalid reviewer credentials")
+
+    existing_user = await db.users.find_one({"email": email}, {"_id": 0})
+    if existing_user:
+        user_id = existing_user["user_id"]
+        name = existing_user.get("name") or "Play Reviewer"
+        picture = existing_user.get("picture")
+    else:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        name = "Play Reviewer"
+        picture = None
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "created_at": datetime.now(timezone.utc),
+        })
+        # First-login demo seed — same idempotent helper as /auth/session.
+        try:
+            await _seed_reviewer_demo_route(db, user_id)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "Failed to seed reviewer demo route for user_id=%s", user_id,
+            )
+
+    # Mint a fresh 7-day session token. Format mirrors the Emergent
+    # session_token (opaque hex), so downstream code that just round-trips
+    # the string doesn't care that it didn't come from Google.
+    session_token = f"rvw_{uuid.uuid4().hex}{uuid.uuid4().hex}"
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.user_sessions.insert_one({
+        "user_id": user_id,
+        "session_token": session_token,
+        "expires_at": expires_at,
+        "created_at": datetime.now(timezone.utc),
+    })
+
+    response.set_cookie(
+        key="session_token",
+        value=session_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=7 * 24 * 60 * 60,
+    )
+
+    return {
+        "user_id": user_id,
+        "email": email,
+        "name": name,
+        "picture": picture,
+        "session_token": session_token,
+    }
+
+
 @router.post("/auth/logout")
 async def logout(request: Request, response: Response):
     from server import db, get_session_from_request

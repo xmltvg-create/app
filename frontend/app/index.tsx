@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Platform,
   Alert,
+  TextInput,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
@@ -49,9 +50,57 @@ const COLOR = {
 };
 
 export default function LoginScreen() {
-  const { user, loading, login } = useAuth();
+  const { user, loading, login, loginAsReviewer } = useAuth();
   const router = useRouter();
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Reviewer login: opens an Alert.prompt on iOS / a plain prompt on
+  // web. On Android RN's Alert has no prompt, so we use a tiny inline
+  // controlled passcode flow via React state.
+  const [reviewerPrompt, setReviewerPrompt] = useState(false);
+  const [reviewerPasscode, setReviewerPasscode] = useState('');
+
+  const submitReviewerLogin = async (passcode: string) => {
+    const code = (passcode || '').trim();
+    if (!code) return;
+    try {
+      setAuthLoading(true);
+      await loginAsReviewer('routedreviewer@gmail.com', code);
+      // success → useEffect router.replace('/(tabs)') kicks in
+    } catch (e: any) {
+      Alert.alert(
+        'Reviewer login failed',
+        e?.detail || e?.message || 'Invalid passcode.',
+      );
+    } finally {
+      setAuthLoading(false);
+      setReviewerPasscode('');
+      setReviewerPrompt(false);
+    }
+  };
+
+  const openReviewerPrompt = () => {
+    if (Platform.OS === 'ios') {
+      // iOS Alert.prompt — secure text entry, single tap to submit.
+      // @ts-ignore — Alert.prompt is iOS-only in RN typings.
+      Alert.prompt(
+        'Play Store reviewer login',
+        'Enter the review passcode (no Google account needed).',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Sign in',
+            onPress: (val?: string) => submitReviewerLogin(val || ''),
+          },
+        ],
+        'secure-text',
+      );
+      return;
+    }
+    // Android / web → show an inline controlled prompt via state.
+    setReviewerPasscode('');
+    setReviewerPrompt(true);
+  };
 
   // Dedupe guard: a session_id from Emergent auth is one-shot. If two handlers
   // (WebBrowser result + Linking listener) both deliver the same URL, the
@@ -331,6 +380,14 @@ export default function LoginScreen() {
           >
             <Text style={styles.tertiaryText}>See live solver benchmarks →</Text>
           </Pressable>
+          <Pressable
+            data-testid="reviewer-login-link"
+            onPress={openReviewerPrompt}
+            style={styles.tertiary}
+            hitSlop={8}
+          >
+            <Text style={styles.tertiaryTextFaint}>Play Store reviewer? Tap to sign in</Text>
+          </Pressable>
         </Animated.View>
       </View>
 
@@ -346,6 +403,47 @@ export default function LoginScreen() {
         <View style={styles.footerSep} />
         <Text style={styles.footerText}>v2026.04 · BUILD STABLE</Text>
       </Animated.View>
+
+      {/* Reviewer passcode prompt — Android/web only. iOS uses
+          Alert.prompt() because it has native secure-text-entry. */}
+      {reviewerPrompt && (
+        <View style={styles.reviewerOverlay} data-testid="reviewer-login-modal">
+          <View style={styles.reviewerCard}>
+            <Text style={styles.reviewerTitle}>Play Store reviewer sign-in</Text>
+            <Text style={styles.reviewerBody}>
+              Enter the review passcode shared in the Play Console
+              "App access" form. No Google account is required.
+            </Text>
+            <TextInput
+              data-testid="reviewer-passcode-input"
+              value={reviewerPasscode}
+              onChangeText={setReviewerPasscode}
+              placeholder="Passcode"
+              placeholderTextColor={COLOR.textFaint}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.reviewerInput}
+            />
+            <View style={styles.reviewerRow}>
+              <Pressable
+                data-testid="reviewer-cancel-btn"
+                onPress={() => { setReviewerPrompt(false); setReviewerPasscode(''); }}
+                style={styles.reviewerBtn}
+              >
+                <Text style={styles.reviewerBtnText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                data-testid="reviewer-submit-btn"
+                onPress={() => submitReviewerLogin(reviewerPasscode)}
+                style={[styles.reviewerBtn, styles.reviewerBtnPrimary]}
+              >
+                <Text style={styles.reviewerBtnText}>Sign in</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -653,6 +751,74 @@ const styles = StyleSheet.create({
     color: COLOR.textFaint,
     fontSize: 12.5,
     letterSpacing: 0.4,
+  },
+  tertiaryTextFaint: {
+    color: COLOR.textFaint,
+    fontSize: 11,
+    letterSpacing: 0.4,
+    opacity: 0.7,
+  },
+
+  reviewerOverlay: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    zIndex: 50,
+  },
+  reviewerCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: COLOR.bg2,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLOR.hairline,
+    padding: 22,
+    gap: 14,
+  },
+  reviewerTitle: {
+    color: COLOR.text,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  reviewerBody: {
+    color: COLOR.textDim,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  reviewerInput: {
+    backgroundColor: COLOR.bg0,
+    borderWidth: 1,
+    borderColor: COLOR.hairline,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: COLOR.text,
+    fontSize: 14,
+    letterSpacing: 0.4,
+  },
+  reviewerRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  reviewerBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+  },
+  reviewerBtnPrimary: {
+    backgroundColor: COLOR.accent,
+  },
+  reviewerBtnText: {
+    color: COLOR.text,
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
 
   footer: {

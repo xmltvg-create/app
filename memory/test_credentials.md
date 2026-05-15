@@ -17,7 +17,34 @@
 ## 🎬 Reviewer / Test Account (Google Play submission)
 
 **Account:** `routedreviewer@gmail.com`
-**Password:** *(set this when you create the account — store in your password manager only)*
+**Password:** *(only needed if reviewer uses Google Sign-In — set it
+when you create the Gmail account and store in your password manager)*
+
+### 🚀 No-Google reviewer login (recommended for Play Store)
+
+The login screen has a discreet **"Play Store reviewer? Tap to sign in"**
+link below the benchmarks link. Tapping it opens a passcode prompt —
+**no Google account required** (bypasses the captcha/lockout risk
+Google reviewers commonly hit on unfamiliar Gmail accounts).
+
+**Reviewer passcode (live in `backend/.env` as `REVIEWER_PASSCODE`):**
+```
+pwdBOwfl01Mydp_MXG2Qmwh96VzhyS8c
+```
+
+Backend endpoint: `POST /api/auth/reviewer-login` with body
+`{"email": "routedreviewer@gmail.com", "passcode": "<above>"}`.
+Returns a 7-day session token (prefixed `rvw_`) that downstream APIs
+accept identically to a Google-issued token. Disabled entirely if
+`REVIEWER_PASSCODE` is unset (returns 503).
+
+To rotate the passcode:
+```bash
+# backend/.env
+REVIEWER_PASSCODE=<new-strong-secret>
+sudo supervisorctl restart backend
+```
+Then update the Play Console "App access" form with the new value.
 
 The reviewer email is added to `REVIEWER_EMAILS` env var in `backend/.env`,
 which:

@@ -31,6 +31,13 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   login: (sessionId: string) => Promise<void>;
+  /** No-Google sign-in for Google Play Store reviewers. Posts the
+   *  reviewer email + passcode to `/api/auth/reviewer-login`, which
+   *  validates against the `REVIEWER_EMAILS` allowlist + `REVIEWER_PASSCODE`
+   *  env var, then mints a 7-day session token (same shape as the
+   *  Google OAuth path). Throws on 401/503 so the caller can surface
+   *  the failure inside the passcode prompt. */
+  loginAsReviewer: (email: string, passcode: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Re-runs the Emergent Google OAuth flow in-place (single browser tap)
    *  to re-issue an expired session_token. Returns true if the user came
@@ -222,6 +229,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /**
+   * No-Google reviewer login. Posts (email, passcode) to the backend,
+   * which validates both against the `REVIEWER_EMAILS` allowlist + the
+   * `REVIEWER_PASSCODE` env var, mints a fresh 7-day session_token, and
+   * (on first login) seeds the demo Sydney route. Mirrors the cookie
+   * + AsyncStorage handling of `login()` so downstream screens treat
+   * the reviewer session identically to a Google session.
+   */
+  const loginAsReviewer = async (email: string, passcode: string) => {
+    try {
+      setLoading(true);
+      const response = await fetch(`${BACKEND_URL}/api/auth/reviewer-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, passcode }),
+      });
+
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const j = await response.json();
+          detail = typeof j?.detail === 'string' ? j.detail : '';
+        } catch { /* ignore */ }
+        const e: any = new Error(
+          `Reviewer login failed (HTTP ${response.status}): ${detail}`,
+        );
+        e.status = response.status;
+        e.detail = detail;
+        throw e;
+      }
+
+      const userData = await response.json();
+      await AsyncStorage.setItem('session_token', userData.session_token);
+      setUser(userData);
+    } catch (error) {
+      console.error('Reviewer login error:', error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const logout = async () => {
     try {
       const token = await AsyncStorage.getItem('session_token');
@@ -242,7 +291,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, reconnect, reconnecting }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, loginAsReviewer, logout, reconnect, reconnecting }}
+    >
       {children}
     </AuthContext.Provider>
   );
