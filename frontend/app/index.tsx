@@ -183,11 +183,19 @@ export default function LoginScreen() {
       const detail: string = (typeof error?.detail === 'string' && error.detail)
         ? error.detail
         : (error?.message || 'unknown error');
-      const debugLine = status ? `\n\nDebug (HTTP ${status}): ${detail}` : `\n\nDebug: ${detail}`;
-      Alert.alert(
-        'Sign-in failed',
-        `We could not complete the sign-in. Please tap "Continue with Google" again.${debugLine}`,
-      );
+        
+      if (status === 403 && detail.includes('waitlist')) {
+        Alert.alert(
+          'Join the Waitlist',
+          'Signups are currently disabled for closed beta. We have automatically added your Google email to the waitlist, and we will notify you when Phase 2 opens!'
+        );
+      } else {
+        const debugLine = status ? `\n\nDebug (HTTP ${status}): ${detail}` : `\n\nDebug: ${detail}`;
+        Alert.alert(
+          'Sign-in failed',
+          `We could not complete the sign-in. Please tap "Continue with Google" again.${debugLine}`,
+        );
+      }
     } finally {
       inFlightRef.current = null;
       setAuthLoading(false);

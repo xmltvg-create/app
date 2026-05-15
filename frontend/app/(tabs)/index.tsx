@@ -3490,7 +3490,7 @@ export default function RouteScreen() {
           style={[
             styles.clusterWarningsWrap,
             {
-              top: insets.top + ((!isOnline || queuedCount > 0) ? 38 : 8),
+              bottom: insets.bottom + 30,
             },
           ]}
         >
@@ -4479,11 +4479,8 @@ const styles = StyleSheet.create({
   clusterWarningsWrap: {
     position: 'absolute',
     // Wrap is full-width. The banner children skip the chevron column via
-    // the wrap's `paddingLeft: 56` (sidebar collapsed width). When the
-    // sidebar is open at 320 px the banner overlays the sidebar — that's
-    // intentional, since the banner has a higher zIndex (9000 > sidebar's
-    // 10) and is more important to surface than the sidebar contents
-    // during the moments cluster warnings are firing.
+    // the wrap's `paddingLeft: 56` (sidebar collapsed width).
+    // Positioned at the bottom of the screen to avoid overlaying top header buttons.
     left: 0, right: 0,
     paddingLeft: 56,
     zIndex: 9000,

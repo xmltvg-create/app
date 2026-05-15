@@ -202,9 +202,26 @@ async def exchange_session(request: Request, response: Response):
 
     if SIGNUPS_DISABLED and not existing_user:
         logger.warning(f"Blocked signup attempt from: {session_data.email}")
+        
+        # Auto-add to waitlist
+        try:
+            waitlist_entry = {
+                "email": session_data.email,
+                "name": getattr(session_data, "name", ""),
+                "created_at": datetime.now(timezone.utc),
+                "source": "google_login_gate"
+            }
+            await db.waitlist.update_one(
+                {"email": session_data.email}, 
+                {"$setOnInsert": waitlist_entry}, 
+                upsert=True
+            )
+        except Exception as e:
+            logger.error(f"Failed to add to waitlist: {e}")
+
         raise HTTPException(
             status_code=403,
-            detail="Signups are currently disabled. Please contact the administrator.",
+            detail="Signups are currently disabled. You have been added to the waitlist.",
         )
 
     if ALLOWED_USERS and session_data.email not in ALLOWED_USERS:
