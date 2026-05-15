@@ -24,12 +24,25 @@ logger = logging.getLogger("server")
 router = APIRouter()
 
 # ── Access policy ────────────────────────────────────────────────────────
-# Only these emails can sign in. Empty list = allow all.
-ALLOWED_USERS: List[str] = [
-    "xmltvg@gmail.com",
-]
-# If True, existing users can still log in but new signups are blocked.
-SIGNUPS_DISABLED = True
+# Public Google Play launch: signups are now OPEN. Anyone with a Google
+# account can sign in, no allowlist gating. Backend env vars still let
+# us re-close the gate quickly if abuse appears post-launch:
+#   ALLOWED_USERS_CSV   — comma-separated emails. If set, only these
+#                         emails can sign in (overrides open mode).
+#   SIGNUPS_DISABLED    — if "true", existing users can sign in but
+#                         no new accounts are created.
+#
+# Default = open. Reviewer emails are auto-Pro via routes/billing.py
+# (REVIEWER_EMAILS env var) — they don't need a separate gate here.
+import os as _auth_os
+
+_allowed_csv = _auth_os.environ.get("ALLOWED_USERS_CSV", "").strip()
+ALLOWED_USERS: List[str] = (
+    [e.strip().lower() for e in _allowed_csv.split(",") if e.strip()]
+    if _allowed_csv
+    else []  # empty = allow all
+)
+SIGNUPS_DISABLED = _auth_os.environ.get("SIGNUPS_DISABLED", "false").lower() == "true"
 
 
 class SessionDataResponse(BaseModel):

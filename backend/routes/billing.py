@@ -91,6 +91,16 @@ STRIPE_CHECKOUT_CANCEL_URL = os.environ.get(
 _admin_csv = os.environ.get("STRIPE_ADMIN_USER_IDS", "")
 ADMIN_USER_IDS = {u.strip() for u in _admin_csv.split(",") if u.strip()}
 
+# Reviewer allowlist — comma-separated EMAILS that bypass the paywall.
+# Use this for Google Play reviewers and any app-review tester accounts.
+# Email-based (not user_id) because the reviewer's user_id isn't known
+# until they sign in once via Google OAuth.
+#
+# Example value in backend/.env:
+#   REVIEWER_EMAILS=routedreviewer@gmail.com,playreviewer@example.com
+_reviewer_csv = os.environ.get("REVIEWER_EMAILS", "")
+REVIEWER_EMAILS = {e.strip().lower() for e in _reviewer_csv.split(",") if e.strip()}
+
 # Statuses that count as "Pro" (full access). past_due users get a few
 # days of grace from Stripe before status flips to canceled, and we
 # defer to Stripe's lifecycle — we don't yank access mid-shift.
@@ -179,6 +189,8 @@ async def require_pro(request: Request):
     current_user = await get_current_user(request)
     if current_user.user_id in ADMIN_USER_IDS:
         return current_user
+    if (current_user.email or "").lower() in REVIEWER_EMAILS:
+        return current_user
     sub = await _get_subscription(db, current_user.user_id)
     if sub and sub.get("status") in _PRO_STATUSES:
         return current_user
@@ -213,9 +225,10 @@ async def get_billing_status(request: Request):
 
     sub = await _get_subscription(db, current_user.user_id)
     is_admin = current_user.user_id in ADMIN_USER_IDS
+    is_reviewer = (current_user.email or "").lower() in REVIEWER_EMAILS
 
-    # Even if no subscription exists yet, admins get pro=True.
-    pro = is_admin or (sub is not None and sub.get("status") in _PRO_STATUSES)
+    # Even if no subscription exists yet, admins/reviewers get pro=True.
+    pro = is_admin or is_reviewer or (sub is not None and sub.get("status") in _PRO_STATUSES)
 
     return SubscriptionStatusResponse(
         pro=pro,
