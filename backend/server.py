@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, UploadFile, File, Form, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -9524,6 +9524,63 @@ async def get_building_tile_metadata():
 # Include router
 app.include_router(api_router)
 
+
+# ─────────────────────────────────────────────────────────────────────────
+# Public legal pages (NO /api prefix — these are user-facing URLs that Play
+# Console / users open in their browser, not API endpoints)
+# ─────────────────────────────────────────────────────────────────────────
+#
+# Why served from the backend: keeps the legal copy on a stable, SSL'd
+# URL under our control (no separate GitHub Pages / Netlify hosting),
+# and lets us update the policy by editing one file in this repo.
+#
+# The HTML lives at /app/frontend/public/privacy-policy.html — the same
+# file referenced by Play Console and the in-app Privacy & Terms screen.
+# Read at request time (not startup) so a `git pull` propagates instantly
+# without a backend restart.
+
+_PRIVACY_POLICY_PATH = ROOT_DIR.parent / "frontend" / "public" / "privacy-policy.html"
+
+
+def _read_privacy_policy() -> str:
+    """Read the privacy policy HTML. Returns a graceful 503 stub if the
+    file is missing (shouldn't happen, but better than a 500 traceback)."""
+    try:
+        return _PRIVACY_POLICY_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return (
+            "<!doctype html><html><body style='font-family:sans-serif;padding:2rem'>"
+            "<h1>Privacy Policy</h1>"
+            "<p>Temporarily unavailable. Email "
+            "<a href='mailto:xmltvg@gmail.com'>xmltvg@gmail.com</a> for a copy.</p>"
+            "</body></html>"
+        )
+
+
+@app.get("/privacy", include_in_schema=False)
+@app.get("/privacy-policy", include_in_schema=False)
+@app.get("/privacy-policy.html", include_in_schema=False)
+async def privacy_policy_page():
+    """Serve the privacy policy HTML at three URL spellings (Play Console,
+    in-app, and human-friendly). Cached for 5 min so the CDN can absorb
+    crawler traffic; legal pages rarely change but the file is the
+    source of truth so we don't want minutes of stale content."""
+    return HTMLResponse(
+        content=_read_privacy_policy(),
+        headers={
+            "Cache-Control": "public, max-age=300, s-maxage=300",
+            "X-Robots-Tag": "index, follow",
+        },
+    )
+
+
+@app.get("/terms", include_in_schema=False)
+async def terms_redirect():
+    """Terms summary currently lives inside the privacy policy doc.
+    Reserved for a future standalone Terms file."""
+    return HTMLResponse(content=_read_privacy_policy())
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -9609,7 +9666,6 @@ async def shutdown_db_client():
         logger.error(f"Error during shutdown: {str(e)}")
 
 # Root-level probe endpoint for platforms that check GET / directly.
-from fastapi.responses import HTMLResponse
 @app.get("/api/test-clusters")
 async def test_clusters_page():
     import os
