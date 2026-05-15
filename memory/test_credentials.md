@@ -25,6 +25,10 @@ which:
 - Bypasses the `require_pro` paywall on heavy optimization endpoints
 - Shows `pro=true` in `/api/billing/status` so the UI doesn't show
   paywall banners
+- **First sign-in seeds 6 demo Sydney stops** (Opera House, QVB,
+  Surry Hills, Newtown, Bondi, Darling Harbour) so the reviewer can
+  immediately tap **Optimize Route** without manual entry. Seeding is
+  idempotent — re-logging-in won't duplicate the stops.
 
 To add another reviewer (e.g. for an updated submission):
 ```bash

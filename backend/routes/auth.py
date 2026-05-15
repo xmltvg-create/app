@@ -44,6 +44,101 @@ ALLOWED_USERS: List[str] = (
 )
 SIGNUPS_DISABLED = _auth_os.environ.get("SIGNUPS_DISABLED", "false").lower() == "true"
 
+# Reviewer allowlist (mirrors REVIEWER_EMAILS in routes/billing.py). Used here
+# only to decide whether to seed a demo route the first time the account
+# signs in — the actual paywall bypass lives in billing.py.
+_reviewer_csv = _auth_os.environ.get("REVIEWER_EMAILS", "")
+_REVIEWER_EMAILS = {e.strip().lower() for e in _reviewer_csv.split(",") if e.strip()}
+
+
+# Sydney CBD / inner-suburb landmarks used as demo stops for Google Play
+# reviewers. Coordinates verified manually (no live geocoding required so
+# the seed is offline-safe even when Mapbox is rate-limited). Six stops
+# is the smallest sample that still produces a meaningful optimized route
+# (>3 stops triggers the full OR-Tools pipeline rather than the trivial
+# 2-point shortcut).
+_REVIEWER_DEMO_STOPS = [
+    {
+        "address": "Sydney Opera House, Bennelong Point, Sydney NSW 2000",
+        "name": "Demo · Opera House",
+        "latitude": -33.8568,
+        "longitude": 151.2153,
+        "suburb": "Sydney",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+    {
+        "address": "Queen Victoria Building, 455 George St, Sydney NSW 2000",
+        "name": "Demo · QVB",
+        "latitude": -33.8716,
+        "longitude": 151.2068,
+        "suburb": "Sydney",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+    {
+        "address": "100 Crown St, Surry Hills NSW 2010",
+        "name": "Demo · Surry Hills Cafe",
+        "latitude": -33.8839,
+        "longitude": 151.2127,
+        "suburb": "Surry Hills",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+    {
+        "address": "240 King St, Newtown NSW 2042",
+        "name": "Demo · Newtown Hub",
+        "latitude": -33.8961,
+        "longitude": 151.1797,
+        "suburb": "Newtown",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+    {
+        "address": "Campbell Parade, Bondi Beach NSW 2026",
+        "name": "Demo · Bondi Beach",
+        "latitude": -33.8915,
+        "longitude": 151.2767,
+        "suburb": "Bondi Beach",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+    {
+        "address": "1-25 Harbour St, Sydney NSW 2000",
+        "name": "Demo · Darling Harbour",
+        "latitude": -33.8737,
+        "longitude": 151.1996,
+        "suburb": "Sydney",
+        "notes": "Reviewer demo stop — feel free to delete.",
+    },
+]
+
+
+async def _seed_reviewer_demo_route(db, user_id: str) -> None:
+    """Insert the demo stops for a brand-new reviewer account so the
+    Google Play reviewer sees a working route immediately on first
+    sign-in. Idempotent: skips if any stop already exists for the user.
+    """
+    existing = await db.stops.find_one({"user_id": user_id}, {"_id": 0, "id": 1})
+    if existing:
+        return  # account already has stops; don't double-seed.
+
+    now = datetime.now(timezone.utc)
+    docs = []
+    for order, demo in enumerate(_REVIEWER_DEMO_STOPS):
+        docs.append({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "address": demo["address"],
+            "name": demo["name"],
+            "suburb": demo["suburb"],
+            "latitude": demo["latitude"],
+            "longitude": demo["longitude"],
+            "priority": "medium",
+            "notes": demo["notes"],
+            "delivery_status": "pending",
+            "completed": False,
+            "order": order,
+            "created_at": now,
+        })
+    await db.stops.insert_many(docs)
+    logger.info("Seeded %d demo stops for reviewer user_id=%s", len(docs), user_id)
+
 
 class SessionDataResponse(BaseModel):
     id: str
@@ -131,6 +226,17 @@ async def exchange_session(request: Request, response: Response):
             "picture": session_data.picture,
             "created_at": datetime.now(timezone.utc),
         })
+        # Google Play reviewer accounts get a pre-seeded Sydney CBD demo
+        # route so the reviewer can immediately verify optimization/ML
+        # without manually adding stops. Idempotent + no-op for everyone
+        # else.
+        if session_data.email.lower() in _REVIEWER_EMAILS:
+            try:
+                await _seed_reviewer_demo_route(db, user_id)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Failed to seed reviewer demo route for user_id=%s", user_id,
+                )
 
     expires_at = datetime.now(timezone.utc) + timedelta(days=7)
     await db.user_sessions.insert_one({

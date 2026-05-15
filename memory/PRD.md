@@ -1,3 +1,41 @@
+## 2026-05-15 — Google Play reviewer allowlist + demo route seeding (P0)
+
+- [x] **Goal**: Let Google Play reviewers test gated Pro features (ML,
+  Telemetry, heavy optimization) without paying Stripe. Pre-seed a
+  visible route on their first sign-in so reviewers can immediately
+  verify the "Optimize Route" pipeline.
+
+- [x] **Implementation**:
+  - `routes/billing.py` already exposed a `REVIEWER_EMAILS` env-var
+    allowlist that bypasses `require_pro` and flips `pro=true` in
+    `/api/billing/status`. Verified end-to-end (this commit adds tests).
+  - `backend/.env`: `REVIEWER_EMAILS=routedreviewer@gmail.com`.
+  - `routes/auth.py`: new `_seed_reviewer_demo_route(db, user_id)`
+    helper. Inserts 6 hard-coded Sydney CBD/inner-suburb stops (Opera
+    House, QVB, Surry Hills cafe, Newtown, Bondi, Darling Harbour).
+    Idempotent — skipped if the user already has any stops.
+  - `routes/auth.py::exchange_session`: when a brand-new user record
+    is created AND `email ∈ REVIEWER_EMAILS`, seed the demo route.
+    Wrapped in try/except so a seed failure never blocks login.
+
+- [x] **Tests** — 3 new in `tests/test_reviewer_allowlist.py`:
+  - `/billing/status` → `pro=true`, `is_admin=false`, no sub doc.
+  - `/optimize/jobs` → 202 Accepted (bypasses 402 paywall).
+  - `_seed_reviewer_demo_route` inserts 6 contiguous-order stops with
+    Sydney-region coordinates AND is idempotent on a second call.
+  - All 9 existing `test_billing.py` tests still green (no regressions).
+
+- [x] **Docs**: `/app/memory/test_credentials.md` updated with reviewer
+  account details (email, paste-ready Play Console "App access" form,
+  and the demo-seeding behaviour callout).
+
+- [ ] **Next**: User must rebuild AAB/APK for `com.routedopt.app` via
+  EAS and deploy the backend natively so `/privacy` and `/terms`
+  routes serve from the production URL during Play Store review.
+
+---
+
+
 # RouTeD — Product Requirements Document
 
 ## 2026-05-13 — Phase 2 ML auto-snap: pin placement uses corrected centroid
