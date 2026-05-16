@@ -3488,6 +3488,10 @@ def _run_inner_algorithm(
             time_limit_ms = max(1000, time_limit * 1000)
             indices = ortools_tsp_solve(matrix, depot=start_index, time_limit_ms=time_limit_ms)
             result = [stops[i] for i in indices]
+        elif algorithm == "pyvrp" and PYVRP_AVAILABLE:
+            pyvrp_seconds = max(1.0, min(2.0, len(stops) * 0.05))
+            indices = pyvrp_tsp_solve(matrix, depot=start_index, time_limit_seconds=pyvrp_seconds)
+            result = [stops[i] for i in indices]
         elif algorithm == "alns":
             try:
                 result = alns_hybrid_optimize(stops, matrix, start_index=start_index, time_limit_seconds=time_limit)

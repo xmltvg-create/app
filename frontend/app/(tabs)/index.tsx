@@ -849,7 +849,7 @@ export default function RouteScreen() {
       } catch { /* ignore */ }
       const hostLine = host ? `\n\nAPI: ${host}` : '';
       Alert.alert(
-        isAuth ? 'Session expired' : 'Optimization failed',
+        isAuth ? 'Session expired' : (lastErr?.status === 402 ? 'Pro required' : 'Optimization failed'),
         isAuth
           ? `Your sign-in expired. Please log out and sign back in to continue.${hostLine}`
           : (lastErr?.message
