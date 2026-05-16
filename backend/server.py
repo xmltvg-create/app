@@ -9483,6 +9483,16 @@ from routes.billing import (
 )
 api_router.include_router(billing_router)
 
+# ── Waitlist API for Phase 2 rollout gating ──────────────────────────
+# /api/waitlist/{join,status,entries,stats,approve,reject,{id}}. Public
+# join + status endpoints, admin CRUD. When SIGNUPS_DISABLED=true in
+# routes/auth.py, new users are auto-gated through the waitlist.
+from routes.waitlist import (
+    router as waitlist_router,
+    _ensure_waitlist_indexes,
+)
+api_router.include_router(waitlist_router)
+
 _building_tile_db = None
 _TILE_DB_PATH = str(ROOT_DIR.parent / 'tiles' / 'buildings.db')
 
@@ -9641,6 +9651,8 @@ async def startup_db_client():
         # Billing: subscriptions + processed_webhook_events collections.
         # Idempotent; safe to re-run on every cold start.
         await _ensure_billing_indexes(db)
+        # Waitlist: unique email index + status/created_at for admin queries.
+        await _ensure_waitlist_indexes(db)
         logger.info("MongoDB indexes created/verified")
     except Exception as idx_err:
         logger.warning(f"Index creation warning (non-fatal): {idx_err}")

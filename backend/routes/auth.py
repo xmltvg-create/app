@@ -201,28 +201,34 @@ async def exchange_session(request: Request, response: Response):
     existing_user = await db.users.find_one({"email": session_data.email}, {"_id": 0})
 
     if SIGNUPS_DISABLED and not existing_user:
-        logger.warning(f"Blocked signup attempt from: {session_data.email}")
-        
-        # Auto-add to waitlist
-        try:
-            waitlist_entry = {
-                "email": session_data.email,
-                "name": getattr(session_data, "name", ""),
-                "created_at": datetime.now(timezone.utc),
-                "source": "google_login_gate"
-            }
-            await db.waitlist.update_one(
-                {"email": session_data.email}, 
-                {"$setOnInsert": waitlist_entry}, 
-                upsert=True
-            )
-        except Exception as e:
-            logger.error(f"Failed to add to waitlist: {e}")
+        # Check if the user has been approved on the waitlist.
+        from routes.waitlist import is_waitlist_approved, add_to_waitlist
 
-        raise HTTPException(
-            status_code=403,
-            detail="Signups are currently disabled. You have been added to the waitlist.",
-        )
+        approved = False
+        try:
+            approved = await is_waitlist_approved(db, session_data.email)
+        except Exception:
+            logger.exception("Waitlist approval check failed for %s", session_data.email)
+
+        if not approved:
+            logger.warning("Blocked signup (waitlist gate): %s", session_data.email)
+            # Auto-add to waitlist as pending
+            try:
+                await add_to_waitlist(
+                    db,
+                    email=session_data.email,
+                    name=getattr(session_data, "name", ""),
+                    source="google_login_gate",
+                )
+            except Exception:
+                logger.exception("Failed to add %s to waitlist", session_data.email)
+
+            raise HTTPException(
+                status_code=403,
+                detail="Signups are currently closed. You've been added to the waitlist and will be notified when a spot opens.",
+            )
+        # Approved on waitlist — allow signup to proceed.
+        logger.info("Waitlist-approved user signing up: %s", session_data.email)
 
     if ALLOWED_USERS and session_data.email not in ALLOWED_USERS:
         if not existing_user:

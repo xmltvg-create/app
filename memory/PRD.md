@@ -1,3 +1,54 @@
+## 2026-05-16 — Waitlist API & Gate for Phase 2 Rollout (P1)
+
+- [x] **Goal**: Gate new user signups behind a waitlist when
+  `SIGNUPS_DISABLED=true`. Admins can manage the waitlist (approve,
+  reject, delete entries). Approved users are allowed to sign up on
+  their next Google login attempt.
+
+- [x] **Implementation**:
+  - **New module**: `routes/waitlist.py` — full CRUD API:
+    - `POST /api/waitlist/join` — public, email + name submission
+    - `GET /api/waitlist/status?email=` — public, check waitlist status
+    - `GET /api/waitlist/entries?status=` — admin-only, list entries
+    - `GET /api/waitlist/stats` — admin-only, waitlist statistics
+    - `POST /api/waitlist/approve` — admin-only, bulk approve by email
+    - `POST /api/waitlist/reject` — admin-only, bulk reject by email
+    - `DELETE /api/waitlist/{entry_id}` — admin-only, remove entry
+  - **Auth gate upgrade** (`routes/auth.py`): When `SIGNUPS_DISABLED=true`,
+    new users go through waitlist check. If approved → allowed to sign up.
+    If not → auto-added as "pending" and blocked with 403.
+  - **Data model**: `waitlist` collection with unique email index,
+    status (pending/approved/rejected), source tracking, timestamps.
+  - **Admin gating**: Uses `STRIPE_ADMIN_USER_IDS` env var (same as billing).
+  - **Indexes**: Created at server startup alongside billing indexes.
+
+- [x] **Tests** — 14 new in `tests/test_waitlist.py`, all green:
+  - Public join (happy path, idempotent, email validation)
+  - Public status check (found, not found)
+  - Admin CRUD (entries list, filter, stats, approve, reject, delete)
+  - Non-admin 403 on admin endpoints
+  - No regressions: 15 existing auth/billing tests still green.
+
+- [x] **How to activate the waitlist gate**:
+  ```bash
+  # backend/.env
+  SIGNUPS_DISABLED=true
+  sudo supervisorctl restart backend
+  ```
+  New Google sign-ins will be auto-added to the waitlist. Approve via:
+  ```bash
+  curl -X POST /api/waitlist/approve \
+    -H "Authorization: Bearer <admin_token>" \
+    -H "Content-Type: application/json" \
+    -d '{"emails":["user@example.com"]}'
+  ```
+
+- [ ] **Next**: User must redeploy backend for the waitlist API to be
+  live in production. No OTA needed (pure backend change).
+
+---
+
+
 ## 2026-05-15 — Google Play reviewer allowlist + demo route seeding (P0)
 
 - [x] **Goal**: Let Google Play reviewers test gated Pro features (ML,
