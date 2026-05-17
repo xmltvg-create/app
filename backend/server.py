@@ -6,6 +6,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import errno
 import logging
+import traceback
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Literal, Tuple, Sequence
@@ -5045,6 +5046,23 @@ async def optimize_route(
     - genetic: Evolutionary algorithm, best for complex routes
     - clarke_wright: VRP savings algorithm, treats start as depot
     """
+    try:
+        return await _optimize_route_inner(request, current_user)
+    except HTTPException:
+        raise  # Let FastAPI handle 4xx errors (401, 402, 403) cleanly
+    except Exception as e:
+        logger.error("[optimize] Unhandled exception for user=%s algorithm=%s:\n%s",
+                     current_user.user_id, request.algorithm, traceback.format_exc())
+        return JSONResponse(
+            status_code=500,
+            content={"success": False, "error": str(e)},
+        )
+
+
+async def _optimize_route_inner(
+    request: OptimizationRequest = OptimizationRequest(),
+    current_user: User = Depends(get_current_user)
+):
     all_user_stops = await db.stops.find({"user_id": current_user.user_id}, {"_id": 0}).sort("order", 1).to_list(1000)
     completed_stops = [s for s in all_user_stops if s.get("completed")]
     stops = [s for s in all_user_stops if not s.get("completed")]
@@ -6799,11 +6817,11 @@ async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_u
     """Background runner. Writes the resolved JSONResponse-equivalent dict
     (or an error description) into Mongo `optimize_jobs.{job_id}`.
 
-    The wrapped `optimize_route` returns either a plain dict or a
+    The wrapped `_optimize_route_inner` returns either a plain dict or a
     JSONResponse — we coerce both to a serialisable dict so the polling
     endpoint can return it directly without re-running anything."""
     try:
-        result = await optimize_route(request=request, current_user=current_user)
+        result = await _optimize_route_inner(request=request, current_user=current_user)
         if hasattr(result, "body"):
             try:
                 import json as _json_resp
@@ -6818,6 +6836,8 @@ async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_u
                       "finished_at": _dt_jobs.now(_tz_jobs.utc)}},
         )
     except HTTPException as he:
+        logger.error("[optimize/jobs] HTTPException job=%s status=%d:\n%s",
+                     job_id, he.status_code, traceback.format_exc())
         await db.optimize_jobs.update_one(
             {"job_id": job_id},
             {"$set": {"status": "error",
@@ -6825,7 +6845,8 @@ async def _run_optimize_job(job_id: str, request: OptimizationRequest, current_u
                       "finished_at": _dt_jobs.now(_tz_jobs.utc)}},
         )
     except Exception as e:  # noqa: BLE001
-        logger.exception("Optimize job %s crashed", job_id)
+        logger.error("[optimize/jobs] Unhandled crash job=%s:\n%s",
+                     job_id, traceback.format_exc())
         await db.optimize_jobs.update_one(
             {"job_id": job_id},
             {"$set": {"status": "error",
@@ -6862,26 +6883,36 @@ async def create_optimize_job(
     *this* endpoint always replies in <100 ms (pure Mongo insert; the
     TTL+unique indexes are created at app startup, NOT on the hot path).
     """
-    job_id = str(uuid.uuid4())
-    now = _dt_jobs.now(_tz_jobs.utc)
-    await db.optimize_jobs.insert_one({
-        "job_id": job_id,
-        "user_id": current_user.user_id,
-        "status": "running",
-        "started_at": now,
-        "expires_at": now + _td_jobs(seconds=_OPTIMIZE_JOB_TTL_S),
-        "result": None,
-        "error": None,
-    })
-    logger.info("[optimize/jobs] kickoff job_id=%s user=%s", job_id, current_user.user_id)
-    # Fire-and-forget — runner writes back to the same Mongo document.
-    # CRITICAL: hold a strong reference until the runner completes; without
-    # this, GC under memory pressure can silently cancel the task and the
-    # frontend will poll `status: "running"` forever.
-    task = _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
-    _OPTIMIZE_RUNNER_TASKS.add(task)
-    task.add_done_callback(_OPTIMIZE_RUNNER_TASKS.discard)
-    return {"job_id": job_id, "status": "running"}
+    try:
+        job_id = str(uuid.uuid4())
+        now = _dt_jobs.now(_tz_jobs.utc)
+        await db.optimize_jobs.insert_one({
+            "job_id": job_id,
+            "user_id": current_user.user_id,
+            "status": "running",
+            "started_at": now,
+            "expires_at": now + _td_jobs(seconds=_OPTIMIZE_JOB_TTL_S),
+            "result": None,
+            "error": None,
+        })
+        logger.info("[optimize/jobs] kickoff job_id=%s user=%s", job_id, current_user.user_id)
+        # Fire-and-forget — runner writes back to the same Mongo document.
+        # CRITICAL: hold a strong reference until the runner completes; without
+        # this, GC under memory pressure can silently cancel the task and the
+        # frontend will poll `status: "running"` forever.
+        task = _asyncio_jobs.create_task(_run_optimize_job(job_id, request, current_user))
+        _OPTIMIZE_RUNNER_TASKS.add(task)
+        task.add_done_callback(_OPTIMIZE_RUNNER_TASKS.discard)
+        return {"job_id": job_id, "status": "running"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("[optimize/jobs] Kickoff crashed for user=%s:\n%s",
+                     current_user.user_id, traceback.format_exc())
+        return JSONResponse(
+            status_code=500,
+            content={"success": False, "error": f"Optimization kickoff failed: {e}"},
+        )
 
 
 @api_router.get("/optimize/jobs/{job_id}")

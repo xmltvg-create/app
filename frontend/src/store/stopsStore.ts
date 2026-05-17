@@ -729,9 +729,13 @@ export const useStopsStore = create<StopsStore>((set, get) => ({
         let parsed: any = null;
         try {
           parsed = await kickoff.json();
+          // Handle both FastAPI's {"detail": "..."} and our safety-net
+          // {"success": false, "error": "..."} shapes.
           detail = typeof parsed?.detail === 'string'
             ? parsed.detail
-            : (typeof parsed?.detail?.message === 'string' ? parsed.detail.message : '');
+            : (typeof parsed?.detail?.message === 'string'
+                ? parsed.detail.message
+                : (typeof parsed?.error === 'string' ? parsed.error : ''));
         } catch { /* response body wasn't JSON — ignore */ }
         // 402 Payment Required → paywall. Surface a structured error
         // the UI can branch on (push /billing instead of toasting "failed").
