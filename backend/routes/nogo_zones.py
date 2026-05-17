@@ -169,7 +169,14 @@ async def create_nogo_zone_from_point(
     import os
 
     snap_lat, snap_lng = float(payload.lat), float(payload.lng)
-    osrm_url = os.environ.get("OSRM_URL", "http://localhost:5000")
+    # Use the promoted OSRM_URL from server.py (which swaps to
+    # OSRM_URL_PROD on production). Deferred import avoids circular
+    # dependency (server.py imports this module at startup).
+    try:
+        from server import OSRM_URL as _osrm
+        osrm_url = _osrm
+    except ImportError:
+        osrm_url = os.environ.get("OSRM_URL", "http://localhost:5000")
     try:
         import httpx  # noqa: WPS433
         async with httpx.AsyncClient(timeout=2.5) as client:

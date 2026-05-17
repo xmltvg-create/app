@@ -5303,7 +5303,7 @@ async def _optimize_route_inner(
             _straight = apply_nogo_penalty(duration_matrix, stops, _nogo_polygons)
             _osrm_extra = await apply_nogo_penalty_osrm_aware(
                 duration_matrix, stops, _nogo_polygons,
-                osrm_url="http://localhost:5000",
+                osrm_url=OSRM_URL,
             )
             if _straight or _osrm_extra:
                 logger.info(
