@@ -7,6 +7,11 @@ import os
 import errno
 import logging
 import traceback
+
+# Suppress httpx INFO logs that leak Mapbox API keys and other tokens
+# into the server log. Only WARNING+ messages from httpx are useful.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Literal, Tuple, Sequence

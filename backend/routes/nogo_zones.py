@@ -369,7 +369,7 @@ _OSRM_PROBE_RADIUS_KM = 1.5
 # a hung Optimize button: the straight-line stage 1 still catches the
 # majority and the budget caps the worst case.
 _OSRM_PROBE_CONCURRENCY = 32
-_OSRM_PROBE_BUDGET_S = 25.0
+_OSRM_PROBE_BUDGET_S = 60.0
 
 
 def _km_per_degree(lat: float) -> Tuple[float, float]:

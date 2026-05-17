@@ -58,8 +58,8 @@ ADMIN_USER_IDS = {u.strip() for u in _admin_csv.split(",") if u.strip()}
 # for our scale.
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
 _RATE_WINDOW_S = 60  # 1 minute window
-_RATE_LIMIT_JOIN = 5  # max 5 joins per minute per IP
-_RATE_LIMIT_STATUS = 20  # max 20 status checks per minute per IP
+_RATE_LIMIT_JOIN = 15  # max 15 joins per minute per IP
+_RATE_LIMIT_STATUS = 30  # max 30 status checks per minute per IP
 
 
 def _check_rate_limit(request: Request, limit: int) -> None:
