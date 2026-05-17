@@ -50,6 +50,11 @@ LKH_VERSION = "3.0.11"
 LKH_SOURCE_URL = f"http://webhotel4.ruc.dk/~keld/research/LKH-3/LKH-{LKH_VERSION}.tgz"
 LKH_WORK_DIR = "/tmp/lkh-install"
 
+# Lock to prevent concurrent LKH rebuild attempts (multiple threads/restarts)
+_lkh_install_lock = threading.Lock()
+# Track whether we already logged the ENOEXEC warning this process lifetime
+_lkh_enoexec_warned = False
+
 # --- Java 17 -----------------------------------------------------------------
 # Debian-bookworm on arm64 ships openjdk-17 at this path
 JAVA_HOME_CANDIDATES = [
@@ -87,6 +92,7 @@ def _lkh_binary_runnable() -> bool:
     failure mode — anything else (LKH printing its banner, exiting with
     a non-zero status because the input is junk) means the binary runs.
     """
+    global _lkh_enoexec_warned
     if not _lkh_is_installed():
         return False
     try:
@@ -102,28 +108,45 @@ def _lkh_binary_runnable() -> bool:
         # errno 8 == ENOEXEC == "Exec format error". Cached binary is wrong arch.
         import errno as _errno
         if exc.errno in (_errno.ENOEXEC, 8):
-            logger.warning(
-                "[lkh-installer] cached binary at %s is incompatible with this "
-                "CPU arch (errno=ENOEXEC). Triggering rebuild from source.",
-                LKH_BIN_PATH,
-            )
+            if not _lkh_enoexec_warned:
+                _lkh_enoexec_warned = True
+                logger.warning(
+                    "[lkh-installer] cached binary at %s is incompatible with this "
+                    "CPU arch (errno=ENOEXEC). Triggering rebuild from source.",
+                    LKH_BIN_PATH,
+                )
             return False
-        # Anything else (PermissionError, FileNotFoundError) — treat as not runnable
-        # but don't log loudly; the rebuild path will handle it.
         return False
     except subprocess.TimeoutExpired:
-        # Binary started executing — it ran past exec(), just hung waiting for
-        # input. That's a "runs fine" signal for our purposes.
         return True
     except Exception:
-        # Any other failure mode (e.g. broken pipe on a tiny print) still means
-        # the binary executed. Treat as runnable.
         return True
 
 
 def _install_lkh_sync() -> bool:
     if _lkh_is_installed() and _lkh_binary_runnable():
         logger.info("[lkh-installer] runnable binary present at %s — skipping", LKH_BIN_PATH)
+        return True
+
+    # Acquire lock to prevent concurrent rebuild attempts from multiple
+    # threads (server startup check + background installer can race).
+    if not _lkh_install_lock.acquire(blocking=False):
+        logger.info("[lkh-installer] another thread is already compiling — waiting")
+        _lkh_install_lock.acquire()  # block until the other thread finishes
+        _lkh_install_lock.release()
+        # Re-check — the other thread may have succeeded.
+        return _lkh_is_installed() and _lkh_binary_runnable()
+
+    try:
+        return _install_lkh_sync_locked()
+    finally:
+        _lkh_install_lock.release()
+
+
+def _install_lkh_sync_locked() -> bool:
+    """Actual LKH compilation. Caller must hold _lkh_install_lock."""
+    # Re-check after acquiring lock — another thread may have just finished.
+    if _lkh_is_installed() and _lkh_binary_runnable():
         return True
 
     # Either no binary or one that won't exec on this CPU — wipe + recompile.
@@ -156,7 +179,7 @@ def _install_lkh_sync() -> bool:
         logger.info("[lkh-installer] extracting...")
         _run(["tar", "xzf", tarball, "-C", LKH_WORK_DIR], timeout=30)
         logger.info("[lkh-installer] compiling with `make` (~20s)...")
-        _run(["make"], cwd=src_dir, timeout=180)
+        _run(["make"], cwd=src_dir, timeout=360)
 
         compiled = os.path.join(src_dir, "LKH")
         if not os.path.isfile(compiled):

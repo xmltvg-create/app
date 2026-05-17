@@ -84,7 +84,9 @@ if LKH_AVAILABLE:
                 f"LKH binary at {LKH_SOLVER_PATH} present but not runnable "
                 "on this CPU — scheduling rebuild."
             )
-            logging.getLogger(__name__).warning(LKH_IMPORT_ERROR)
+            # _lkh_binary_runnable already logged the ENOEXEC detail once;
+            # just log a short INFO here so the startup sequence is readable.
+            logging.getLogger(__name__).info(LKH_IMPORT_ERROR)
     except Exception:
         # If the runnability probe itself errors out, fall back to the
         # lazy self-disable in lkh_tsp_solve — don't block server startup.
