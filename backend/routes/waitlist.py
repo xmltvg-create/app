@@ -34,7 +34,9 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -47,6 +49,37 @@ router = APIRouter(prefix="/waitlist", tags=["waitlist"])
 # Admin user_ids — same source as billing.py so we have one allowlist.
 _admin_csv = os.environ.get("STRIPE_ADMIN_USER_IDS", "")
 ADMIN_USER_IDS = {u.strip() for u in _admin_csv.split(",") if u.strip()}
+
+
+# ── IP-based rate limiter ─────────────────────────────────────────────
+# Simple in-memory sliding-window rate limiter for public endpoints.
+# Prevents abuse of waitlist join/status (e.g. email enumeration,
+# automated sign-ups). Resets on server restart which is acceptable
+# for our scale.
+_rate_buckets: dict[str, list[float]] = defaultdict(list)
+_RATE_WINDOW_S = 60  # 1 minute window
+_RATE_LIMIT_JOIN = 5  # max 5 joins per minute per IP
+_RATE_LIMIT_STATUS = 20  # max 20 status checks per minute per IP
+
+
+def _check_rate_limit(request: Request, limit: int) -> None:
+    """Raise 429 if the caller exceeds the per-IP rate limit."""
+    ip = request.client.host if request.client else "unknown"
+    key = f"{ip}:{request.url.path}"
+    now = time.monotonic()
+    # Prune expired entries
+    _rate_buckets[key] = [t for t in _rate_buckets[key] if now - t < _RATE_WINDOW_S]
+    if len(_rate_buckets[key]) >= limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many requests. Please wait {_RATE_WINDOW_S}s and try again.",
+        )
+    _rate_buckets[key].append(now)
+
+
+def reset_rate_limits() -> None:
+    """Clear all rate-limit buckets. Used by test fixtures."""
+    _rate_buckets.clear()
 
 
 # ── Pydantic schemas ─────────────────────────────────────────────────
@@ -156,8 +189,9 @@ async def is_waitlist_approved(db, email: str) -> bool:
 
 # ── Public endpoints ──────────────────────────────────────────────────
 @router.post("/join", response_model=WaitlistJoinResponse)
-async def join_waitlist(body: WaitlistJoinRequest):
+async def join_waitlist(body: WaitlistJoinRequest, request: Request):
     """Public: submit an email to join the waitlist."""
+    _check_rate_limit(request, _RATE_LIMIT_JOIN)
     from server import db
 
     entry = await add_to_waitlist(db, body.email, body.name, source="manual_join")
@@ -179,8 +213,9 @@ async def join_waitlist(body: WaitlistJoinRequest):
 
 
 @router.get("/status", response_model=WaitlistStatusResponse)
-async def check_waitlist_status(email: str):
+async def check_waitlist_status(email: str, request: Request):
     """Public: check waitlist status for an email address."""
+    _check_rate_limit(request, _RATE_LIMIT_STATUS)
     from server import db
 
     email_lower = email.strip().lower()

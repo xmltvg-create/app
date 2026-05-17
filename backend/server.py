@@ -430,8 +430,28 @@ async def get_session_from_request(request: Request) -> Optional[UserSession]:
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     
-    if expires_at < datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if expires_at < now:
         return None
+
+    # ── Sliding-window session refresh ────────────────────────────────
+    # If the session is more than halfway to expiry (> 3.5 days old on a
+    # 7-day token), silently extend it by 7 days. This prevents drivers
+    # from getting kicked out mid-shift on day 7 — any active usage
+    # automatically keeps the session alive.
+    _SESSION_LIFETIME = timedelta(days=7)
+    _REFRESH_THRESHOLD = _SESSION_LIFETIME / 2  # 3.5 days
+    remaining = expires_at - now
+    if remaining < _REFRESH_THRESHOLD:
+        new_expiry = now + _SESSION_LIFETIME
+        await db.user_sessions.update_one(
+            {"session_token": session_token},
+            {"$set": {"expires_at": new_expiry}},
+        )
+        logger.info(
+            "[session-refresh] Extended session for user=%s, was %.1fh remaining, new expiry=%s",
+            session.get("user_id"), remaining.total_seconds() / 3600, new_expiry.isoformat(),
+        )
     
     return UserSession(**session)
 
@@ -9707,6 +9727,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ── GZip compression ─────────────────────────────────────────────────
+# Compress responses > 500 bytes. The big win: optimize results for
+# 190 stops (~3 MB JSON) compress to ~300 KB. Drivers on weak 4G
+# get results 8-10× faster, eliminating "Network request failed"
+# timeouts on the final poll.
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 @app.on_event("startup")
 async def startup_db_client():
