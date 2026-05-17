@@ -1387,6 +1387,19 @@ function processMessage(d) {
       window.__pinIconState = window.__pinIconState || {};
       var prevByID = window.__pinIconState;
 
+      // Compute routeConfirmed locally from THIS batch of features, so
+      // late-freight pins are immediately purple even if the separate
+      // setRouteConfirmed message hasn't arrived yet (React child effects
+      // fire before parent effects, so updateStops arrives first).
+      var _localRouteConfirmed = false;
+      (d.features||[]).forEach(function(f) {
+        if (f.properties && typeof f.properties.original_sequence === 'number' && !isNaN(f.properties.original_sequence)) {
+          _localRouteConfirmed = true;
+        }
+      });
+      // Also sync the global flag so setRouteConfirmed repaint is a no-op
+      if (_localRouteConfirmed) window._routeConfirmed = true;
+
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
         var order = f.properties && f.properties.order;
@@ -1395,12 +1408,13 @@ function processMessage(d) {
         //
         //   A. The Lock — locked "original_sequence" (immutable Sharpie
         //      number the driver wrote on the box). Painted RED.
-        //   B. Late Freight — route is confirmed (window._routeConfirmed
-        //      flipped via setRouteConfirmed message) but THIS stop has no
-        //      original_sequence. Painted PURPLE with "★" (Unicode BLACK
-        //      STAR, U+2605) so the driver immediately spots a parcel
-        //      that arrived after lock — never confused with the numeric
-        //      planning-mode labels.
+        //   B. Late Freight — route is confirmed (_localRouteConfirmed
+        //      computed from THIS batch of features, OR the global flag
+        //      window._routeConfirmed set via setRouteConfirmed message)
+        //      but THIS stop has no original_sequence. Painted PURPLE
+        //      with "★" (Unicode BLACK STAR, U+2605) so the driver
+        //      immediately spots a parcel that arrived after lock —
+        //      never confused with the numeric planning-mode labels.
         //   C. Planning-Mode Fallback — route NOT confirmed yet. Show the
         //      proposed drive-order index ("order + 1") so drivers can
         //      review the optimised sequence on the map before pressing
@@ -1410,7 +1424,7 @@ function processMessage(d) {
         if (typeof origSeq === 'number' && !isNaN(origSeq)) {
           label = origSeq;
           ringColor = '#e53e31';   // red — locked Sharpie
-        } else if (window._routeConfirmed === true) {
+        } else if (_localRouteConfirmed || window._routeConfirmed === true) {
           label = '\u2605';        // ★ Unicode BLACK STAR — late freight
           ringColor = '#a855f7';   // purple-500 — late-freight warning
         } else if (typeof order === 'number' && !isNaN(order)) {
