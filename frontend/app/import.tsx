@@ -152,13 +152,30 @@ export default function ImportScreen() {
         } as any);
       }
 
-      const response = await fetch(`${BACKEND_URL}/api/import/preview`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-        },
-        body: formData,
-      });
+      // Timeout-armoured fetch — preview should be fast (<5s for parse).
+      // Without a timeout, a hung connection leaves the user staring at
+      // a spinner forever ("xls import isn't loading").
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+
+      let response: Response;
+      try {
+        response = await fetch(`${BACKEND_URL}/api/import/preview`, {
+          method: 'POST',
+          headers: {
+            ...headers,
+          },
+          body: formData,
+          signal: controller.signal,
+        });
+      } catch (fetchErr: any) {
+        if (fetchErr?.name === 'AbortError') {
+          throw new Error('Upload timed out after 30s. Check your connection and try again.');
+        }
+        throw new Error(`Network error: ${fetchErr?.message || 'Could not reach server'}. Check your internet connection.`);
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
         throw new Error(await extractErrorMessage(response, 'Upload failed'));
@@ -185,7 +202,7 @@ export default function ImportScreen() {
       setStep('mapping');
     } catch (error: any) {
       console.error('Upload error:', error);
-      Alert.alert('Error', error.message || 'Failed to upload file');
+      Alert.alert('Import Error', error.message || 'Failed to upload file. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -231,13 +248,29 @@ export default function ImportScreen() {
       formData.append('mapping', JSON.stringify(cleanMapping));
       formData.append('clear_existing', replaceExisting ? 'true' : 'false');
 
-      const response = await fetch(`${BACKEND_URL}/api/import/process`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-        },
-        body: formData,
-      });
+      // 3-minute timeout — geocoding 190 stops can take 60-120s on production.
+      // Without this, a hung connection shows a spinner forever.
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 180000);
+
+      let response: Response;
+      try {
+        response = await fetch(`${BACKEND_URL}/api/import/process`, {
+          method: 'POST',
+          headers: {
+            ...headers,
+          },
+          body: formData,
+          signal: controller.signal,
+        });
+      } catch (fetchErr: any) {
+        if (fetchErr?.name === 'AbortError') {
+          throw new Error('Import timed out (3 min). Your stops may have been partially imported — check the map.');
+        }
+        throw new Error(`Network error: ${fetchErr?.message || 'Could not reach server'}. Check your internet connection.`);
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
         throw new Error(await extractErrorMessage(response, 'Import failed'));
