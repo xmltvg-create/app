@@ -6927,6 +6927,78 @@ async def get_optimize_job(
     }
 
 
+@api_router.get("/optimize/diagnostics")
+async def optimize_diagnostics(
+    current_user: User = Depends(get_current_user),
+):
+    """Return the last 10 optimize jobs for the calling user.
+
+    Diagnostic endpoint for debugging "optimization keeps failing" reports.
+    Shows job_id, status, algorithm, timing, error detail, and stop count
+    without returning the full (multi-MB) result payload. Accessible from
+    the app or a quick curl from the driver's phone browser.
+    """
+    cursor = db.optimize_jobs.find(
+        {"user_id": current_user.user_id},
+        {
+            "_id": 0,
+            "job_id": 1,
+            "status": 1,
+            "started_at": 1,
+            "finished_at": 1,
+            "error": 1,
+            # Lightweight result summary — NOT the full stops array.
+            "result.algorithm": 1,
+            "result.stop_count": 1,
+            "result.total_distance_km": 1,
+            "result.reasoning": 1,
+        },
+    ).sort("started_at", -1).limit(10)
+    jobs = await cursor.to_list(length=10)
+
+    for j in jobs:
+        # Add elapsed_seconds for quick triage
+        if j.get("started_at") and j.get("finished_at"):
+            try:
+                elapsed = (j["finished_at"] - j["started_at"]).total_seconds()
+                j["elapsed_seconds"] = round(elapsed, 1)
+            except Exception:
+                pass
+        # Flatten result summary
+        if j.get("result"):
+            j["result_summary"] = {
+                "algorithm": j["result"].get("algorithm"),
+                "stop_count": j["result"].get("stop_count"),
+                "total_distance_km": j["result"].get("total_distance_km"),
+                "reasoning": (j["result"].get("reasoning") or "")[:120],
+            }
+            del j["result"]
+        # Convert datetimes to ISO strings for JSON
+        for k in ("started_at", "finished_at"):
+            if j.get(k):
+                try:
+                    j[k] = j[k].isoformat()
+                except Exception:
+                    pass
+
+    # Also include stop count + OSRM status for context
+    stop_count = await db.stops.count_documents({
+        "user_id": current_user.user_id, "completed": False,
+    })
+
+    return {
+        "user_id": current_user.user_id,
+        "pending_stops": stop_count,
+        "osrm_url": OSRM_URL,
+        "osrm_enabled": _osrm_enabled(),
+        "vroom_available": VROOM_AVAILABLE,
+        "pyvrp_available": PYVRP_AVAILABLE,
+        "ortools_available": ORTOOLS_AVAILABLE,
+        "lkh_available": LKH_AVAILABLE,
+        "recent_jobs": jobs,
+    }
+
+
 # ─────────────────────────────────────────────────────────────────────────
 # Build diagnostics — one curl from any browser/phone reveals exactly
 # which code is live on production. Stops the "did the deploy take?"
