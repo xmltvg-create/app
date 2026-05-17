@@ -1391,14 +1391,16 @@ function processMessage(d) {
       // late-freight pins are immediately purple even if the separate
       // setRouteConfirmed message hasn't arrived yet (React child effects
       // fire before parent effects, so updateStops arrives first).
+      // ALSO syncs the global flag so stale true→false transitions work
+      // (e.g. after a fresh XLS import wipes original_sequence).
       var _localRouteConfirmed = false;
       (d.features||[]).forEach(function(f) {
         if (f.properties && typeof f.properties.original_sequence === 'number' && !isNaN(f.properties.original_sequence)) {
           _localRouteConfirmed = true;
         }
       });
-      // Also sync the global flag so setRouteConfirmed repaint is a no-op
-      if (_localRouteConfirmed) window._routeConfirmed = true;
+      // Always sync — ensures stale true is cleared after re-import.
+      window._routeConfirmed = _localRouteConfirmed;
 
       (d.features||[]).forEach(function(f) {
         var origSeq = f.properties && f.properties.original_sequence;
@@ -1424,7 +1426,7 @@ function processMessage(d) {
         if (typeof origSeq === 'number' && !isNaN(origSeq)) {
           label = origSeq;
           ringColor = '#e53e31';   // red — locked Sharpie
-        } else if (_localRouteConfirmed || window._routeConfirmed === true) {
+        } else if (_localRouteConfirmed) {
           label = '\u2605';        // ★ Unicode BLACK STAR — late freight
           ringColor = '#a855f7';   // purple-500 — late-freight warning
         } else if (typeof order === 'number' && !isNaN(order)) {
