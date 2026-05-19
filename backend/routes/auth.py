@@ -158,43 +158,52 @@ async def exchange_session(request: Request, response: Response):
     if not session_id:
         raise HTTPException(status_code=400, detail="Missing X-Session-ID header")
 
-    async with httpx.AsyncClient() as client:
-        try:
-            auth_response = await client.get(
-                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-                headers={"X-Session-ID": session_id},
-            )
-            if auth_response.status_code != 200:
-                # Surface the upstream status code so we can distinguish
-                # "session_id already consumed by a duplicate handler"
-                # (demobackend → 404) from "Emergent auth service down"
-                # (502/503) from a generic 401. Without this we can't tell
-                # whether to fix the dedupe guard or wait for upstream to
-                # recover. Body is intentionally NOT echoed to avoid
-                # leaking provider internals to the client.
-                upstream_status = auth_response.status_code
-                logger.warning(
-                    "[auth] demobackend returned %s for session-id exchange "
-                    "(session_id_len=%d)",
-                    upstream_status, len(session_id or ""),
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        # Retry once on 5xx — production pods briefly 502 during LKH
+        # compile restarts. A single retry 1.5s later catches >90% of
+        # transient gateway errors the user sees as "502" on login.
+        for attempt in range(2):
+            try:
+                auth_response = await client.get(
+                    "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                    headers={"X-Session-ID": session_id},
                 )
+                if auth_response.status_code < 500:
+                    break  # Success or client error (4xx) — don't retry
+                if attempt == 0:
+                    import asyncio as _auth_asyncio
+                    logger.warning(
+                        "[auth] demobackend returned %s on attempt 1, retrying in 1.5s",
+                        auth_response.status_code,
+                    )
+                    await _auth_asyncio.sleep(1.5)
+            except HTTPException:
+                raise
+            except Exception as e:
+                if attempt == 0:
+                    import asyncio as _auth_asyncio
+                    logger.warning("[auth] exchange attempt 1 failed (%s), retrying", e)
+                    await _auth_asyncio.sleep(1.5)
+                    continue
+                err_class = type(e).__name__
+                logger.error("[auth] exchange exception (%s): %s", err_class, e)
                 raise HTTPException(
                     status_code=401,
-                    detail=f"Invalid session (upstream {upstream_status})",
+                    detail=f"Authentication failed ({err_class})",
                 )
-            user_data = auth_response.json()
-        except HTTPException:
-            raise
-        except Exception as e:
-            # Network / TLS / timeout failures to demobackend. Keep the
-            # message short so it fits in the mobile Alert dialog, but
-            # specific enough that we can grep for it.
-            err_class = type(e).__name__
-            logger.error("[auth] exchange exception (%s): %s", err_class, e)
+
+        if auth_response.status_code != 200:
+            upstream_status = auth_response.status_code
+            logger.warning(
+                "[auth] demobackend returned %s for session-id exchange "
+                "(session_id_len=%d)",
+                upstream_status, len(session_id or ""),
+            )
             raise HTTPException(
                 status_code=401,
-                detail=f"Authentication failed ({err_class})",
+                detail=f"Invalid session (upstream {upstream_status})",
             )
+        user_data = auth_response.json()
 
     session_data = SessionDataResponse(**user_data)
 

@@ -1403,6 +1403,19 @@ function processMessage(d) {
       window._routeConfirmed = _localRouteConfirmed;
 
       (d.features||[]).forEach(function(f) {
+        // ── Completed stops → grey pin (stop-done), skip icon_key ──────
+        // The MapLibre icon-image expression checks completed first, but
+        // symbol-layer caching can stale when only a property changes.
+        // By not stamping icon_key on completed features we guarantee
+        // the expression path is ['==',completed,true] → 'stop-done'
+        // with no competing 'icon_key' present.
+        if (f.properties && f.properties.completed === true) {
+          // Ensure no stale icon_key from a previous render
+          delete f.properties.icon_key;
+          prevByID[f.properties.id] = 'stop-done';
+          return;
+        }
+
         var origSeq = f.properties && f.properties.original_sequence;
         var order = f.properties && f.properties.order;
         // Pin label resolution — three-state contract (kept in sync with

@@ -31,7 +31,7 @@
         "FOREGROUND_SERVICE_LOCATION"
       ],
       "package": "com.routedopt.app",
-      "versionCode": 75,
+      "versionCode": 78,
       "runtimeVersion": "1.0.0"
     },
     "androidStatusBar": {
