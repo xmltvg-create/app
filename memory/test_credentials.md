@@ -14,6 +14,15 @@
   - OR set `ALLOWED_USERS_CSV=email1@x.com,email2@x.com` → only those
     emails can sign in
 
+
+## Email/Password Auth (Fallback when Google OAuth is down)
+- **Register**: `POST /api/auth/register-email` `{ "email": "...", "password": "...", "name": "..." }`
+- **Login**: `POST /api/auth/login-email` `{ "email": "...", "password": "..." }`
+- **Set password for Google user**: `POST /api/auth/set-password` `{ "password": "..." }` (requires auth session)
+- Min password length: 6 characters
+- Both flows return the same `session_token` shape as Google OAuth
+- Frontend: "Can't sign in with Google? Use email" toggle on login screen
+
 ## 🎬 Reviewer / Test Account (Google Play submission)
 
 **Account:** `routedreviewer@gmail.com`

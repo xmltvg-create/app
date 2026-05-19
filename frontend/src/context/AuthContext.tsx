@@ -38,6 +38,10 @@ interface AuthContextType {
    *  Google OAuth path). Throws on 401/503 so the caller can surface
    *  the failure inside the passcode prompt. */
   loginAsReviewer: (email: string, passcode: string) => Promise<void>;
+  /** Email/password fallback login. Works when Google OAuth is down. */
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  /** Email/password registration. Creates a new account. */
+  registerWithEmail: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Re-runs the Emergent Google OAuth flow in-place (single browser tap)
    *  to re-issue an expired session_token. Returns true if the user came
@@ -271,6 +275,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const loginWithEmail = async (email: string, password: string) => {
+    try {
+      setLoading(true);
+      const response = await fetch(`${BACKEND_URL}/api/auth/login-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const j = await response.json();
+          detail = typeof j?.detail === 'string' ? j.detail : '';
+        } catch { /* ignore */ }
+        throw new Error(detail || `Login failed (HTTP ${response.status})`);
+      }
+
+      const userData = await response.json();
+      await AsyncStorage.setItem('session_token', userData.session_token);
+      setUser(userData);
+    } catch (error) {
+      console.error('Email login error:', error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const registerWithEmail = async (email: string, password: string, name: string) => {
+    try {
+      setLoading(true);
+      const response = await fetch(`${BACKEND_URL}/api/auth/register-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, name }),
+      });
+
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const j = await response.json();
+          detail = typeof j?.detail === 'string' ? j.detail : '';
+        } catch { /* ignore */ }
+        throw new Error(detail || `Registration failed (HTTP ${response.status})`);
+      }
+
+      const userData = await response.json();
+      await AsyncStorage.setItem('session_token', userData.session_token);
+      setUser(userData);
+    } catch (error) {
+      console.error('Email register error:', error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const logout = async () => {
     try {
       const token = await AsyncStorage.getItem('session_token');
@@ -292,7 +354,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, loginAsReviewer, logout, reconnect, reconnecting }}
+      value={{ user, loading, login, loginAsReviewer, loginWithEmail, registerWithEmail, logout, reconnect, reconnecting }}
     >
       {children}
     </AuthContext.Provider>

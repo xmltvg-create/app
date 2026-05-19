@@ -50,9 +50,37 @@ const COLOR = {
 };
 
 export default function LoginScreen() {
-  const { user, loading, login, loginAsReviewer } = useAuth();
+  const { user, loading, login, loginAsReviewer, loginWithEmail, registerWithEmail } = useAuth();
   const router = useRouter();
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Email/password fallback login
+  const [showEmailLogin, setShowEmailLogin] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [emailError, setEmailError] = useState('');
+
+  const submitEmailAuth = async () => {
+    setEmailError('');
+    if (!emailInput.trim() || !passwordInput) {
+      setEmailError('Please enter email and password');
+      return;
+    }
+    try {
+      setAuthLoading(true);
+      if (isRegistering) {
+        await registerWithEmail(emailInput.trim(), passwordInput, nameInput.trim());
+      } else {
+        await loginWithEmail(emailInput.trim(), passwordInput);
+      }
+    } catch (e: any) {
+      setEmailError(e?.message || 'Authentication failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   // Reviewer login: opens an Alert.prompt on iOS / a plain prompt on
   // web. On Android RN's Alert has no prompt, so we use a tiny inline
@@ -369,6 +397,78 @@ export default function LoginScreen() {
             onPress={handleGoogleLogin}
             disabled={authLoading}
           />
+
+          {/* Email/password fallback — shown when Google OAuth is down */}
+          <Pressable
+            data-testid="email-login-toggle"
+            onPress={() => { setShowEmailLogin(!showEmailLogin); setEmailError(''); }}
+            style={styles.tertiary}
+            hitSlop={8}
+          >
+            <Text style={styles.tertiaryText}>
+              {showEmailLogin ? 'Hide email sign-in' : "Can't sign in with Google? Use email"}
+            </Text>
+          </Pressable>
+
+          {showEmailLogin && (
+            <View style={{ width: '100%', gap: 10, marginTop: 4 }}>
+              {isRegistering && (
+                <TextInput
+                  data-testid="email-name-input"
+                  value={nameInput}
+                  onChangeText={setNameInput}
+                  placeholder="Name"
+                  placeholderTextColor={COLOR.textFaint}
+                  autoCapitalize="words"
+                  style={styles.reviewerInput}
+                />
+              )}
+              <TextInput
+                data-testid="email-input"
+                value={emailInput}
+                onChangeText={setEmailInput}
+                placeholder="Email"
+                placeholderTextColor={COLOR.textFaint}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.reviewerInput}
+              />
+              <TextInput
+                data-testid="email-password-input"
+                value={passwordInput}
+                onChangeText={setPasswordInput}
+                placeholder="Password (min 6 characters)"
+                placeholderTextColor={COLOR.textFaint}
+                secureTextEntry
+                autoCapitalize="none"
+                style={styles.reviewerInput}
+              />
+              {!!emailError && (
+                <Text style={{ color: '#ef4444', fontSize: 13, textAlign: 'center' }}>{emailError}</Text>
+              )}
+              <Pressable
+                data-testid="email-submit-btn"
+                onPress={submitEmailAuth}
+                disabled={authLoading}
+                style={[styles.reviewerBtn, styles.reviewerBtnPrimary, { alignSelf: 'stretch', paddingVertical: 14 }]}
+              >
+                <Text style={[styles.reviewerBtnText, { fontSize: 15 }]}>
+                  {authLoading ? 'Please wait...' : isRegistering ? 'Create Account' : 'Sign In'}
+                </Text>
+              </Pressable>
+              <Pressable
+                data-testid="email-toggle-register"
+                onPress={() => { setIsRegistering(!isRegistering); setEmailError(''); }}
+                hitSlop={8}
+              >
+                <Text style={[styles.tertiaryText, { textAlign: 'center' }]}>
+                  {isRegistering ? 'Already have an account? Sign in' : "Don't have an account? Register"}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
           <SecondaryButton
             testID="watch-demo-button"
             onPress={() => {
