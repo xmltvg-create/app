@@ -1703,30 +1703,107 @@ async def process_import(
     clear_existing: str = Form("false"),  # "true" to clear existing stops before import
     current_user: User = Depends(get_current_user)
 ):
-    """Process XLS import with field mapping and geocoding"""
+    """Process XLS import — async job pattern to avoid Cloudflare 520.
+
+    Kicks off a background task that geocodes all rows, then writes stops
+    to MongoDB. The frontend polls `/api/import/jobs/{job_id}` until
+    `status` is `done` or `error`.
+
+    Also supports the legacy synchronous flow: if the file has ≤20 rows,
+    we skip the job pattern and return the result inline (fast enough to
+    beat the 100s Cloudflare ceiling).
+    """
     import json
-    
+
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided")
-    
-    # Parse mapping
+
     try:
         mapping_dict = json.loads(mapping)
         field_mapping = FieldMapping(**mapping_dict)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid mapping: {str(e)}")
-    
+
+    content = await file.read()
+    df = parse_excel_file(content, file.filename)
+
+    if field_mapping.address not in df.columns:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Address column '{field_mapping.address}' not found in file",
+        )
+
+    # Small files (<= 20 rows): run synchronously (fast enough for Cloudflare)
+    if len(df) <= 20:
+        return await _run_import_inner(df, field_mapping, current_user)
+
+    # Large files: async job pattern
+    job_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    await db.import_jobs.insert_one({
+        "job_id": job_id,
+        "user_id": current_user.user_id,
+        "status": "running",
+        "started_at": now,
+        "total_rows": len(df),
+        "result": None,
+        "error": None,
+    })
+    logger.info("[import/jobs] kickoff job_id=%s user=%s rows=%d", job_id, current_user.user_id, len(df))
+
+    async def _run_import_job():
+        try:
+            result = await _run_import_inner(df, field_mapping, current_user)
+            result_dict = result.dict() if hasattr(result, "dict") else result
+            # Strip the full stops list from the stored result (too large for Mongo doc)
+            if isinstance(result_dict, dict):
+                result_dict.pop("stops", None)
+            await db.import_jobs.update_one(
+                {"job_id": job_id},
+                {"$set": {"status": "done", "result": result_dict,
+                          "finished_at": datetime.now(timezone.utc)}},
+            )
+        except Exception as e:
+            logger.error("[import/jobs] job %s crashed: %s", job_id, traceback.format_exc())
+            await db.import_jobs.update_one(
+                {"job_id": job_id},
+                {"$set": {"status": "error", "error": str(e),
+                          "finished_at": datetime.now(timezone.utc)}},
+            )
+
+    task = asyncio.create_task(_run_import_job())
+    _OPTIMIZE_RUNNER_TASKS.add(task)
+    task.add_done_callback(_OPTIMIZE_RUNNER_TASKS.discard)
+
+    return JSONResponse(
+        status_code=202,
+        content={"job_id": job_id, "status": "running", "total_rows": len(df)},
+    )
+
+
+@api_router.get("/import/jobs/{job_id}")
+async def get_import_job(job_id: str, current_user: User = Depends(get_current_user)):
+    """Poll an async import job."""
+    j = await db.import_jobs.find_one(
+        {"job_id": job_id, "user_id": current_user.user_id}, {"_id": 0}
+    )
+    if not j:
+        raise HTTPException(status_code=404, detail="Import job not found")
+    return {
+        "job_id": job_id,
+        "status": j.get("status"),
+        "total_rows": j.get("total_rows"),
+        "result": j.get("result") if j.get("status") == "done" else None,
+        "error": j.get("error") if j.get("status") == "error" else None,
+    }
+
+
+async def _run_import_inner(
+    df, field_mapping: FieldMapping, current_user: User
+) -> ImportResult:
+    """Core import logic — archives completed stops, geocodes, inserts."""
+
     # Always clear existing stops before import (import = new route).
-    #
-    # CRITICAL data-preservation step (added 2026-05-05):
-    # The user reported 490 completed stops being silently destroyed by two
-    # back-to-back imports of the same manifest. Before this fix, every
-    # /import/process irreversibly wiped completion data — the ML
-    # service-time learner's data pipeline could never accumulate. Now,
-    # before deleting, we auto-archive any *completed* stops into
-    # route_history so the data survives. Pending (uncompleted) stops are
-    # discarded as before — they're either being replaced by the new
-    # manifest or were duplicates anyway.
     completed = await db.stops.find(
         {"user_id": current_user.user_id, "completed": True},
         {"_id": 0},
@@ -1787,16 +1864,6 @@ async def process_import(
         )
 
     await db.stops.delete_many({"user_id": current_user.user_id})
-    
-    content = await file.read()
-    df = parse_excel_file(content, file.filename)
-    
-    # Validate required address column
-    if field_mapping.address not in df.columns:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Address column '{field_mapping.address}' not found in file"
-        )
     
     # Always start from order 0 since we clear all stops
     max_order = -1

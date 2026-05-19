@@ -57,6 +57,7 @@ export default function ImportScreen() {
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [mapping, setMapping] = useState<FieldMapping>({ address: '' });
   const [loading, setLoading] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
   const [replaceExisting, setReplaceExisting] = useState(true);
   const [importResult, setImportResult] = useState<{
     success_count: number;
@@ -270,6 +271,35 @@ export default function ImportScreen() {
         throw new Error(`Network error: ${fetchErr?.message || 'Could not reach server'}. Check your internet connection.`);
       } finally {
         clearTimeout(timeoutId);
+      }
+
+      // Handle async job pattern (202) for large files
+      if (response.status === 202) {
+        const jobData = await safeParseJSON(response);
+        if (!jobData?.job_id) throw new Error('Server started import but returned no job ID');
+        
+        setImportStatus?.(`Geocoding ${jobData.total_rows} addresses...`);
+        
+        // Poll until done or error (5 min max)
+        const pollStart = Date.now();
+        const POLL_TIMEOUT = 300000; // 5 minutes
+        while (Date.now() - pollStart < POLL_TIMEOUT) {
+          await new Promise(r => setTimeout(r, 3000)); // poll every 3s
+          const pollResp = await fetch(`${BACKEND_URL}/api/import/jobs/${jobData.job_id}`, {
+            headers: { ...headers },
+          });
+          if (!pollResp.ok) continue;
+          const poll = await safeParseJSON(pollResp);
+          if (poll?.status === 'done') {
+            setImportResult(poll.result);
+            setStep('result');
+            return;
+          }
+          if (poll?.status === 'error') {
+            throw new Error(poll.error || 'Import failed on server');
+          }
+        }
+        throw new Error('Import timed out after 5 minutes. Check the map — stops may have been partially imported.');
       }
 
       if (!response.ok) {
