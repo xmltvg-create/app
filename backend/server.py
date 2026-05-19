@@ -9886,3 +9886,16 @@ async def liveness_check():
     """Kubernetes liveness probe - checks if app is alive (less strict than readiness)"""
     # Simple check - if the app can respond, it's alive
     return {"alive": True}
+
+# ── Temporary public file download (no auth) ─────────────────────────
+@app.get("/api/download/{token}")
+async def download_temp_file(token: str):
+    """One-time public download for exported files."""
+    import os
+    from fastapi.responses import FileResponse
+    safe_token = "".join(c for c in token if c.isalnum())
+    filepath = os.path.join(os.path.dirname(__file__), f"stops_export_{safe_token}.xlsx")
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404, detail="File not found or link expired")
+    return FileResponse(filepath, filename="stops_export.xlsx",
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
